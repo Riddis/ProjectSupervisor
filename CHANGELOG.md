@@ -3,6 +3,18 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## Unreleased
+
+- **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
+  Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
+  while the other's own attempt, baselined before that commit, was still being verified — the commit's paths read
+  as the still-verifying attempt's undeclared writes, failing it for work it never touched and reverting the
+  other task's already-accepted files (deleting a new one, flagging an edited one for an owner decision). A
+  checkpoint now records what it commits in the same ledger an owner's Settings edit already uses, so a change an
+  accepted checkpoint explains is never charged to a different attempt; independently, the residue revert itself
+  now refuses to touch a path whose current content already matches what git's history holds. A genuine
+  undeclared write — including one layered on top of another task's checkpointed path — still fails verification.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a
