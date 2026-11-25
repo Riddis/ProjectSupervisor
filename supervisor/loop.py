@@ -740,7 +740,16 @@ class Supervisor:
         called a repair. A third case, checked first and independent of everything above: a path whose current
         content already equals what HEAD holds right now needs no repair at all (concurrent-checkpoint residue) —
         one `residue_left_explained` log line and nothing else; it is neither this attempt's residue to revert
-        nor, because it is explained rather than merely unresolved, the owner's problem."""
+        nor, because it is explained rather than merely unresolved, the owner's problem. A fourth, narrower case:
+        the snapshot's own `before` says the path was missing (the attempt's baseline predates it), yet HEAD
+        holds content there anyway and the third case's disk/HEAD check has already failed (so this attempt, or
+        something after it, wrote something else on top). Since a rejected attempt is never itself checkpointed,
+        the only way history can hold a path no baseline saw is another task's checkpoint landing after this
+        baseline was taken; the created-path branch below, left to run, would read that as "the attempt made
+        this" and delete tracked, accepted work by the same unlink it uses for a path that really is the
+        attempt's own litter. Caught before it gets there and left exactly as found, with its own reason and
+        owner item like any other path this mechanism cannot account for — never silently repaired, because
+        there is no `before` digest to repair it *to* without guessing."""
         root = self.layout.root
         quarantine = Path(run_dir) / "undeclared" if run_dir else None
         reverted: list[tuple[str, str | None, str | None]] = []
@@ -771,6 +780,17 @@ class Supervisor:
             if kinds - {None, "missing", "file"}:
                 reason = "a file above LARGE_FILE_BYTES" if "large" in kinds else "a link or a directory"
                 left.append((rel, reason))             # not this mechanism's to restore
+                continue
+            if before_e.get("kind") in (None, "missing") and head_now is not None:
+                # The baseline that produced this residue entry recorded no path here - but HEAD now holds
+                # content at `rel` anyway, and the disk/HEAD guard above already ruled out "they agree". The
+                # only way history can hold a path a baseline never saw is a checkpoint that committed it after
+                # this attempt's own baseline was taken (this attempt itself was never checkpointed - a
+                # rejected delivery never is); treating it as "the attempt created this" and unlinking it, as
+                # the created-path branch below would, deletes another task's accepted, committed work. The
+                # baseline is stale for this path: it is left exactly as found, same as any other path the
+                # revert cannot account for.
+                left.append((rel, "a path a checkpoint committed after this attempt's baseline"))
                 continue
             content = None
             if before_e.get("kind") == "file":

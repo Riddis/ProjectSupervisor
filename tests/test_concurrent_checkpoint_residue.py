@@ -126,6 +126,42 @@ def test_an_attempt_that_really_edits_the_checkpointed_path_afterwards_still_fai
     assert (layout.root / "owned_b" / "edit.txt").read_text(encoding="utf-8") == "a's own further edit"
 
 
+def test_an_attempt_that_edits_a_checkpoints_new_path_afterwards_still_fails(layout, repo):
+    """The incident's own shape, not just the edited-path one above: B's checkpoint *creates* owned_b/new.txt (A's
+    baseline has no entry for it at all - `before` is missing, not merely stale), and A's own attempt then writes
+    something else there too. Verification must still catch it as undeclared (the ledger chain from "missing" to
+    A's own bytes does not reach), and the revert triggered by A's rejection must not take the created-path route
+    and unlink B's tracked, accepted new.txt out of the tree - it is left exactly as found, with an owner item,
+    not silently deleted as if A alone had put it there."""
+    task_a, _ = _two_tasks(layout)
+    before_a = verify.snapshot(layout, task_a)
+
+    _accept_and_checkpoint_b(layout, {"owned_b/new.txt": "b created this"})
+    assert git(layout.root, "show", "HEAD:owned_b/new.txt").stdout == "b created this"
+
+    # A's own attempt writes something else over the path B's checkpoint just created
+    (layout.root / "owned_b" / "new.txt").write_text("a wrote this too", encoding="utf-8")
+    (layout.root / "owned_a" / "out.txt").write_text("delivered by a", encoding="utf-8")
+    outcome_a = verify.verify(layout, task_a, ["owned_a/out.txt"], before=before_a)
+    assert outcome_a.ok is False and "owned_b/new.txt" in outcome_a.detail
+
+    tasks.record_delivery(layout, "A", "dgA", actor="loop", paths=["owned_a/out.txt"])
+    run_dir_a = layout.runs / "A" / "A.a1"
+    run_dir_a.mkdir(parents=True)
+    rec_a = {"task_id": "A", "attempt_id": "A.a1", "adapter": "python", "spec": {"run_dir": str(run_dir_a)}}
+    Supervisor(layout, sleep_s=0).record_outcome("A", "dgA", outcome_a, rec_a, substantive=False, worker_status="FAILED")
+
+    # B's accepted commit is untouched in git history either way; the point is the working tree: the revert must
+    # not have unlinked new.txt (the old bug) - it is left exactly as found, with its own owner item.
+    assert git(layout.root, "show", "HEAD:owned_b/new.txt").stdout == "b created this"
+    assert (layout.root / "owned_b" / "new.txt").exists()
+    assert (layout.root / "owned_b" / "new.txt").read_text(encoding="utf-8") == "a wrote this too"
+    from tests.test_m11a_residue_revert import note_texts
+    assert any("owned_b/new.txt" in n for n in note_texts(layout, "A"))
+    assert any((i.get("residue_left") or []) and "owned_b/new.txt" in i["residue_left"]
+               for i in inbox.open_items(layout, "owner"))
+
+
 def test_residue_revert_leaves_a_path_matching_a_later_checkpoint_untouched(layout, repo):
     """Independent hardening, exercised directly against `_revert_residue()`: even handed a residue entry whose
     `before` is older than HEAD (as if the ledger fix above had never run), a path whose CURRENT content already
