@@ -12,8 +12,10 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   other task's already-accepted files (deleting a new one, flagging an edited one for an owner decision). A
   checkpoint now records what it commits in the same ledger an owner's Settings edit already uses, so a change an
   accepted checkpoint explains is never charged to a different attempt; independently, the residue revert itself
-  now refuses to touch a path whose current content already matches what git's history holds. A genuine
-  undeclared write — including one layered on top of another task's checkpointed path — still fails verification.
+  now refuses to delete or overwrite a path a checkpoint has already made part of git's own history — whether
+  its current content already matches that history or a checkpoint created the path after the attempt's own
+  baseline. A genuine undeclared write — including one layered on top of another task's checkpointed path —
+  still fails verification.
 
 ## 2.9.0 — 2026-11-23
 
