@@ -737,13 +737,33 @@ class Supervisor:
         in one note on the task — and no owner item, because an automatic repair that files an inbox item against
         itself is not a repair. A path left exactly as found: its own reason in that task's "not reverted" note and
         one deduped owner decision item, and no `residue_reverted` event, because a half-repair is not silently
-        called a repair."""
+        called a repair. A third case, checked first and independent of everything above: a path whose current
+        content already equals what HEAD holds right now needs no repair at all (concurrent-checkpoint residue) —
+        one `residue_left_explained` log line and nothing else; it is neither this attempt's residue to revert
+        nor, because it is explained rather than merely unresolved, the owner's problem."""
         root = self.layout.root
         quarantine = Path(run_dir) / "undeclared" if run_dir else None
         reverted: list[tuple[str, str | None, str | None]] = []
         left: list[tuple[str, str]] = []
         for rel, entry in residue.items():
             before_e, after_e = entry.get("before") or {}, entry.get("after") or {}
+            path = root / rel
+            head_now = self._git_blob_at_head_now(rel)
+            try:
+                disk_now = path.read_bytes() if path.is_file() else None
+            except OSError:
+                disk_now = None
+            if head_now is not None and disk_now == head_now:
+                # Independent of whatever the own-writes ledger does or does not explain: the path's current
+                # content is exactly what HEAD holds right now - some checkpoint, possibly one committed after
+                # this very attempt's own baseline, already made this the accepted state of the path. Reverting
+                # it (to this residue entry's own `before`, which can be older than that checkpoint) would
+                # destroy another task's already-accepted work; leaving it untouched never needs a quarantine,
+                # is never this attempt's own residue to answer for, and is nobody's decision to make - so it
+                # opens no owner item on its own.
+                tasks_mod.log(self.layout, "residue_left_explained", "loop", task=task_id, path=rel,
+                              reason="current content matches HEAD")
+                continue
             if quarantine is None:
                 left.append((rel, "no run directory to quarantine the current content into"))
                 continue
@@ -752,7 +772,6 @@ class Supervisor:
                 reason = "a file above LARGE_FILE_BYTES" if "large" in kinds else "a link or a directory"
                 left.append((rel, reason))             # not this mechanism's to restore
                 continue
-            path = root / rel
             content = None
             if before_e.get("kind") == "file":
                 content = self._git_blob_at_head(rel, str(before_e.get("sha256") or ""))
@@ -853,6 +872,19 @@ class Supervisor:
         if hashlib.sha256(content).hexdigest() != before_sha256:
             return None
         return content
+
+    def _git_blob_at_head_now(self, rel: str) -> bytes | None:
+        """`rel`'s content at HEAD right now, whatever it is - unlike `_git_blob_at_head`, not gated on matching
+        any particular digest: this asks "is the path's current content already explained by git history", not
+        "does history still hold what a snapshot once recorded". None when git has no such path there or the
+        read fails."""
+        import subprocess
+        try:
+            proc = subprocess.run(["git", "-C", str(self.layout.root), "show", f"HEAD:{rel}"],
+                                  capture_output=True, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return proc.stdout if proc.returncode == 0 else None
 
     def _concurrent_owned(self, rec: dict) -> tuple[str, ...]:
         """Ownership of OTHER tasks' delivery jobs that overlapped this attempt: their writes are not this delivery's

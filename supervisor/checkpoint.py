@@ -10,6 +10,14 @@ Scope of a commit: the accepted paths that git tracks or can track (ignored path
 listed), plus the task's own record `state/tasks/<id>.yaml`. `git commit -- <paths>` commits only those paths and
 leaves the owner's unrelated staged or unstaged edits untouched. Tasks completed before `checkpoint.since` (routing.yaml)
 were accepted without this mechanism and are left alone; the git identity is whatever the repository has configured.
+
+A task's own paths are never the only ones watching the tree while this runs: another task's attempt, dispatched
+before this one was even accepted and still verifying when this commits, scans the whole working tree for writes
+it did not declare (supervisor.verify). Its own baseline predates this commit, so the accepted content this
+function is about to commit would otherwise read as that attempt's own undeclared write (concurrent-checkpoint
+residue). Recorded into the own-writes ledger (`verify.record_own_write`) before anything below is attempted, the
+same mechanism that already explains an owner's Settings edit mid-delivery - so a change this checkpoint commits
+is attributed to it, never charged to, or reverted by, a different attempt's verification.
 """
 from __future__ import annotations
 
@@ -17,6 +25,7 @@ import subprocess
 from pathlib import Path
 
 from . import escalation, routing_config, store, tasks as tasks_mod
+from . import verify as verify_mod
 from ._vendor.contract import digest as digest_of, manifest
 from .models.task import Task, TaskStatus
 from .paths import Layout
@@ -46,6 +55,18 @@ def _git(root: Path, *args: str) -> tuple[int, str]:
 
 
 run_git = _git            # monkeypatched in tests that must not touch git
+
+
+def _head_blob(root: Path, rel: str) -> bytes | None:
+    """`rel`'s own content at the current HEAD, exact bytes, or None when git has no such path there (new) or the
+    read fails. Not `run_git` (text-decoded, lossy for anything not valid UTF-8): the ledger hashes exactly what
+    is on disk, so this reads exactly what git holds."""
+    try:
+        proc = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{rel}"], capture_output=True,
+                              timeout=GIT_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
 
 
 def is_repo(root: Path) -> bool:
@@ -160,6 +181,19 @@ def checkpoint(layout: Layout, task: Task) -> dict:
         _record(layout, task.id, status="skipped", reason="every delivered path is git-ignored", ignored=sorted(ignored))
         tasks_mod.log(layout, "checkpoint_skipped", "checkpoint", task=task.id, reason="all paths ignored", ignored=sorted(ignored))
         return {"status": "skipped", "reason": "all paths ignored"}
+    # The digest check above already proved the bytes on disk ARE the accepted delivery - whether or not the
+    # commit below lands on the first try. So a concurrently running attempt's own verification must never blame
+    # itself for this content: recorded in the own-writes ledger (verify.record_own_write, the way an owner's
+    # Settings edit already is) before anything below is attempted, not only once the commit has succeeded - a
+    # retried `git add`/`commit` after a transient failure (R-08) must not leave a window where the content is on
+    # disk, accepted, but unexplained. before=HEAD's own content for the path right now (None: not there yet,
+    # i.e. a new file); after=what is on disk now, which this commit is about to make HEAD agree with.
+    for p in committable:
+        after_bytes = (root / p).read_bytes()
+        before_bytes = _head_blob(root, p)
+        if after_bytes != before_bytes:
+            verify_mod.record_own_write(layout, p, before_bytes, after_bytes, actor="checkpoint",
+                                        why=f"accepted checkpoint for {task.id}")
     # Record the checkpoint on the task BEFORE committing so the task record inside the commit says it was checkpointed,
     # and a crash between record and commit leaves a record that names no commit (re-run attempts nothing: status set).
     _record(layout, task.id, status="committing", paths=committable, ignored=sorted(ignored), digest=task.delivery.digest)
