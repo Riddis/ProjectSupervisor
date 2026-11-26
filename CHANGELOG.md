@@ -17,6 +17,19 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   baseline. A genuine undeclared write — including one layered on top of another task's checkpointed path —
   still fails verification.
 
+- **Fixed: two gaps in the fix above.** The own-writes ledger entry a checkpoint commits is written only once
+  that commit itself runs, the last step of a turn — a verification landing between the other task's own
+  COMPLETE (its job record already archived) and that checkpoint actually committing was still charged for the
+  accepted content, unbounded for as long as checkpointing stays disabled, skipped, or past its own retry bound;
+  the concurrent-ownership scan now also excuses a task whose checkpoint is pending, and a task whose own
+  COMPLETE transition finished after the verifying attempt started, neither of which needs a live job record.
+  Separately, the residue revert's "current content already matches HEAD" guard took matching bytes alone as
+  proof a checkpoint produced them, so an attempt that reset a stranger's dirty, uncommitted edit back to HEAD's
+  own bytes (a stray `git checkout`/`stash`) was waved through with no task note and no owner item; the guard now
+  fires only when the own-writes ledger itself names a checkpoint that produced that exact content, and a git
+  call that fails or times out while reading HEAD is told apart from "no such path there" instead of being read
+  as the same thing — a checkpoint-created path is no longer deleted when git itself cannot be asked.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a

@@ -132,6 +132,28 @@ def own_transitions(layout: Layout) -> dict[str, set[tuple[str | None, str | Non
     return out
 
 
+def own_write_checkpoint_afters(layout: Layout) -> dict[str, set[str | None]]:
+    """path -> {sha256 after} for every record_own_write() entry whose actor is "checkpoint" - the narrower
+    subset loop._revert_residue's equals-HEAD guard trusts: a path whose current content happens to
+    equal HEAD for some other reason (an attempt's own `git checkout`/`stash` undoing a stranger's dirty,
+    uncommitted edit) is not this, and must still be reported rather than waved through as explained."""
+    import json
+    out: dict[str, set[str | None]] = {}
+    p = layout.runtime / OWN_WRITES
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            e = json.loads(line)
+            if e.get("actor") == "checkpoint":
+                out.setdefault(str(e["path"]), set()).add(e.get("after"))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
 def _supervisor_wrote(before: dict | None, after: dict | None, edges: set[tuple[str | None, str | None]]) -> bool:
     """True when recorded supervisor writes alone take a path from its snapshot content (`before`; absent counts) to
     its content now (`after`; absent counts — a supervisor write can delete, not just replace, M11(a)). An agent's

@@ -34,6 +34,10 @@ from .store import now_iso
 
 EXIT_RELOAD = 3
 
+GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
+                                # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
+                                # and reports no such path at HEAD - the two must never be read alike (see there)
+
 
 class UnmigratedJobsError(RuntimeError):
     """The writer switch's start-up guard: a job record under `state/runtime/jobs/` or its archive
@@ -738,9 +742,14 @@ class Supervisor:
         itself is not a repair. A path left exactly as found: its own reason in that task's "not reverted" note and
         one deduped owner decision item, and no `residue_reverted` event, because a half-repair is not silently
         called a repair. A third case, checked first and independent of everything above: a path whose current
-        content already equals what HEAD holds right now needs no repair at all (concurrent-checkpoint residue) —
-        one `residue_left_explained` log line and nothing else; it is neither this attempt's residue to revert
-        nor, because it is explained rather than merely unresolved, the owner's problem. A fourth, narrower case:
+        content already equals what HEAD holds right now, AND whose own-writes ledger carries a `checkpoint`
+        entry whose `after` is that exact content, needs no repair at all (concurrent-checkpoint residue) — one
+        `residue_left_explained` log line and nothing else; it is neither this attempt's residue to revert nor,
+        because it is explained rather than merely unresolved, the owner's problem. The ledger gate here is
+        load-bearing: bytes matching HEAD on their own are not proof a checkpoint produced them — an attempt's
+        own `git checkout`/`stash` undoing a stranger's dirty, uncommitted edit lands on the same bytes with no
+        checkpoint involved at all, and must still fall through to an ordinary "left, with an owner item" case
+        rather than being waved through as explained. A fourth, narrower case:
         the snapshot's own `before` says the path was missing (the attempt's baseline predates it), yet HEAD
         holds content there anyway and the third case's disk/HEAD check has already failed (so this attempt, or
         something after it, wrote something else on top). Since a rejected attempt is never itself checkpointed,
@@ -754,24 +763,35 @@ class Supervisor:
         quarantine = Path(run_dir) / "undeclared" if run_dir else None
         reverted: list[tuple[str, str | None, str | None]] = []
         left: list[tuple[str, str]] = []
+        own_checkpoints = verify_mod.own_write_checkpoint_afters(self.layout)
         for rel, entry in residue.items():
             before_e, after_e = entry.get("before") or {}, entry.get("after") or {}
             path = root / rel
             head_now = self._git_blob_at_head_now(rel)
+            if head_now is GIT_UNAVAILABLE:
+                # git itself could not be answered (an OSError, a timeout), not "no such path at HEAD" - the
+                # one case `_git_blob_at_head_now` now tells apart from an ordinary miss. Nothing below this
+                # point can be decided without git, least of all the created-path branch's delete/move; treated
+                # exactly like any other path this mechanism cannot account for.
+                left.append((rel, "a path git cannot account for"))
+                continue
             try:
                 disk_now = path.read_bytes() if path.is_file() else None
             except OSError:
                 disk_now = None
-            if head_now is not None and disk_now == head_now:
-                # Independent of whatever the own-writes ledger does or does not explain: the path's current
-                # content is exactly what HEAD holds right now - some checkpoint, possibly one committed after
-                # this very attempt's own baseline, already made this the accepted state of the path. Reverting
-                # it (to this residue entry's own `before`, which can be older than that checkpoint) would
-                # destroy another task's already-accepted work; leaving it untouched never needs a quarantine,
-                # is never this attempt's own residue to answer for, and is nobody's decision to make - so it
-                # opens no owner item on its own.
+            if (head_now is not None and disk_now == head_now
+                    and hashlib.sha256(disk_now).hexdigest() in (own_checkpoints.get(rel) or set())):
+                # "current content matches HEAD" is self-explanatory only when the own-writes ledger
+                # itself names a checkpoint that produced that exact content - never merely because the bytes
+                # happen to agree with HEAD for some other reason (an attempt's own `git checkout`/`stash`
+                # resetting a stranger's dirty, uncommitted work back to what HEAD already held is exactly that
+                # other reason, and must still be reported, not waved through as explained). Reverting a path a
+                # real checkpoint explains (to this residue entry's own `before`, which can be older than that
+                # checkpoint) would destroy another task's already-accepted work; leaving it untouched never
+                # needs a quarantine, is never this attempt's own residue to answer for, and is nobody's
+                # decision to make - so it opens no owner item on its own.
                 tasks_mod.log(self.layout, "residue_left_explained", "loop", task=task_id, path=rel,
-                              reason="current content matches HEAD")
+                              reason="current content matches HEAD (a checkpoint's own ledger entry)")
                 continue
             if quarantine is None:
                 left.append((rel, "no run directory to quarantine the current content into"))
@@ -896,32 +916,55 @@ class Supervisor:
     def _git_blob_at_head_now(self, rel: str) -> bytes | None:
         """`rel`'s content at HEAD right now, whatever it is - unlike `_git_blob_at_head`, not gated on matching
         any particular digest: this asks "is the path's current content already explained by git history", not
-        "does history still hold what a snapshot once recorded". None when git has no such path there or the
-        read fails."""
+        "does history still hold what a snapshot once recorded". `None` when git ran and reports no such path
+        there; `GIT_UNAVAILABLE` when git itself could not be asked (an OSError, a SubprocessError, the timeout) -
+        a distinct result, never folded into `None`: a caller that read "git could not run" as "no such path"
+        would treat a checkpoint-created path the same as one this attempt genuinely invented, and delete it."""
         import subprocess
         try:
             proc = subprocess.run(["git", "-C", str(self.layout.root), "show", f"HEAD:{rel}"],
                                   capture_output=True, timeout=30, check=False)
         except (OSError, subprocess.SubprocessError):
-            return None
+            return GIT_UNAVAILABLE
         return proc.stdout if proc.returncode == 0 else None
 
     def _concurrent_owned(self, rec: dict) -> tuple[str, ...]:
         """Ownership of OTHER tasks' delivery jobs that overlapped this attempt: their writes are not this delivery's
         undeclared changes (supervisor.verify `ignore`). Reviews and chat turns own nothing. An exclusive job that ran
-        alongside (only possible next to a deterministic job) yields "." — the scan then proves nothing and says so."""
+        alongside (only possible next to a deterministic job) yields "." — the scan then proves nothing and says so.
+
+        A job record alone understates this: a task that reached COMPLETE has its job records archived the
+        moment it goes terminal, so a verification landing in the gap between that COMPLETE and the checkpoint commit
+        that later writes the own-writes ledger entry would otherwise read the accepted content as its own undeclared
+        write, exactly as if the job record had never archived. Two more sources close that gap, independent of the
+        live job scan above: a task whose checkpoint is still pending (`checkpoint.pending`) is excused regardless of
+        timing, since nothing explains its content as accepted until that commit's own ledger entry does; and a task
+        whose own COMPLETE transition finished after `started` is excused even with checkpointing disabled, skipped,
+        or already past its retry bound, where `checkpoint.pending` alone would not see it at all."""
         started = str(rec.get("created") or "")
         out: list[str] = []
+        all_tasks = tasks_mod.load_all(self.layout)
         for other in jobs_mod.all_records(self.layout):
             if other["task_id"] == rec["task_id"] or (other.get("spec") or {}).get("kind", "delivery") != "delivery":
                 continue
             if other["phase"] == "DONE" and str(other.get("finished") or "") < started:
                 continue
-            try:
-                task = tasks_mod.load(self.layout, other["task_id"])
-            except Exception:                            # noqa: BLE001 - a task we cannot read narrows nothing
-                continue
+            task = all_tasks.get(other["task_id"])
+            if task is None:
+                try:
+                    task = tasks_mod.load(self.layout, other["task_id"])
+                except Exception:                        # noqa: BLE001 - a task we cannot read narrows nothing
+                    continue
             out += gate.owned_for(task, other.get("adapter", ""), "delivery")
+        for task in checkpoint_mod.pending(self.layout, all_tasks):
+            if task.id == rec["task_id"]:
+                continue
+            out += gate.owned_for(task, (task.job.adapter if task.job else "") or "", "delivery")
+        for task in all_tasks.values():
+            if task.id == rec["task_id"] or task.status != TaskStatus.COMPLETE or not task.delivery.digest:
+                continue
+            if checkpoint_mod.completed_at(task) >= started:
+                out += gate.owned_for(task, (task.job.adapter if task.job else "") or "", "delivery")
         return tuple(sorted(set(out)))
 
     def _notify_login_required(self, layout: Layout, engine: str | None, until: float, error: str) -> None:
