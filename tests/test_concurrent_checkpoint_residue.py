@@ -13,7 +13,25 @@ the job archive. The ledger explains an *exact* change to an *exact* path, gated
 actually reaching the content now on disk; a root-based `ignore` would have to excuse the whole of B's owned
 paths for the whole of A's window, which would also hide a real undeclared write A made under that same root.
 Independently, `loop._revert_residue()` is hardened to never touch a path whose current content already matches
-what HEAD holds, so a defense-in-depth gap in the ledger can never turn into a destroyed checkpoint."""
+what HEAD holds, so a defense-in-depth gap in the ledger can never turn into a destroyed checkpoint.
+
+Three gaps closed on top of that first round, below:
+
+1. The ledger entry above is written only once `checkpoint.checkpoint()` itself runs, the last step of a turn -
+   so a verification landing between B's own COMPLETE (its job record already archived) and that checkpoint
+   actually committing still read B's accepted content as undeclared, unbounded for as long as checkpointing is
+   disabled, skipped, or already past its retry bound. `loop._concurrent_owned()` now also excuses a task whose
+   checkpoint is pending, and a task whose own COMPLETE transition finished after the verifying attempt started,
+   neither of which depends on a live job record at all.
+2. `loop._revert_residue()`'s "current content already matches HEAD" guard took bytes agreeing with HEAD as
+   proof a checkpoint produced them - but an attempt's own `git checkout`/`stash` undoing a stranger's dirty,
+   uncommitted edit lands on the exact same bytes with no checkpoint involved, and that case must still be
+   reported to the owner, not silently waved through. The guard now fires only when the own-writes ledger itself
+   carries a `checkpoint` entry whose `after` is that exact content.
+3. `_git_blob_at_head_now()` folded "git ran and reports no such path" and "git itself could not be asked" (an
+   OSError, a timeout) into the same `None`, so a git exec failure on a checkpoint-created path fell through to
+   the created-path branch and was moved out of the tree exactly like the original incident. The two outcomes are
+   now told apart; an unanswerable git call is treated as unaccountable, never as "the attempt created this"."""
 from __future__ import annotations
 
 import hashlib
@@ -21,9 +39,10 @@ import subprocess
 
 import pytest
 
-from supervisor import checkpoint, inbox, tasks, verify
+from supervisor import checkpoint, inbox, jobs, tasks, verify
 from supervisor._vendor.contract import digest as digest_of, manifest
 from supervisor.loop import Supervisor
+from supervisor.store import now_iso
 from tests.conftest import make_task
 
 
@@ -165,19 +184,24 @@ def test_an_attempt_that_edits_a_checkpoints_new_path_afterwards_still_fails(lay
 def test_residue_revert_leaves_a_path_matching_a_later_checkpoint_untouched(layout, repo):
     """Independent hardening, exercised directly against `_revert_residue()`: even handed a residue entry whose
     `before` is older than HEAD (as if the ledger fix above had never run), a path whose CURRENT content already
-    equals what HEAD holds - a checkpoint committed after the attempt's own baseline - is left exactly as found,
-    with no quarantine, no revert event, and no owner item opened for it on its own."""
+    equals what HEAD holds - a checkpoint committed after the attempt's own baseline, with the ledger's own
+    `checkpoint` entry to prove it - is left exactly as found, with no quarantine, no revert event, and no owner
+    item opened for it on its own. The ledger entry is what makes this case, not merely matching bytes: see
+    `test_a_reset_to_committed_content_is_reported_to_the_owner_not_treated_as_explained` for the same bytes with
+    no checkpoint behind them."""
     root = layout.root
     make_task(layout, "T")
     tasks._update(layout, "T", lambda d: d.update(owned_paths=["owned_t"], artifacts=["owned_t/out.txt"],
                                                   job={"adapter": "python", "fn": "noop"}))
     tasks.set_status(layout, "T", "IN_PROGRESS")
 
-    # a later checkpoint (simulated directly in git, isolating the revert's own guard from the ledger fix)
-    # commits an edit over the attempt's own baseline content
+    # a later checkpoint (simulated directly in git plus its own ledger entry, isolating the revert's own guard
+    # from `checkpoint.checkpoint()` itself) commits an edit over the attempt's own baseline content
     (root / "owned_b" / "edit.txt").write_text("checkpoint content", encoding="utf-8")
     git(root, "add", "-A")
     assert git(root, "commit", "-q", "-m", "a later checkpoint").returncode == 0
+    verify.record_own_write(layout, "owned_b/edit.txt", before=b"original", after=b"checkpoint content",
+                            actor="checkpoint", why="test: simulated checkpoint")
 
     before_digest = hashlib.sha256(b"original").hexdigest()
     residue = {"owned_b/edit.txt": {"before": {"kind": "file", "sha256": before_digest},
@@ -193,3 +217,111 @@ def test_residue_revert_leaves_a_path_matching_a_later_checkpoint_untouched(layo
     assert events(layout, "residue_reverted") == []
     assert not any("owned_b/edit.txt" in n for n in note_texts(layout, "T"))
     assert inbox.open_items(layout, "owner") == []
+
+
+def test_a_reset_to_committed_content_is_reported_to_the_owner_not_treated_as_explained(layout, repo):
+    """An attempt that resets another task's own uncommitted, in-review work back to HEAD's last committed
+    content (a stray `git checkout`/`stash`) must not be waved through as "explained" the way a genuine
+    checkpoint is: there is no checkpoint here at all, so the owner must still hear about it - a task note and
+    a decision item, not only a log line with no record anyone reads."""
+    task_a, _ = _two_tasks(layout)
+    (layout.root / "owned_b" / "edit.txt").write_text("b's delivery, in review, not committed", encoding="utf-8")
+    before_a = verify.snapshot(layout, task_a)          # A starts after B's own (uncommitted) delivery
+    git(layout.root, "checkout", "--", "owned_b/edit.txt")   # A's own attempt resets B's dirty file to HEAD
+
+    (layout.root / "owned_a" / "out.txt").write_text("delivered by a", encoding="utf-8")
+    outcome_a = verify.verify(layout, task_a, ["owned_a/out.txt"], before=before_a)
+    assert outcome_a.ok is False and "owned_b/edit.txt" in outcome_a.detail
+
+    tasks.record_delivery(layout, "A", "dgA", actor="loop", paths=["owned_a/out.txt"])
+    run_dir_a = layout.runs / "A" / "A.a1"
+    run_dir_a.mkdir(parents=True)
+    rec_a = {"task_id": "A", "attempt_id": "A.a1", "adapter": "python", "spec": {"run_dir": str(run_dir_a)}}
+    Supervisor(layout, sleep_s=0).record_outcome("A", "dgA", outcome_a, rec_a, substantive=False, worker_status="FAILED")
+
+    assert (layout.root / "owned_b" / "edit.txt").read_text(encoding="utf-8") == "original"
+    from tests.test_m11a_residue_revert import events, note_texts
+    assert any("owned_b/edit.txt" in n for n in note_texts(layout, "A"))
+    assert any((i.get("residue_left") or []) and "owned_b/edit.txt" in i["residue_left"]
+               for i in inbox.open_items(layout, "owner"))
+    assert events(layout, "residue_left_explained") == []
+
+
+def test_a_git_failure_reading_head_is_treated_as_unaccountable_not_as_a_created_path(layout, repo, monkeypatch):
+    """`_git_blob_at_head_now()` used to read "git ran and found no such path" and "git itself could not be
+    asked" (an OSError, a timeout) alike, as `None`. A git call that fails on a checkpoint-created path must not
+    fall through to the created-path branch's delete/move - it is left exactly as found, with its own reason and
+    an owner item, the same treatment as any other path this mechanism cannot account for."""
+    run_dir = layout.runs / "T" / "T.a1"
+    run_dir.mkdir(parents=True)
+    make_task(layout, "T")
+    tasks._update(layout, "T", lambda d: d.update(owned_paths=["owned_t"], artifacts=["owned_t/out.txt"],
+                                                  job={"adapter": "python", "fn": "noop"}))
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    (layout.root / "other").mkdir(exist_ok=True)
+    (layout.root / "other" / "created_after_baseline.txt").write_text("a wrote this too", encoding="utf-8")
+    residue = {"other/created_after_baseline.txt":
+               {"before": {"kind": "missing"},
+                "after": {"kind": "file", "sha256": hashlib.sha256(b"a wrote this too").hexdigest()}}}
+
+    def fail_run(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="git", timeout=30)
+    monkeypatch.setattr(subprocess, "run", fail_run)
+
+    Supervisor(layout, sleep_s=0)._revert_residue("T", residue, str(run_dir))
+
+    assert (layout.root / "other" / "created_after_baseline.txt").exists()
+    assert (layout.root / "other" / "created_after_baseline.txt").read_text(encoding="utf-8") == "a wrote this too"
+    from tests.test_m11a_residue_revert import note_texts
+    assert any("a path git cannot account for" in n and "created_after_baseline.txt" in n
+              for n in note_texts(layout, "T")), note_texts(layout, "T")
+    assert inbox.open_items(layout, "owner") != []
+
+
+def _accept_b_without_checkpoint(layout, paths: dict[str, str]) -> str:
+    """Deliver and accept B's content (COMPLETE, its job record archived out of `jobs.all_records()`) but do
+    not run `checkpoint.checkpoint()` yet - the one-turn gap: B is accepted and no longer a live job, but
+    nothing has committed it, so only `checkpoint.pending()` still knows about it."""
+    root = layout.root
+    tasks._update(layout, "B", lambda doc: doc.update(artifacts=sorted(paths)))
+    for rel, content in paths.items():
+        (root / rel).write_text(content, encoding="utf-8")
+    rel_paths = sorted(paths)
+    digest = digest_of(manifest([root / p for p in rel_paths], root=root))
+    tasks.record_delivery(layout, "B", digest, actor="test", paths=rel_paths)
+    jobs.set_phase(layout, "B.a1", "DONE", result="COMPLETE", finished=now_iso())
+    ok = verify.Outcome(True, "artifacts present; declared tests passed")
+    Supervisor(layout, sleep_s=0).record_outcome("B", digest, ok, jobs.read(layout, "B.a1"),
+                                                 substantive=True, worker_status="COMPLETE")
+    assert tasks.load(layout, "B").status.value == "COMPLETE"
+    return digest
+
+
+def test_a_task_accepted_but_not_yet_checkpointed_is_not_charged_either(layout, repo):
+    """`checkpoint.checkpoint()`'s own ledger entry is written only once that commit actually runs, the last
+    step of a loop turn - so a verification landing in the one-turn gap between B's own COMPLETE (its job
+    record already archived) and B's checkpoint actually committing would otherwise read B's accepted content as
+    A's own undeclared write, exactly as if the job record had never archived at all. `_concurrent_owned` must
+    also excuse a task whose checkpoint is still pending; and B's own checkpoint, run afterwards, must still
+    commit cleanly."""
+    task_a, _ = _two_tasks(layout)
+    sup = Supervisor(layout, sleep_s=0)
+    rec_a = {"task_id": "A", "attempt_id": "A.a1", "adapter": "python", "phase": "RUNNING", "created": now_iso(),
+             "spec": {"kind": "delivery", "run_dir": str(layout.runs / "A" / "A.a1")}}
+    (layout.runs / "A" / "A.a1").mkdir(parents=True)
+    jobs.write(layout, rec_a)
+    before_a = verify.snapshot(layout, task_a)          # A's own baseline - predates B's own delivery
+
+    rec_b = {"task_id": "B", "attempt_id": "B.a1", "adapter": "python", "phase": "RUNNING", "created": now_iso(),
+             "spec": {"kind": "delivery", "run_dir": str(layout.runs / "B" / "B.a1")}}
+    (layout.runs / "B" / "B.a1").mkdir(parents=True)
+    jobs.write(layout, rec_b)
+    _accept_b_without_checkpoint(layout, {"owned_b/new.txt": "b created this", "owned_b/edit.txt": "b's own edit"})
+    assert [t.id for t in checkpoint.pending(layout)] == ["B"]        # accepted, not yet committed
+
+    (layout.root / "owned_a" / "out.txt").write_text("delivered by a", encoding="utf-8")
+    outcome_a = verify.verify(layout, task_a, ["owned_a/out.txt"], before=before_a, ignore=sup._concurrent_owned(rec_a))
+    assert outcome_a.ok is True, outcome_a.detail
+
+    out = checkpoint.checkpoint(layout, tasks.load(layout, "B"))
+    assert out["status"] == "committed", out
