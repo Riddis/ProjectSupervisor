@@ -9,14 +9,15 @@ What is actually checked, and what is not:
   * no undeclared change inside the scoped owned_paths (sha256 manifest before/after);
   * no change anywhere else in the working tree (repo_manifest before/after) — for EVERY writing job, exclusive or
     scoped, whenever a pre-dispatch snapshot exists — except the volatile directories in EXCLUDED_DIRS at the ROOT of
-    the walk only, the cache directories in CACHE_DIR_NAMES at any depth, the `ignore` roots a caller passes for work
+    the walk only, the tool-managed trees in CACHE_DIR_NAMES at any depth, the `ignore` roots a caller passes for work
     running concurrently, and files above LARGE_FILE_BYTES which are compared by size+mtime instead of content. An
-    agent can therefore still hide a write directly under runs/, state/, models/ or .venv at the project's own root —
-    those are the supervisor's own scratch, the task store, the model cache and the environment, all of which
-    legitimately change while an attempt runs — but not inside a same-named folder nested anywhere else in the tree;
+    agent can therefore still hide a write directly under runs/, state/ or models/ at the project's own root —
+    those are the supervisor's own scratch, the task store and the model cache, all of which legitimately change
+    while an attempt runs, but not inside a same-named folder nested anywhere else in the tree; a `.venv` or `.git`,
+    by contrast, is pruned wherever it sits, since either churns on its own the same way a tool cache does;
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
     reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
-    reports a version, prints help, lists what it would run, or would rewrite files instead of only checking them -
+    reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
     and, for a pytest run, if its own summary reports no test actually run.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
@@ -51,18 +52,22 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
                          "python -m unittest", "ruff check"]
 # Flags and subcommands that make a command's own exit code no evidence about the delivery: each only reports a
 # version, prints help, or lists what pytest would run, without running or checking anything - or (ruff's
-# `--fix`, `format`) rewrites the files it is pointed at instead of only reporting on them. Checked in
-# `permitted()`, so none of these ever reaches a subprocess no matter which allow-list entry would otherwise
-# match.
-NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "format"}
-# Tool caches the repo-wide scan prunes at ANY depth, however deeply a project nests one: they regenerate
-# themselves and are never evidence about what an agent wrote.
-CACHE_DIR_NAMES = {".ruff_cache", ".pytest_cache", "__pycache__", "node_modules"}
-# The supervisor's own run dirs and task store, the venv, the git object store and the (multi-GB) model cache -
-# pruned only at the ROOT of the walk (repo_manifest): a *nested* folder that happens to share one of these
-# names (a package's own "src/models/", a plugin's own "state/") is an ordinary part of the tree, not the
-# supervisor's scratch, and a write inside it must still be seen.
-EXCLUDED_DIRS = {".git", ".venv", "runs", "state", "models", "secrets", "uploads", ".idea", ".vs"}
+# `--fix`, `--fix-only`, `format`) rewrites the files it is pointed at instead of only reporting on them, or
+# (ruff's `--exit-zero`, `-e`) makes its own exit code always 0 regardless of what it finds, so a clean exit is
+# no evidence the check even passed. Checked in `permitted()`, so none of these ever reaches a subprocess no
+# matter which allow-list entry would otherwise match.
+NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
+                      "--exit-zero", "-e"}
+# Tool-managed trees the repo-wide scan prunes at ANY depth, however deeply a project nests one: a cache
+# regenerates itself, and a git object store or a virtual environment churns on its own, wherever either sits -
+# none of that is ever evidence about what an agent wrote, and pruning only the root copy would let a *nested*
+# one's own churn read as a scoped task's undeclared write.
+CACHE_DIR_NAMES = {".ruff_cache", ".pytest_cache", "__pycache__", "node_modules", ".git", ".venv", ".idea", ".vs"}
+# The supervisor's own run dirs, task store, model cache and upload/secret scratch - pruned only at the ROOT of
+# the walk (repo_manifest): a *nested* folder that happens to share one of these names (a package's own
+# "src/models/", a plugin's own "state/") is an ordinary part of the tree, not the supervisor's scratch, and a
+# write inside it must still be seen.
+EXCLUDED_DIRS = {"runs", "state", "models", "secrets", "uploads"}
 # Rendered views (supervisor.render): the supervisor rewrites these every iteration, so they are never evidence about
 # what an agent wrote.
 EXCLUDED_FILES = {"STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md", "HUMAN_INBOX.md", "OWNER_TASKS.md"}
@@ -223,10 +228,11 @@ def repo_manifest(root: Path, exclude: set[str] = EXCLUDED_DIRS, exclude_files: 
     """Content manifest of the whole working tree with the rendered views in `exclude_files` (default
     EXCLUDED_FILES) skipped, root-relative POSIX keys. `exclude` is pruned only at the ROOT of the walk - a same-
     named folder nested anywhere else (an ordinary package's own `src/models/`) is an ordinary part of the tree
-    and is walked and hashed like any other; CACHE_DIR_NAMES is pruned at every depth regardless of
-    `exclude`, since a tool cache is never evidence about what an agent wrote wherever it sits. Links are
-    recorded, never followed or hashed; files over LARGE_FILE_BYTES are recorded by size+mtime so one dropped
-    checkpoint cannot make verification cost minutes."""
+    and is walked and hashed like any other; CACHE_DIR_NAMES (the tool caches, the git object store, the venv,
+    an IDE's own project folder) is pruned at every depth regardless of `exclude`, since each churns on its own
+    wherever it sits and is never evidence about what an agent wrote. Links are recorded, never followed or
+    hashed; files over LARGE_FILE_BYTES are recorded by size+mtime so one dropped checkpoint cannot make
+    verification cost minutes."""
     import hashlib
     entries: dict[str, dict] = {}
     root = Path(root)
@@ -361,8 +367,8 @@ def permitted(command: str, allowed: list[str]) -> bool:
     invocation spelling normalised on both sides so a command and an allow-list entry naming the same tool match
     whichever of `python -m ruff check` / `ruff check` each one spells (R-13). A command carrying any token in
     `NO_EVIDENCE_TOKENS` is refused outright, before the allow-list is even consulted: it would only report a
-    version, print help, list what it would run, or rewrite files instead of checking them, whichever
-    allow-listed tool it otherwise names."""
+    version, print help, list what it would run, rewrite files instead of checking them, or (ruff's
+    `--exit-zero`/`-e`) exit 0 regardless of what it finds, whichever allow-listed tool it otherwise names."""
     argv = test_argv(command)
     if not argv or any(re.search(r"[;&|<>`$]", a) for a in argv):   # no shell operators, even though no shell runs it
         return False
