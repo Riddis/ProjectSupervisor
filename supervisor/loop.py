@@ -34,6 +34,9 @@ from .store import now_iso
 
 EXIT_RELOAD = 3
 
+MAX_INGEST_ERRORS = 3    # a record whose own ingest() call raises the same exception this many times is failed
+                         # outright (see Supervisor._ingest_failed) rather than replayed forever
+
 GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
                                 # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
                                 # and reports no such path at HEAD - the two must never be read alike (see there)
@@ -266,6 +269,36 @@ class Supervisor:
                       adapter=rec["adapter"], stage=stage, error=error, traceback=traceback.format_exc()[-2000:])
         rec = jobs_mod.set_phase(self.layout, rec["attempt_id"], rec["phase"], error=error, failed_stage=stage)
         self.ingest(rec, Result(status="FAILED", error=error))
+
+    def _ingest_failed(self, rec: dict, exc: BaseException) -> None:
+        """`self.ingest(rec, result)` itself raised: this is the record's own failure, not the loop's — the same
+        principle `_adapter_failed` already applies to a raising adapter call. Retrying it blind would only
+        replay whatever `ingest()` had already written to the task (a review verdict, a delivery digest) once
+        per tick forever, since a record that never reaches DONE is handed to `ingest()` again on the very next
+        `settle()`. Bounded instead, by the record's own stored count of this exact exception (durable on the
+        job, so it survives a loop restart): past `MAX_INGEST_ERRORS` identical repeats the job record closes
+        FAILED, the error attached, and nothing further is written to either it or its task.
+
+        The task itself follows to BLOCKED, not FAILED: `tasks.ADVANCEABLE` (the set `reconcile_advance`'s
+        own evidence-driven re-evaluation ever revisits) includes FAILED but not BLOCKED, and this task's
+        stored evidence (the review verdict `ingest()` already recorded before it raised) still points to
+        IN_PROGRESS on its own — a FAILED task here would be flipped straight back by that very next check,
+        the same reason `escalation.refuse_packet` already leaves its own contained task BLOCKED, never
+        FAILED."""
+        sig = f"{type(exc).__name__}: {exc}"[:500]
+        count = (rec.get("ingest_error_count") or 0) + 1 if rec.get("ingest_error") == sig else 1
+        tasks_mod.log(self.layout, "ingest_error", "loop", task=rec["task_id"], attempt=rec["attempt_id"],
+                      error=sig, count=count, traceback=traceback.format_exc()[-2000:])
+        if count < MAX_INGEST_ERRORS:
+            jobs_mod.set_phase(self.layout, rec["attempt_id"], rec["phase"], ingest_error=sig, ingest_error_count=count)
+            return
+        jobs_mod.set_phase(self.layout, rec["attempt_id"], "FAILED", error=sig,
+                           ingest_error=sig, ingest_error_count=count)
+        note = f"{rec['attempt_id']}: ingest() failed {count}x with the same error, rather than retrying it blind: {sig}"
+        try:
+            tasks_mod.set_status(self.layout, rec["task_id"], TaskStatus.BLOCKED, actor="loop", note=note)
+        except tasks_mod.TaskError:
+            tasks_mod.add_note(self.layout, rec["task_id"], note, actor="loop")
 
     def dispatch(self, task: Task, adapter_name: str, deferred_until: float | None = None, note: str = "dispatch",
                 kind: str = "delivery", extra: dict | None = None, reason: str | None = None,
@@ -1947,7 +1980,10 @@ class Supervisor:
                 # mistaken for the adapter failing (observe() does not raise; this keeps it that way structurally).
                 progress_mod.observe(self.layout, rec)         # one log line per reported stage
                 continue
-            self.ingest(rec, result)
+            try:
+                self.ingest(rec, result)
+            except Exception as exc:                          # noqa: BLE001 - the record's failure, not the loop's
+                self._ingest_failed(rec, exc)
 
     # ------------------------------------------------------------ one iteration
 
@@ -2075,10 +2111,28 @@ class Supervisor:
                 try:
                     decision = self.once()
                 except Exception:  # noqa: BLE001 - loop error budget
-                    tasks_mod.log(self.layout, "loop_error", "loop", traceback=traceback.format_exc()[-2000:])
+                    tb = traceback.format_exc()
+                    tasks_mod.log(self.layout, "loop_error", "loop", traceback=tb[-2000:])
                     self.errors = [t for t in self.errors if time.time() - t < 600] + [time.time()]
                     if len(self.errors) >= 5:
-                        runtime.heartbeat(self.layout, "BLOCKED", reason="5 loop errors in 10 minutes")
+                        # The breaker itself used to leave no trace beyond a bare heartbeat: log the trip as its
+                        # own event (not just the five "loop_error" entries that led to it) and tell the owner
+                        # what kept repeating, before returning — a human watching only the log or the inbox
+                        # must see this stop, not just infer it from a gap. `dedup_key` keeps a second trip from
+                        # opening a second item: the answer to the first covers both.
+                        reason = "5 loop errors in 10 minutes"
+                        last_error = tb.strip().splitlines()[-1][:300] if tb.strip() else "unknown error"
+                        tasks_mod.log(self.layout, "loop_blocked", "loop", reason=reason, error=last_error,
+                                      traceback=tb[-2000:])
+                        summary, _ = inbox_mod.fit(f"The loop stopped itself after {reason}. Last error: {last_error}")
+                        try:
+                            inbox_mod.create(self.layout, for_role="owner", kind="question",
+                                             subject="Loop stopped: repeated error",
+                                             summary=summary, detail=tb[-4000:], free_text=True, from_="loop",
+                                             dedup_key="loop_error_breaker")
+                        except inbox_mod.InboxFull:
+                            pass
+                        runtime.heartbeat(self.layout, "BLOCKED", reason=reason)
                         return 1
                     decision = "RUN"
                 if decision == "STOP":

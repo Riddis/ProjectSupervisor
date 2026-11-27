@@ -65,7 +65,7 @@ def test_an_ingest_exception_fails_its_own_record_instead_of_replaying_forever(l
     review verdict `review.ingest` already recorded on the task before the raise is recorded again on every
     later tick, since the job record is never closed. After the fix, the same exception is this record's own
     failure: a bounded number of identical repeats, then the job closes FAILED with the error attached, the
-    task follows it to FAILED, and the loop's own error budget is never charged."""
+    task follows it to BLOCKED, and the loop's own error budget is never charged."""
     digest = _review_task(layout, "A")
     attempt_id = _open_revise_review(layout, "A", digest)
     verdict = {"kind": "review", "schema_version": 1, "verdict": "REVISE",
@@ -91,7 +91,7 @@ def test_an_ingest_exception_fails_its_own_record_instead_of_replaying_forever(l
     assert INJECTED_ERROR in (rec.get("error") or "")
 
     task = tasks.load(layout, "A")
-    assert task.status == TaskStatus.FAILED
+    assert task.status == TaskStatus.BLOCKED                         # not FAILED: see _ingest_failed's own note
     reviews = [r for r in task.delivery.reviews if r.digest == digest]
     stable_count = len(reviews)
     assert stable_count >= 1
