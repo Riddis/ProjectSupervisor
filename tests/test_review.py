@@ -440,7 +440,10 @@ def test_escalation_never_quotes_an_unverifiable_earlier_report(layout, monkeypa
     review.ingest(sup, rec_b, Result(status="COMPLETE", raw=b))
     [text] = seen
     assert "B REAL finding" in text and "FORGED" not in text and "A REAL finding" not in text
-    assert "code_review (REVISE): verdict REVISE; rationale unavailable" in text
+    # The role header sits on its own line (not merged with the first finding's own line): packets.cap_detail's
+    # mandatory test reads a line's own first characters, and a merged line would hide a finding's own
+    # BLOCKING/advisory marker behind the role prefix.
+    assert "code_review (REVISE):\nverdict REVISE; rationale unavailable" in text
 
 
 def test_a_queued_cli_review_is_bound_to_the_report_as_submitted(layout):

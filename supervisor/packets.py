@@ -235,12 +235,14 @@ ROUND_1_INSTRUCTION = ("This is the first review pass for this delivery's curren
 LATER_ROUND_INSTRUCTION = (
     "This delivery has already been reviewed; the round(s) above show what was found and the producer's own "
     "claim about it. First confirm whether each earlier finding still applies to the artifacts as they stand "
-    "now — the unified diff below (when one is shown) is the fastest check, and the Delivered artifacts list "
-    "above it is the full current text of everything in scope either way. Report a new blocking finding only "
-    "on text that changed since the round(s) above, or on something that round could not have seen (an "
-    "artifact nobody listed yet, a check that only runs now, and so on) — say which of those two reasons "
-    "applies when you raise one. Do not reopen a passage neither an earlier round's own findings nor the diff "
-    "shows has moved.")
+    "now — the Delivered artifacts list above names the paths in scope, not their text, so open the ones an "
+    "earlier finding touched; the unified diff below, when one is shown, is a starting point for the rest, not "
+    "a substitute for opening a path it marks changed. Report a new blocking finding only on text that changed "
+    "since the round(s) above, or on something that round could not have seen (an artifact nobody listed yet, "
+    "a check that only runs now, and so on) — say which of those two reasons applies when you raise one. Do "
+    "not reopen a passage neither an earlier round's own findings nor the diff shows has moved — except where "
+    "the diff is truncated, empty or absent for a path the change list marks changed: there, open that path "
+    "yourself rather than reading the diff's silence as nothing moved.")
 
 
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
