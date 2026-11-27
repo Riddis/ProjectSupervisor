@@ -22,6 +22,19 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   is accepted as test evidence from this release on, each for a different reason (the first two rewrite files
   the task's own checks never do; the last two make a failing check impossible to observe).
 
+- **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
+  names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
+  reporting no test now does the same for `python -m unittest`, reading its own summary line ("Ran N tests") the
+  way the pytest check reads pytest's; a discovery that matches no file is refused as evidence even where
+  unittest's own exit code is 0. A command refused for carrying a no-evidence flag (`--fix`, `--version`,
+  `--collect-only`, ...) now gets its own message naming that flag, instead of the same "not in
+  `verification.allowed_test_commands`" message a command simply missing from the allow-list gets — which used to
+  list every allowed tool, including the one the refused command's own argv names. **Migration for an allow-list
+  or a task's own `checks`/`tests` that already name `python -m unittest` today:** no change unless the declared
+  discovery itself matches no file; that case now reports "test runner reported no test run" instead of passing.
+  A declared command already refused for a no-evidence flag now gets a different message naming the flag; no
+  change in which commands are accepted or refused.
+
 - **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
   Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
   while the other's own attempt, baselined before that commit, was still being verified — the commit's paths read
