@@ -25,7 +25,7 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   carries its own instruction — confirm whether each earlier finding still applies before raising a new
   blocking one, and raise one only on text that changed or on something the earlier round could not have seen,
   saying which — and a text artifact above the snapshot cap is read and truncated at that point for both the
-  snapshotting round and the round that diffs against it, rather than excluded, so a large reviewed file still
+  snapshotting round and the round that diffs against it, rather than excluded, so a file above that cap still
   gets a delta. Round 1's own packet is unchanged.
 
 - **Fixed: the launch gate carried no rule for a task's own phase, and a job's preflight bound only when it

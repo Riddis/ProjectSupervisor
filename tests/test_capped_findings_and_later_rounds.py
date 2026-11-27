@@ -290,7 +290,7 @@ def test_two_required_reviewers_both_keep_every_blocking_finding_in_the_combined
     rec_arch = _prepare("chief_architect", "a3")
     # 14 findings each (the same size the single-reviewer regression uses): one reviewer's block alone already
     # exceeds DETAIL_CAP, so the second reviewer's header-merged first line is guaranteed to land past budget —
-    # the exact case the chief architect's finding names as guaranteed to drop a finding.
+    # the case where a dropped finding is guaranteed rather than merely possible.
     findings_code = _big_findings(14, blocking_from=0, blocking_to=5, label="codeside")
     findings_arch = _big_findings(14, blocking_from=0, blocking_to=5, label="archside")
 

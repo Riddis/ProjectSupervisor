@@ -248,7 +248,7 @@ LATER_ROUND_INSTRUCTION = (
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
     """The text of `rel` for a snapshot or a diff — None only when there is nothing to read as text at all (not
     a file, or not UTF-8); a file above `cap` is read anyway and truncated to its first `cap` characters rather
-    than excluded, so a large reviewed file still gets a delta against the previous round instead of none at
+    than excluded, so a file above that cap still gets a delta against the previous round instead of none at
     all. Both the round that snapshots a file and the later round that reads it again truncate at the same
     point, so the diff between them is accurate inside that shared window and silent past it — the change list
     still names the path either way, so a reader is told the diff may be partial, never told nothing changed."""
