@@ -342,7 +342,7 @@ def ingest(supervisor, rec: dict, result) -> None:
     bad = [r for r in live.values() if r.verdict in (ReviewVerdict.REVISE, ReviewVerdict.REJECT)]
     if not bad:
         return                                             # the round completed clean; advance() already applied it
-    combined = "\n\n".join(f"{r.role} ({r.verdict.value}): {_findings_text(layout, r)}" for r in bad)
+    combined = "\n\n".join(f"{r.role} ({r.verdict.value}): {_findings_block(layout, r)}" for r in bad)
     # R-14, trigger 4: a REJECT is a verdict on the approach, not a list of repairs — it escalates at once,
     # regardless of how much of the review budget remains.
     rejected = any(r.verdict == ReviewVerdict.REJECT for r in bad)
@@ -354,18 +354,28 @@ UNAVAILABLE = {"none": "no review report was recorded",
                "changed": "the review report changed (or became a link) after it was recorded, so it is not quoted"}
 
 
-def _findings_text(layout, review) -> str:
+def _findings_block(layout, review) -> str:
     """Findings (or the summary) of a recorded review's own report, verbatim and verified (tasks.review_report) —
     reused so a revision brief quotes every required reviewer's evidence, not just the one that happened to complete
-    the round. A report that cannot be verified is never quoted: the brief says the rationale is unavailable."""
+    the round. A report that cannot be verified is never quoted: the brief says the rationale is unavailable.
+
+    One finding per line, each prefixed `BLOCKING` or `advisory` (`packets.cap_detail` reads the former as
+    never to be cut), ending with the report's own path on its own `report: ...` line — the other thing a
+    capped brief must always keep, so a brief that had to drop an advisory finding still says where the whole
+    round's findings are recorded."""
     obj, state = tasks_mod.review_report(layout, review)
     if obj is None:
         return f"verdict {review.verdict.value}; rationale unavailable: {UNAVAILABLE.get(state, state)}"
     # The id (R-15): carried here too, not only in a later round's own packet, so the next delivery can name a
     # specific finding in its own optional findings_response instead of only one undifferentiated paragraph.
-    findings = "; ".join(f"[{f.get('category')}] {f.get('id', '')}: {f.get('message')} ({f.get('evidence')})"
-                         for f in obj.get("findings") or [] if isinstance(f, dict))
-    return findings or str(obj.get("summary") or "") or f"verdict {review.verdict.value} (the report gives no text)"
+    findings = [f for f in obj.get("findings") or [] if isinstance(f, dict)]
+    if not findings:
+        return str(obj.get("summary") or "") or f"verdict {review.verdict.value} (the report gives no text)"
+    lines = [f"{'BLOCKING' if f.get('blocking') else 'advisory'} [{f.get('category')}] {f.get('id', '')}: "
+            f"{f.get('message')} ({f.get('evidence')})" for f in findings]
+    if review.report:
+        lines.append(f"report: {review.report}")
+    return "\n".join(lines)
 
 
 def _salvage_sort_key(r: dict) -> tuple:

@@ -228,15 +228,38 @@ ROUND_1_INSTRUCTION = ("This is the first review pass for this delivery's curren
                       "finding you find in this pass, not only the first one you hit — stopping early just "
                       "costs another pass to find the next defect.")
 
+# A later round's own instruction: without this, every round after the first carries the same "report every
+# blocking finding" framing with nothing telling the reviewer that earlier findings already exist and should
+# be checked rather than re-derived from scratch, which is what let a later round spend its whole pass on one
+# new blocker over text the diff below shows did not move.
+LATER_ROUND_INSTRUCTION = (
+    "This delivery has already been reviewed; the round(s) above show what was found and the producer's own "
+    "claim about it. First confirm whether each earlier finding still applies to the artifacts as they stand "
+    "now — the unified diff below (when one is shown) is the fastest check, and the Delivered artifacts list "
+    "above it is the full current text of everything in scope either way. Report a new blocking finding only "
+    "on text that changed since the round(s) above, or on something that round could not have seen (an "
+    "artifact nobody listed yet, a check that only runs now, and so on) — say which of those two reasons "
+    "applies when you raise one. Do not reopen a passage neither an earlier round's own findings nor the diff "
+    "shows has moved.")
+
 
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
+    """The text of `rel` for a snapshot or a diff — None only when there is nothing to read as text at all (not
+    a file, or not UTF-8); a file above `cap` is read anyway and truncated to its first `cap` characters rather
+    than excluded, so a large reviewed file still gets a delta against the previous round instead of none at
+    all. Both the round that snapshots a file and the later round that reads it again truncate at the same
+    point, so the diff between them is accurate inside that shared window and silent past it — the change list
+    still names the path either way, so a reader is told the diff may be partial, never told nothing changed."""
     p = layout.root / rel
     try:
-        if not p.is_file() or p.stat().st_size > cap:
+        if not p.is_file():
             return None
-        return p.read_text(encoding="utf-8")
+        text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
+    if len(text) <= cap:
+        return text
+    return text[:cap] + "\n... (truncated at the snapshot cap; read the file itself for anything past this point)\n"
 
 
 def text_snapshot(layout: Layout, artifacts: list[str]) -> dict:
@@ -388,6 +411,7 @@ def prior_round_block(ctx: dict) -> str:
         capped = ctx["diff_text"][:DIGEST_DIFF_CAP]
         note = "" if len(ctx["diff_text"]) <= DIGEST_DIFF_CAP else "\n(truncated at the packet's own size cap)"
         lines.append(f"\n**Unified diff of changed text artifacts:**\n```diff\n{capped}{note}\n```")
+    lines.append(f"\n\n## This review\n{LATER_ROUND_INSTRUCTION}")
     return lead + "\n".join(lines)
 
 
@@ -433,11 +457,43 @@ def review_brief(layout: Layout, task: Task, digest: str, artifacts: list[str], 
         layout, f"review packet {task.id}")
 
 
+DETAIL_CAP = 4000
+# The marker a finding-bearing `detail` string (review.py's own combine) puts at the start of a blocking
+# finding's own line; cap_detail() never drops or shortens a line carrying it, however far over the cap the
+# blocking content alone runs. Cutting a blocking finding out of a capped brief, rather than an advisory one,
+# is what let a real blocking finding vanish from a revision and come back with the same id next round with
+# nothing in the brief to say it had never actually been shown.
+BLOCKING_LINE_MARKER = "BLOCKING"
+REPORT_LINE_MARKER = "report:"
+
+
+def cap_detail(detail: str, cap: int = DETAIL_CAP) -> str:
+    """Bounds `detail` without ever cutting one of its lines in half. A line beginning with `BLOCKING_LINE_MARKER`
+    (a blocking finding) or `REPORT_LINE_MARKER` (the review report's own path) is always kept, in full, in its
+    original place, no matter how far over `cap` the mandatory lines alone run — the cap bounds the advisory
+    tail and the header lines around them, never the blocking findings a revision exists to fix. Every other
+    line is kept, in original order, only while the running total still fits in `cap`; the rest is left out
+    whole, never sliced mid-line. Text with no marked line at all (a plain verification or infra failure) is
+    capped the same way minus the special-casing: kept whole up to the last line boundary at or under `cap`."""
+    if len(detail) <= cap:
+        return detail
+    out: list[str] = []
+    total = 0
+    for line in detail.splitlines(keepends=True):
+        stripped = line.lstrip()
+        mandatory = stripped.startswith(BLOCKING_LINE_MARKER) or stripped.startswith(REPORT_LINE_MARKER)
+        if mandatory or total + len(line) <= cap:
+            out.append(line)
+            total += len(line)
+    return "".join(out)
+
+
 def revision_brief(task: Task, prior_brief: str, source: str, detail: str) -> str:
     """Appended ahead of the next delivery attempt after a REVISE/failed verification: the failure quoted
-    verbatim, never softened. The quoted failure is the one piece of packet text the supervisor did not
-    author — a reviewer or a test output could have echoed a credential into it — so it is screened too."""
+    verbatim, never softened — and never cut inside its own findings list (cap_detail). The quoted failure is
+    the one piece of packet text the supervisor did not author — a reviewer or a test output could have echoed
+    a credential into it — so it is screened too."""
     return policy.assert_packet_clean(
         prior_brief + f"\n\n## Revision required\nThe previous attempt was rejected ({source}):\n\n"
-        f"```\n{detail[:4000]}\n```\n\nFix this. Do not restate the original brief back; show what changed.\n",
+        f"```\n{cap_detail(detail)}\n```\n\nFix this. Do not restate the original brief back; show what changed.\n",
         None, f"revision packet {task.id}")

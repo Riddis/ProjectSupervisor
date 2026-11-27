@@ -126,8 +126,9 @@ def _plan_doc_from_proposal(task: Task, rec: dict, plan_id: str, proposal: Any) 
 def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail: str, plan: dict) -> str:
     """§2.5's one correction turn: never `brief()` — no role card, no attempt history, no task notes — only the
     frozen original evidence, the refused plan verbatim, and its refusal list (code, operation index, field,
-    message, rule). Nothing else is added and nothing is removed."""
-    from . import policy
+    message, rule). Nothing else is added and nothing is removed. The evidence is capped the same way `brief()`
+    and `packets.revision_brief` are: a blocking finding or the review report's own path is never cut."""
+    from . import packets, policy
     refusals = plan.get("refusals") or []
     refusal_lines = "\n".join(
         f"- {r.get('code')} (operation {r.get('op_index')}, field {r.get('field')}): {r.get('message')} "
@@ -137,7 +138,7 @@ def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail
         f"# Correction turn for {task.id}: {task.title}\n\nRole: {role}. Repository: {layout.root}\n\n"
         "Your plan was refused. Correct `operations` so it validates — fix exactly what the refusal list names, "
         'nothing else — and answer with the same result contract, `action: "defer"` and the corrected `plan`.\n\n'
-        f"## The original evidence this diagnosis was raised on ({source})\n```\n{str(detail)[:4000]}\n```\n\n"
+        f"## The original evidence this diagnosis was raised on ({source})\n```\n{packets.cap_detail(str(detail))}\n```\n\n"
         f"## Your refused plan\n```yaml\n{plan_yaml}```\n\n"
         f"## Why it was refused\n{refusal_lines}\n\n" + RESULT_CONTRACT)
     return policy.assert_packet_clean(text, layout, f"diagnosis correction packet {task.id}")
@@ -294,7 +295,7 @@ def brief(layout: Layout, task: Task, role: str, level: str, source: str, detail
         f"the run directories under runs/{task.id}/; do not modify anything.\n\n"
         + packets.contract_block(task) +
         "\n## Expected artifacts\n" + "\n".join(f"- {a}" for a in task.artifacts) +
-        f"\n\n## Why retries stopped ({source})\n```\n{detail[:4000]}\n```\n\n## Attempts\n{attempts}\n\n## Notes on the task\n{notes}\n"
+        f"\n\n## Why retries stopped ({source})\n```\n{packets.cap_detail(detail)}\n```\n\n## Attempts\n{attempts}\n\n## Notes on the task\n{notes}\n"
         + (f"\n## Issue\n{issue_id}\n" if issue_id else "") + "\n" + RESULT_CONTRACT)
     from . import policy
     return policy.assert_packet_clean(text, layout, f"diagnosis packet {task.id}")
@@ -370,7 +371,10 @@ def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, l
     diag_attempt, diag_parent = _attempt_and_parent_for_event(layout, task.id, event)
     rec = supervisor.dispatch(view, adapter_name, note=f"diagnosis:{role}", kind=KIND,
                               extra={"diag_signature": signature, "diag_level": level, "diag_issue": issue_id,
-                                     "diag_source": source, "diag_detail": detail[:4000], "diag_role": role,
+                                     # The full `detail` is stored, not cut here: the record is this job's own
+                                     # durable memory of what it was raised on, and `brief()` /
+                                     # `_correction_brief()` are where a render-time cap belongs, not storage.
+                                     "diag_source": source, "diag_detail": detail, "diag_role": role,
                                      "diag_grant": grant},
                               cause="diagnose", attempt=diag_attempt, parent=diag_parent)
     tasks_mod.log(layout, "diagnosis_dispatched", "escalation", task=task.id, role=role, level=level, issue=issue_id,
