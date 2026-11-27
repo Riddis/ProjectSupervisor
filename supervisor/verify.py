@@ -8,13 +8,16 @@ What is actually checked, and what is not:
     where the whole tree is the task's to touch — but then nothing else writes concurrently, supervisor.gate);
   * no undeclared change inside the scoped owned_paths (sha256 manifest before/after);
   * no change anywhere else in the working tree (repo_manifest before/after) — for EVERY writing job, exclusive or
-    scoped, whenever a pre-dispatch snapshot exists — except the volatile directories in EXCLUDED_DIRS, the `ignore`
-    roots a caller passes for work running concurrently, and files above LARGE_FILE_BYTES which are compared by
-    size+mtime instead of content. An agent can therefore still hide a write under runs/, state/, models/ or .venv —
+    scoped, whenever a pre-dispatch snapshot exists — except the volatile directories in EXCLUDED_DIRS at the ROOT of
+    the walk only, the cache directories in CACHE_DIR_NAMES at any depth, the `ignore` roots a caller passes for work
+    running concurrently, and files above LARGE_FILE_BYTES which are compared by size+mtime instead of content. An
+    agent can therefore still hide a write directly under runs/, state/, models/ or .venv at the project's own root —
     those are the supervisor's own scratch, the task store, the model cache and the environment, all of which
-    legitimately change while an attempt runs;
+    legitimately change while an attempt runs — but not inside a same-named folder nested anywhere else in the tree;
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
-    reported tests, all from allow-listed commands, inside a bounded time budget.
+    reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
+    reports a version, prints help, lists what it would run, or would rewrite files instead of only checking them -
+    and, for a pytest run, if its own summary reports no test actually run.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
 to have run and trusts the observed exit code, never the agent's. The commands come from model output, so they are
@@ -41,13 +44,25 @@ from .paths import Layout
 TEST_TIMEOUT_S = 300          # per command
 TEST_BUDGET_S = 900           # total for one verification: the loop is single-threaded and holds state/.lock
 MAX_TEST_COMMANDS = 10
+# Bare `ruff` (no subcommand) can format or fix instead of only checking, so it is not on this list - only its
+# `check` form is; `permitted()` separately refuses `--fix` and the `format` subcommand even once `ruff check`
+# itself matches, and refuses a command that only reports a version, prints help or lists what it would do.
 ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py -m pytest",
-                         "python -m unittest", "ruff check", "ruff",
-                         "python -m ruff", "python3 -m ruff", "py -m ruff"]
-# Volatile or oversized trees the repo-wide scan prunes: the supervisor's own run dirs and task store, the venv,
-# tool caches, the git object store and the (multi-GB) model cache.
-EXCLUDED_DIRS = {".git", ".venv", ".ruff_cache", ".pytest_cache", "__pycache__", "node_modules", "runs", "state",
-                 "models", "secrets", "uploads", ".idea", ".vs"}
+                         "python -m unittest", "ruff check"]
+# Flags and subcommands that make a command's own exit code no evidence about the delivery: each only reports a
+# version, prints help, or lists what pytest would run, without running or checking anything - or (ruff's
+# `--fix`, `format`) rewrites the files it is pointed at instead of only reporting on them. Checked in
+# `permitted()`, so none of these ever reaches a subprocess no matter which allow-list entry would otherwise
+# match.
+NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "format"}
+# Tool caches the repo-wide scan prunes at ANY depth, however deeply a project nests one: they regenerate
+# themselves and are never evidence about what an agent wrote.
+CACHE_DIR_NAMES = {".ruff_cache", ".pytest_cache", "__pycache__", "node_modules"}
+# The supervisor's own run dirs and task store, the venv, the git object store and the (multi-GB) model cache -
+# pruned only at the ROOT of the walk (repo_manifest): a *nested* folder that happens to share one of these
+# names (a package's own "src/models/", a plugin's own "state/") is an ordinary part of the tree, not the
+# supervisor's scratch, and a write inside it must still be seen.
+EXCLUDED_DIRS = {".git", ".venv", "runs", "state", "models", "secrets", "uploads", ".idea", ".vs"}
 # Rendered views (supervisor.render): the supervisor rewrites these every iteration, so they are never evidence about
 # what an agent wrote.
 EXCLUDED_FILES = {"STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md", "HUMAN_INBOX.md", "OWNER_TASKS.md"}
@@ -205,17 +220,22 @@ class Outcome:
 
 
 def repo_manifest(root: Path, exclude: set[str] = EXCLUDED_DIRS, exclude_files: set[str] | None = None) -> dict:
-    """Content manifest of the whole working tree with `exclude` pruned and the rendered views in `exclude_files`
-    (default EXCLUDED_FILES) skipped, root-relative POSIX keys. Links are recorded, never followed or hashed; files
-    over LARGE_FILE_BYTES are recorded by size+mtime so one dropped checkpoint cannot make verification cost
-    minutes."""
+    """Content manifest of the whole working tree with the rendered views in `exclude_files` (default
+    EXCLUDED_FILES) skipped, root-relative POSIX keys. `exclude` is pruned only at the ROOT of the walk - a same-
+    named folder nested anywhere else (an ordinary package's own `src/models/`) is an ordinary part of the tree
+    and is walked and hashed like any other; CACHE_DIR_NAMES is pruned at every depth regardless of
+    `exclude`, since a tool cache is never evidence about what an agent wrote wherever it sits. Links are
+    recorded, never followed or hashed; files over LARGE_FILE_BYTES are recorded by size+mtime so one dropped
+    checkpoint cannot make verification cost minutes."""
     import hashlib
     entries: dict[str, dict] = {}
     root = Path(root)
     skip = EXCLUDED_FILES if exclude_files is None else exclude_files
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in exclude and not d.endswith(".egg-info"))
         here = Path(dirpath)
+        at_root = here == root
+        dirnames[:] = sorted(d for d in dirnames if not d.endswith(".egg-info") and d not in CACHE_DIR_NAMES
+                             and not (at_root and d in exclude))
         for name in sorted(filenames):
             p = here / name
             key = p.relative_to(root).as_posix()
@@ -339,9 +359,14 @@ def permitted(command: str, allowed: list[str]) -> bool:
     """True when the command's argv matches an allow-listed prefix, with the interpreter compared by basename so
     `.venv/Scripts/python.exe -m pytest tests` and `python -m pytest tests` are the same lane, and the module-
     invocation spelling normalised on both sides so a command and an allow-list entry naming the same tool match
-    whichever of `python -m ruff check` / `ruff check` each one spells (R-13)."""
+    whichever of `python -m ruff check` / `ruff check` each one spells (R-13). A command carrying any token in
+    `NO_EVIDENCE_TOKENS` is refused outright, before the allow-list is even consulted: it would only report a
+    version, print help, list what it would run, or rewrite files instead of checking them, whichever
+    allow-listed tool it otherwise names."""
     argv = test_argv(command)
     if not argv or any(re.search(r"[;&|<>`$]", a) for a in argv):   # no shell operators, even though no shell runs it
+        return False
+    if any(a.lower() in NO_EVIDENCE_TOKENS for a in argv[1:]):
         return False
     norm = normalise_command(command)
     for entry in allowed:
@@ -349,6 +374,17 @@ def permitted(command: str, allowed: list[str]) -> bool:
         if want and norm[:len(want)] == want:
             return True
     return False
+
+
+_PYTEST_RAN_RE = re.compile(r"\b\d+\s+(?:passed|failed|errors?|skipped|xfailed|xpassed)\b")
+
+
+def _pytest_ran_a_test(output: str) -> bool:
+    """True when pytest's own summary reports at least one test actually run (passed, failed, erred, skipped or
+    an expected (x)fail/(x)pass) - never only collected or filtered out. A self-reported exit code of 0 is not
+    trusted alone: a plugin or a future pytest release could make "nothing ran" exit 0 the way `--collect-only`
+    already does, and this is the independent check against that, not a restatement of it."""
+    return bool(_PYTEST_RAN_RE.search(output))
 
 
 def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
@@ -415,7 +451,8 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     step 12, never this process's own job-control variables) and its own observation names the interpreter, cwd
     and PATH it ran with (R-13). A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
-    `obs["basetemp"]`."""
+    `obs["basetemp"]`. A pytest command that exits 0 but whose own summary reports no test run
+    (`_pytest_ran_a_test`) is refused the same as one outside the allow-list."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -478,11 +515,17 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             results.append({"command": command, "exit_code": None, "error": str(exc)[:300]})
             ok = False
             continue
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if code == 0 and normalise_command(command)[:1] == ["pytest"] and not _pytest_ran_a_test(combined):
+            results.append({"command": command, "exit_code": None,
+                            "error": "test runner reported no test run"})
+            ok = False
+            continue
         obs = {"command": command, "exit_code": code, "interpreter": argv[0], "cwd": str(cwd), "path": env.get("PATH", "")}
         if basetemp:
             obs["basetemp"] = basetemp
         if code != 0:
-            obs["output_tail"] = ((proc.stdout or "") + "\n" + (proc.stderr or ""))[-1500:]
+            obs["output_tail"] = combined[-1500:]
         results.append(obs)
         if code != 0:
             ok = False

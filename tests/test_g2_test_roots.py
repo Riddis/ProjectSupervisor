@@ -37,7 +37,7 @@ def test_a_cwd_outside_test_roots_is_refused_and_never_run(layout, tmp_path):
     outside = tmp_path.parent / "not-allowed"
     outside.mkdir(exist_ok=True)
     marker = outside / "ran.txt"
-    command = f"{sys.executable} -m pytest --version"       # an allowed command; only its cwd is the problem
+    command = f"{sys.executable} -m ruff check ."            # an allowed command; only its cwd is the problem
     ok, results = verify.run_declared_tests(layout.root, [{"command": command, "cwd": str(outside)}], roots=())
     assert ok is False
     assert "test_roots" in results[0]["error"]
@@ -110,7 +110,7 @@ def test_a_contract_check_without_cwd_also_runs_under_the_supervisors_own_interp
 
     def fake_run(argv, **kw):
         calls.append(list(argv))
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="1 passed in 0.00s\n", stderr="")
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
     outcome = verify.verify(layout, task, [], checks=[c.model_dump() for c in task.checks])

@@ -5,6 +5,19 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Fixed: three gaps in what verification accepts as evidence.** `repo_manifest`'s excluded directory names
+  (`state`, `models`, `secrets`, ...) now prune only at the root of the project tree, not at every depth, so a
+  write inside a same-named folder nested anywhere else (an ordinary package's own `src/models/`) is reported as
+  an undeclared write instead of being invisible; the four tool-cache names (`__pycache__`, `.pytest_cache`,
+  `.ruff_cache`, `node_modules`) still prune at any depth. A declared command that only reports a version, prints
+  help, or lists what it would run is refused as evidence outright, and a pytest re-run whose own summary
+  reports no test actually run is refused even where its exit code is 0. Bare `ruff` (no subcommand) is dropped
+  from the default allow-list — it can format or fix instead of only checking — and `ruff check --fix` /
+  `ruff format` are refused even once `ruff check` itself matches. **Migration for an allow-list or a task's own
+  `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare
+  form no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this
+  release on.
+
 - **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
   Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
   while the other's own attempt, baselined before that commit, was still being verified — the commit's paths read

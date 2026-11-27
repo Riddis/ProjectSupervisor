@@ -1,6 +1,6 @@
 """2.4.0 G5: a refused command's message names the allowed list (not just the configuration key), the brief states
-the project's own list verbatim, and `python -m ruff`/`python3 -m ruff`/`py -m ruff` join the default allow-list
-alongside the bare `ruff` forms already there."""
+the project's own list verbatim, and `python -m ruff check`/`python3 -m ruff check`/`py -m ruff check` match the
+default allow-list's `ruff check` entry the same way the bare spelling does."""
 import sys
 
 from supervisor import packets, tasks, verify
