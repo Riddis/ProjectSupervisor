@@ -9,6 +9,8 @@ import json
 import sys
 import time
 
+import yaml
+
 from supervisor import gate, inbox, preflight, tasks as tasks_mod
 from supervisor.loop import Supervisor
 from tests.conftest import make_task
@@ -227,6 +229,60 @@ def test_a_present_and_failed_preflight_refuses_in_both_periods(layout):
     assert "preflight failed" in gate.check(layout, t, "process", "delivery", running=[])
     preflight.mark_backfill_complete(layout, swept=0)
     assert "preflight failed" in gate.check(layout, t, "process", "delivery", running=[])
+
+
+# ------------------------------------------------------------------- the resolved adapter, not only the literal field
+
+def _legacy_cost_mapped_task(layout, tid, argv=GOOD_ARGV, created=None, cost_category="deterministic", **extra):
+    """A legacy block shaped like `_legacy_task`, but one that also predates naming its own `adapter` -- it
+    reaches `process` only once the cost-category mapping resolves a lane for it, the way a task written before
+    `cost_lanes` named this one's category would."""
+    job = {"argv": argv, "preflight": None}
+    job.update(extra)
+    fields = {"job": job, "cost_category": cost_category}
+    if created is not None:
+        fields["created"] = created
+    return make_task(layout, tid, **fields)
+
+
+def _set_cost_lane(layout, category, adapter):
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text(
+        yaml.safe_dump({"cost_lanes": {category: adapter}}), encoding="utf-8")
+
+
+def test_pending_backfill_lists_a_legacy_block_resolved_onto_process_by_the_cost_mapping(layout):
+    """`pending_backfill` must not skip a block for want of its own literal `adapter` key: one reached only
+    through `cost_lanes` is a `process` job all the same, and must be in the sweep's own queue or the sweep
+    marks itself complete with this block never touched."""
+    _set_cost_lane(layout, "deterministic", "process")
+    _legacy_cost_mapped_task(layout, "T1", created="2026-08-01T00:00:00Z")
+    pending = preflight.pending_backfill(layout, tasks_mod.load_all(layout))
+    assert [t.id for t in pending] == ["T1"]
+
+
+def test_the_sweep_fills_a_cost_mapped_legacy_block_before_closing_the_window(layout):
+    """The end-to-end shape of the same gap: the one-time sweep (`loop.preflight_backfill`) must reach this
+    block and record a real preflight for it before `mark_backfill_complete` closes the run-on-absent window --
+    not leave `job.preflight` empty forever because `pending_backfill` never offered it."""
+    _set_cost_lane(layout, "deterministic", "process")
+    _legacy_cost_mapped_task(layout, "T1", created="2026-08-02T00:00:00Z")
+    sup = Supervisor(layout, sleep_s=0)
+    while not preflight.backfill_complete(layout):
+        sup.preflight_backfill()
+    t = tasks_mod.load(layout, "T1")
+    assert t.job.preflight is not None and t.job.preflight.ok is True
+    assert gate.check(layout, t, "process", "delivery", running=[]) is None
+
+
+def test_backfill_job_preflight_fills_a_cost_mapped_block_directly(layout):
+    """`tasks.backfill_job_preflight` is the gate's own run-on-absent fallback (`gate.preflight_reason`), reached
+    independently of the sweep while the window is still open; it must resolve the same fallback adapter the
+    sweep and `attach` do, not refuse to touch a block for want of its own literal `adapter` key."""
+    _set_cost_lane(layout, "deterministic", "process")
+    _legacy_cost_mapped_task(layout, "T1", created="2026-08-03T00:00:00Z")
+    pf = tasks_mod.backfill_job_preflight(layout, "T1")
+    assert pf is not None and pf.ok is True
 
 
 # ------------------------------------------------------------------- the measured cost on a larger store

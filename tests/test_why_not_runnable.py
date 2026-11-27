@@ -182,6 +182,57 @@ def test_task_page_shows_no_reason_for_a_task_with_its_own_job_open(layout):
     assert ctx["why_not_runnable"] is None
 
 
+def test_task_page_reports_a_reason_for_a_task_whose_only_open_job_is_held_by_the_launch_gate(layout):
+    """A record the launch gate's own phase rule holds (`gate.check`) stays open at PREPARED with `held` set --
+    it never actually runs, so it must not be read as "this task has a job running right now" the way a genuine
+    in-flight job is (`test_task_page_shows_no_reason_for_a_task_with_its_own_job_open`), or the task page shows
+    no reason for a task permanently stuck behind a closed gate."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])          # phase 1 needs G0, which starts OPEN, not PASSED
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    ctx = tasks_routes.task_context(layout, "B")
+    assert ctx["why_not_runnable"] is not None and "phase" in ctx["why_not_runnable"]
+
+
+def test_overview_shows_a_held_jobs_own_reason_and_lists_its_task_as_blocked(layout):
+    """`now_running` must not call a held, stuck record "about to launch" -- it is not about to do anything --
+    and the task it belongs to must still reach `blocked_preview`, not disappear because `running_ids` counted
+    a held record as if it were in flight."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    live_ctx = overview_routes.overview_live_context(layout)
+    rows = [r for r in live_ctx["now_running"] if r["task_id"] == "B"]
+    assert rows and rows[0]["state"] == "held" and "phase 1" in rows[0]["state_note"]
+    assert any(row["task"].id == "B" for row in live_ctx.get("blocked_preview", []))
+
+
+def test_idle_alert_fires_despite_a_held_job_record_staying_open(layout):
+    """`alert_if_idle` must not read a held, stuck record as "something is in flight" -- else nothing ever tells
+    the owner the whole pipeline stopped behind a gate that will never reopen itself."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    sup = Supervisor(layout, sleep_s=0)
+    now = time.time()
+    sup.alert_if_idle(now=now)
+    item = sup.alert_if_idle(now=now + 3 * 3600)
+    assert item is not None
+
+
+def test_sweep_stalled_does_not_skip_a_task_as_busy_for_a_held_job_record(layout):
+    """`sweep_stalled`'s own busy set must not count a held, stuck record as in flight -- else a FAILED task
+    sitting behind a closed phase is never escalated, swept or otherwise surfaced to the owner."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    tasks.set_status(layout, "B", "IN_PROGRESS")
+    tasks.set_status(layout, "B", "FAILED")
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    sup = Supervisor(layout, sleep_s=0)
+    acted = sup.sweep_stalled(now=time.time() + 10 * 3600)
+    assert "B" in acted
+
+
 def test_a_missing_preflight_after_the_backfill_window_closes_is_reported_as_preflight_failed(layout):
     """Case (a) of the preflight finding: `gate.check` refuses an absent preflight outright once the backfill
     window is closed (`preflight.backfill_complete`); `why_not_runnable` must report the same refusal, through
