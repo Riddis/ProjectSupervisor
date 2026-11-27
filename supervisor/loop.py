@@ -193,6 +193,16 @@ def _epoch(iso: str) -> float:
         return time.time()                       # unparseable: treat as "just now" (never acts early)
 
 
+def _declared_owned_paths(task: Task) -> list[str]:
+    """A task's own declared `owned_paths` only — never `gate.owned_for`'s undeclared-model-lane EXCLUSIVE ('.')
+    fallback, which exists for a *running* job the overlap rule in `gate.check` still bounds. A task whose
+    checkpoint is merely pending, or one that went COMPLETE after this attempt started, is bounded only by the
+    timing check its own caller already applied — nothing here stops it being true for the whole life of a
+    stuck checkpoint, so letting it fall back to "." would silence every other attempt's undeclared-write scan,
+    for every path, for as long as that checkpoint stays unresolved."""
+    return list(task.owned_paths) if task.owned_paths else []
+
+
 def _residue_reasons(by_reason: dict[str, list[str]]) -> str:
     """The paths a revert left exactly as found, each under its own reason — one shared rendering for the task note
     and the owner item, so the two can never drift into saying different things about the same residue."""
@@ -742,14 +752,17 @@ class Supervisor:
         itself is not a repair. A path left exactly as found: its own reason in that task's "not reverted" note and
         one deduped owner decision item, and no `residue_reverted` event, because a half-repair is not silently
         called a repair. A third case, checked first and independent of everything above: a path whose current
-        content already equals what HEAD holds right now, AND whose own-writes ledger carries a `checkpoint`
-        entry whose `after` is that exact content, needs no repair at all (concurrent-checkpoint residue) — one
-        `residue_left_explained` log line and nothing else; it is neither this attempt's residue to revert nor,
-        because it is explained rather than merely unresolved, the owner's problem. The ledger gate here is
-        load-bearing: bytes matching HEAD on their own are not proof a checkpoint produced them — an attempt's
-        own `git checkout`/`stash` undoing a stranger's dirty, uncommitted edit lands on the same bytes with no
-        checkpoint involved at all, and must still fall through to an ordinary "left, with an owner item" case
-        rather than being waved through as explained. A fourth, narrower case:
+        content already equals what HEAD holds right now, AND whose own-writes ledger holds a `checkpoint`
+        edge that chains this residue entry's own `before` digest through to that exact content, needs no
+        repair at all (concurrent-checkpoint residue) — one `residue_left_explained` log line and nothing else;
+        it is neither this attempt's residue to revert nor, because it is explained rather than merely
+        unresolved, the owner's problem. The ledger gate here is load-bearing, and the chain through it: bytes
+        matching HEAD on their own are not proof a checkpoint produced them — an attempt's own `git checkout`/
+        `stash` undoing a stranger's dirty, uncommitted edit lands on the same bytes with no checkpoint involved
+        at all, and must still fall through to an ordinary "left, with an owner item" case rather than being
+        waved through as explained; and a checkpoint of some *other* edit of this same path, whose own edge never
+        reaches this entry's own `before`, must not explain it either — a stale ledger entry from an earlier,
+        unrelated checkpoint of the same path is exactly that case. A fourth, narrower case:
         the snapshot's own `before` says the path was missing (the attempt's baseline predates it), yet HEAD
         holds content there anyway and the third case's disk/HEAD check has already failed (so this attempt, or
         something after it, wrote something else on top). Since a rejected attempt is never itself checkpointed,
@@ -763,7 +776,6 @@ class Supervisor:
         quarantine = Path(run_dir) / "undeclared" if run_dir else None
         reverted: list[tuple[str, str | None, str | None]] = []
         left: list[tuple[str, str]] = []
-        own_checkpoints = verify_mod.own_write_checkpoint_afters(self.layout)
         for rel, entry in residue.items():
             before_e, after_e = entry.get("before") or {}, entry.get("after") or {}
             path = root / rel
@@ -779,14 +791,16 @@ class Supervisor:
                 disk_now = path.read_bytes() if path.is_file() else None
             except OSError:
                 disk_now = None
+            disk_now_e = {"kind": "file", "sha256": hashlib.sha256(disk_now).hexdigest()} if disk_now is not None else {}
             if (head_now is not None and disk_now == head_now
-                    and hashlib.sha256(disk_now).hexdigest() in (own_checkpoints.get(rel) or set())):
-                # "current content matches HEAD" is self-explanatory only when the own-writes ledger
-                # itself names a checkpoint that produced that exact content - never merely because the bytes
+                    and verify_mod.own_write_checkpoint_explains(self.layout, rel, before_e, disk_now_e)):
+                # "current content matches HEAD" is self-explanatory only when a checkpoint edge chains THIS
+                # residue entry's own `before` through to that exact content - never merely because the bytes
                 # happen to agree with HEAD for some other reason (an attempt's own `git checkout`/`stash`
                 # resetting a stranger's dirty, uncommitted work back to what HEAD already held is exactly that
-                # other reason, and must still be reported, not waved through as explained). Reverting a path a
-                # real checkpoint explains (to this residue entry's own `before`, which can be older than that
+                # other reason; a stale edge left by an earlier, unrelated checkpoint of the same path is
+                # another) and must still be reported, not waved through as explained. Reverting a path a real
+                # checkpoint explains (to this residue entry's own `before`, which can be older than that
                 # checkpoint) would destroy another task's already-accepted work; leaving it untouched never
                 # needs a quarantine, is never this attempt's own residue to answer for, and is nobody's
                 # decision to make - so it opens no owner item on its own.
@@ -930,17 +944,24 @@ class Supervisor:
 
     def _concurrent_owned(self, rec: dict) -> tuple[str, ...]:
         """Ownership of OTHER tasks' delivery jobs that overlapped this attempt: their writes are not this delivery's
-        undeclared changes (supervisor.verify `ignore`). Reviews and chat turns own nothing. An exclusive job that ran
-        alongside (only possible next to a deterministic job) yields "." — the scan then proves nothing and says so.
+        undeclared changes (supervisor.verify `ignore`). Reviews and chat turns own nothing. A live, running
+        exclusive job (only possible next to a deterministic job) yields "." — the scan then proves nothing and
+        says so, bounded by `gate.check`'s own exclusivity rule refusing a second job over the same ground while
+        that one is still running.
 
         A job record alone understates this: a task that reached COMPLETE has its job records archived the
         moment it goes terminal, so a verification landing in the gap between that COMPLETE and the checkpoint commit
         that later writes the own-writes ledger entry would otherwise read the accepted content as its own undeclared
         write, exactly as if the job record had never archived. Two more sources close that gap, independent of the
-        live job scan above: a task whose checkpoint is still pending (`checkpoint.pending`) is excused regardless of
-        timing, since nothing explains its content as accepted until that commit's own ledger entry does; and a task
-        whose own COMPLETE transition finished after `started` is excused even with checkpointing disabled, skipped,
-        or already past its retry bound, where `checkpoint.pending` alone would not see it at all."""
+        live job scan above: a task whose checkpoint is still pending (`checkpoint.pending`), bounded here to one
+        that went COMPLETE on or after `started` — an older, merely stuck checkpoint (a crash left `committing`
+        with nothing on disk, or a `failed` attempt still under its retry bound) never overlapped this attempt and
+        must not excuse it forever; and a task whose own COMPLETE transition finished after `started`, excused
+        even with checkpointing disabled, skipped, or already past its retry bound, where `checkpoint.pending`
+        alone would not see it at all. Neither of these two sources is bounded by a live job the way the first
+        loop is, so neither may fall back to `gate.owned_for`'s undeclared-model-lane EXCLUSIVE ('.') default —
+        only a task's own *declared* `owned_paths` narrows anything here; an undeclared model-lane task (or one
+        declaring `["."]` itself) is left for the first loop, while it is actually running, to excuse."""
         started = str(rec.get("created") or "")
         out: list[str] = []
         all_tasks = tasks_mod.load_all(self.layout)
@@ -957,14 +978,14 @@ class Supervisor:
                     continue
             out += gate.owned_for(task, other.get("adapter", ""), "delivery")
         for task in checkpoint_mod.pending(self.layout, all_tasks):
-            if task.id == rec["task_id"]:
+            if task.id == rec["task_id"] or checkpoint_mod.completed_at(task) < started:
                 continue
-            out += gate.owned_for(task, (task.job.adapter if task.job else "") or "", "delivery")
+            out += _declared_owned_paths(task)
         for task in all_tasks.values():
             if task.id == rec["task_id"] or task.status != TaskStatus.COMPLETE or not task.delivery.digest:
                 continue
             if checkpoint_mod.completed_at(task) >= started:
-                out += gate.owned_for(task, (task.job.adapter if task.job else "") or "", "delivery")
+                out += _declared_owned_paths(task)
         return tuple(sorted(set(out)))
 
     def _notify_login_required(self, layout: Layout, engine: str | None, until: float, error: str) -> None:

@@ -132,13 +132,16 @@ def own_transitions(layout: Layout) -> dict[str, set[tuple[str | None, str | Non
     return out
 
 
-def own_write_checkpoint_afters(layout: Layout) -> dict[str, set[str | None]]:
-    """path -> {sha256 after} for every record_own_write() entry whose actor is "checkpoint" - the narrower
-    subset loop._revert_residue's equals-HEAD guard trusts: a path whose current content happens to
-    equal HEAD for some other reason (an attempt's own `git checkout`/`stash` undoing a stranger's dirty,
-    uncommitted edit) is not this, and must still be reported rather than waved through as explained."""
+def own_write_checkpoint_edges(layout: Layout) -> dict[str, set[tuple[str | None, str | None]]]:
+    """path -> {(sha256 before, sha256 after)} for every record_own_write() entry whose actor is "checkpoint" -
+    the narrower subset loop._revert_residue's equals-HEAD guard chains through, via `_supervisor_wrote`, from a
+    residue entry's own `before` digest. Restricted to checkpoint-actor edges (never every own-write, and never
+    just the set of `after` values alone) because a path whose current content happens to equal HEAD for some
+    other reason (an attempt's own `git checkout`/`stash` undoing a stranger's dirty, uncommitted edit, or a
+    stale edge left by an unrelated, earlier checkpoint of the same path) is not this, and must still be
+    reported rather than waved through as explained."""
     import json
-    out: dict[str, set[str | None]] = {}
+    out: dict[str, set[tuple[str | None, str | None]]] = {}
     p = layout.runtime / OWN_WRITES
     try:
         lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
@@ -148,10 +151,18 @@ def own_write_checkpoint_afters(layout: Layout) -> dict[str, set[str | None]]:
         try:
             e = json.loads(line)
             if e.get("actor") == "checkpoint":
-                out.setdefault(str(e["path"]), set()).add(e.get("after"))
+                out.setdefault(str(e["path"]), set()).add((e.get("before"), e.get("after")))
         except (ValueError, KeyError, TypeError):
             continue
     return out
+
+
+def own_write_checkpoint_explains(layout: Layout, rel: str, before: dict | None, after: dict | None) -> bool:
+    """True when checkpoint-actor writes alone chain `before` (a residue entry's own snapshot of what `rel` held)
+    to `after` (the content now on disk) — reusing `_supervisor_wrote`'s own reachability walk, restricted to
+    `own_write_checkpoint_edges`'s narrower edge set so a checkpoint of some *other* edit of the same path, whose
+    chain never reaches this `before`, cannot explain it."""
+    return _supervisor_wrote(before, after, own_write_checkpoint_edges(layout).get(rel) or set())
 
 
 def _supervisor_wrote(before: dict | None, after: dict | None, edges: set[tuple[str | None, str | None]]) -> bool:
