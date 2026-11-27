@@ -1,4 +1,5 @@
 import sys
+import types
 
 from supervisor import tasks, verify
 from supervisor.models.task import TaskStatus
@@ -206,3 +207,94 @@ def test_reviewer_empty_and_human_required_waits_for_human_after_verification(la
     tasks.record_verification(layout, "T", "d" * 64, True, detail="ok")
     t = tasks.advance(layout, "T")
     assert t.status == TaskStatus.WAITING_FOR_HUMAN
+
+
+def test_write_inside_a_nested_excluded_name_is_an_undeclared_write(layout):
+    """`repo_manifest` used to prune a name in `EXCLUDED_DIRS` at every depth of the walk, so a scoped task's write
+    to a folder nested anywhere that happened to share one of those names (an ordinary package's own
+    `src/models/`) never reached the manifest and was invisible to verification."""
+    make_task(layout, "T")
+    def fn(doc):
+        doc["owned_paths"] = ["docs"]
+        doc["artifacts"] = ["docs/out.md"]
+    tasks._update(layout, "T", fn)
+    (layout.root / "docs").mkdir()
+    (layout.root / "docs" / "out.md").write_text("old", encoding="utf-8")
+    (layout.root / "src" / "models").mkdir(parents=True)
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    (layout.root / "docs" / "out.md").write_text("new", encoding="utf-8")
+    (layout.root / "src" / "models" / "user.py").write_text("BACKDOOR = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, ["docs/out.md"], before=before)
+    assert outcome.ok is False and "src/models/user.py" in outcome.detail
+
+
+def test_cache_dirs_are_still_pruned_at_any_depth(layout):
+    """The fix for the test above must not stop pruning a tool cache nested deep inside the tree — only the
+    project-level names (`state`, `models`, `secrets`, ...) move to root-only; the four cache names stay pruned
+    everywhere."""
+    make_task(layout, "T")
+    def fn(doc):
+        doc["owned_paths"] = ["docs"]
+        doc["artifacts"] = ["docs/out.md"]
+    tasks._update(layout, "T", fn)
+    (layout.root / "docs").mkdir()
+    (layout.root / "docs" / "out.md").write_text("old", encoding="utf-8")
+    (layout.root / "pkg" / "sub" / "__pycache__").mkdir(parents=True)
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    (layout.root / "docs" / "out.md").write_text("new", encoding="utf-8")
+    (layout.root / "pkg" / "sub" / "__pycache__" / "x.pyc").write_text("cache", encoding="utf-8")
+    outcome = verify.verify(layout, task, ["docs/out.md"], before=before)
+    assert outcome.ok is True
+
+
+def test_version_help_and_collect_only_are_refused_as_evidence(layout):
+    """A command that only reports its own version, prints its usage, or lists what it would run never ran or
+    checked anything — none of the three may stand as a delivery's test evidence, whatever its exit code."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    for command in (f"{sys.executable} -m pytest --version",
+                    f"{sys.executable} -m pytest --help",
+                    f"{sys.executable} -m pytest --collect-only"):
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+
+
+def test_a_pytest_run_that_reports_no_test_is_refused_even_at_exit_0(layout, monkeypatch):
+    """A test runner's own exit code is not trusted either: pytest reporting no test run (its own "no tests ran"
+    summary) is refused as evidence even where the re-run's exit code happens to be 0."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+
+    def fake_run(argv, **kw):
+        return types.SimpleNamespace(returncode=0, stdout="no tests ran in 0.00s\n", stderr="")
+    monkeypatch.setattr(verify.subprocess, "run", fake_run)
+
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": "pytest -q", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+
+
+def test_bare_ruff_is_refused_but_its_check_form_still_passes(layout):
+    """`ruff` with no subcommand can format or fix instead of only checking; the allow-list drops it while
+    keeping the `check` form it was standing in for."""
+    assert verify.permitted("ruff .", verify.ALLOWED_TEST_COMMANDS) is False
+    assert verify.permitted("ruff check .", verify.ALLOWED_TEST_COMMANDS) is True
+
+
+def test_ruff_fix_and_format_forms_are_refused(layout):
+    """`--fix` and the `format` subcommand both rewrite the files they are pointed at; neither is evidence about
+    the delivery, and both must be refused even once `ruff check` is itself allowed."""
+    assert verify.permitted("ruff check --fix .", verify.ALLOWED_TEST_COMMANDS) is False
+    assert verify.permitted("ruff format .", verify.ALLOWED_TEST_COMMANDS) is False
+
+
+def test_a_command_that_would_rewrite_files_is_refused_by_verify(layout):
+    """A declared "test" that is actually `ruff format .` must never reach the verifier's subprocess at all."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": "ruff format .", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
