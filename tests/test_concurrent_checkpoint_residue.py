@@ -31,7 +31,25 @@ Three gaps closed on top of that first round, below:
 3. `_git_blob_at_head_now()` folded "git ran and reports no such path" and "git itself could not be asked" (an
    OSError, a timeout) into the same `None`, so a git exec failure on a checkpoint-created path fell through to
    the created-path branch and was moved out of the tree exactly like the original incident. The two outcomes are
-   now told apart; an unanswerable git call is treated as unaccountable, never as "the attempt created this"."""
+   now told apart; an unanswerable git call is treated as unaccountable, never as "the attempt created this".
+
+Two further gaps, found in review of the round above and closed below:
+
+4. The equals-HEAD guard in point 2 took membership in the *set of every `after` a checkpoint ever recorded for
+   this path* as proof, with no requirement that the chain start from THIS residue entry's own `before`. A stale
+   edge left by an earlier, unrelated checkpoint of the same path (its own `before` long since ancient history)
+   could therefore explain away a later, unrelated reset that happens to land on the same bytes. The guard now
+   chains the residue entry's own `before` across checkpoint-actor edges, through `verify._supervisor_wrote`, to
+   the content now on disk - not merely checking that content against the flat set of recorded `after` values.
+5. `loop._concurrent_owned()`'s two timing-only sources from point 1 called the same `gate.owned_for()` the live-
+   job scan uses, which falls back to the undeclared-model-lane EXCLUSIVE ('.') sentinel for a task declaring no
+   `owned_paths` of its own. That fallback is sound for a live job, which `gate.check`'s own exclusivity rule
+   bounds; neither timing-only source is bounded that way; and the pending source had no timing bound at all. An
+   ordinary task whose checkpoint sits pending (or that merely went COMPLETE after this attempt started) with no
+   declared `owned_paths` therefore silenced the undeclared-write scan for the ENTIRE repository, for as long as
+   that checkpoint stayed unresolved. Both sources now use only a task's own declared `owned_paths`, never the
+   EXCLUSIVE fallback, and the pending source is now also bounded to a task that went COMPLETE on or after this
+   attempt started."""
 from __future__ import annotations
 
 import hashlib
@@ -325,3 +343,82 @@ def test_a_task_accepted_but_not_yet_checkpointed_is_not_charged_either(layout, 
 
     out = checkpoint.checkpoint(layout, tasks.load(layout, "B"))
     assert out["status"] == "committed", out
+
+
+def test_residue_revert_does_not_match_a_stale_checkpoint_ledger_entry_for_a_different_edit(layout, repo):
+    """GA-10: the equals-HEAD guard must chain THIS residue entry's own `before` to the content now on disk over
+    checkpoint-actor edges - not merely check that SOME checkpoint ever produced the current bytes for this path.
+    An unrelated, earlier checkpoint really did commit "original" -> "checkpoint content" (a genuine ledger
+    edge). A later, different edit ("dirty edit", never recorded anywhere) is reset back to "checkpoint content"
+    by something other than a checkpoint (a stray `git checkout`/`stash`); this residue entry's own `before` is
+    that "dirty edit" digest, which the ledger's one edge does not reach. The stale edge must not explain it:
+    the path must still be reported to the owner, not waved through as explained."""
+    root = layout.root
+    make_task(layout, "T")
+    tasks._update(layout, "T", lambda d: d.update(owned_paths=["owned_t"], artifacts=["owned_t/out.txt"],
+                                                  job={"adapter": "python", "fn": "noop"}))
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+
+    # an unrelated, earlier checkpoint really did commit "original" -> "checkpoint content"
+    (root / "owned_b" / "edit.txt").write_text("checkpoint content", encoding="utf-8")
+    git(root, "add", "-A")
+    assert git(root, "commit", "-q", "-m", "an earlier, unrelated checkpoint").returncode == 0
+    verify.record_own_write(layout, "owned_b/edit.txt", before=b"original", after=b"checkpoint content",
+                            actor="checkpoint", why="test: simulated checkpoint")
+
+    # this attempt's own residue entry is for a LATER, unrelated dirty edit reset back to the same bytes by
+    # something other than a checkpoint - its own `before` ("dirty edit") is never the source of any ledger edge
+    before_digest = hashlib.sha256(b"dirty edit").hexdigest()
+    residue = {"owned_b/edit.txt": {"before": {"kind": "file", "sha256": before_digest},
+                                    "after": {"kind": "file", "sha256": hashlib.sha256(b"checkpoint content").hexdigest()}}}
+    run_dir = layout.runs / "T" / "T.a1"
+    run_dir.mkdir(parents=True)
+
+    Supervisor(layout, sleep_s=0)._revert_residue("T", residue, str(run_dir))
+
+    from tests.test_m11a_residue_revert import events, note_texts
+    assert events(layout, "residue_left_explained") == []
+    assert any("owned_b/edit.txt" in n for n in note_texts(layout, "T"))
+    assert any((i.get("residue_left") or []) and "owned_b/edit.txt" in i["residue_left"]
+               for i in inbox.open_items(layout, "owner"))
+
+
+def test_a_stuck_pending_checkpoint_with_no_declared_ownership_does_not_excuse_the_whole_repo(layout, repo):
+    """GA-09: `_concurrent_owned`'s two timing-only sources (a task whose checkpoint is pending; a task that went
+    COMPLETE on or after this attempt started) must never fall back to `gate.owned_for`'s undeclared-model-lane
+    EXCLUSIVE ('.') the way the live-job source may - that fallback exists for a job `gate.check` still bounds by
+    refusing a second exclusive job while the first runs. Z declares no `owned_paths` of its own (an ordinary,
+    supported shape) and runs on a model lane; its checkpoint sits pending. A's own genuinely undeclared write,
+    under a path neither task owns, must still fail verification - not be silenced for the whole repository by
+    Z's unresolved checkpoint."""
+    task_a, _ = _two_tasks(layout)
+    sup = Supervisor(layout, sleep_s=0)
+    rec_a = {"task_id": "A", "attempt_id": "A.a1", "adapter": "python", "phase": "RUNNING", "created": now_iso(),
+             "spec": {"kind": "delivery", "run_dir": str(layout.runs / "A" / "A.a1")}}
+    (layout.runs / "A" / "A.a1").mkdir(parents=True)
+    jobs.write(layout, rec_a)
+    before_a = verify.snapshot(layout, task_a)          # A's own baseline - predates Z's own delivery
+
+    make_task(layout, "Z")
+    tasks._update(layout, "Z", lambda d: d.update(job={"adapter": "claude_cli", "fn": "noop"}))
+    tasks.set_status(layout, "Z", "IN_PROGRESS")
+    rec_z = {"task_id": "Z", "attempt_id": "Z.a1", "adapter": "claude_cli", "phase": "RUNNING", "created": now_iso(),
+             "spec": {"kind": "delivery", "run_dir": str(layout.runs / "Z" / "Z.a1")}}
+    (layout.runs / "Z" / "Z.a1").mkdir(parents=True)
+    jobs.write(layout, rec_z)
+    (root_z := layout.root / "owned_z").mkdir(exist_ok=True)
+    (root_z / "out.txt").write_text("z delivered this", encoding="utf-8")
+    digest_z = digest_of(manifest([root_z / "out.txt"], root=layout.root))
+    tasks._update(layout, "Z", lambda d: d.update(artifacts=["owned_z/out.txt"]))
+    tasks.record_delivery(layout, "Z", digest_z, actor="test", paths=["owned_z/out.txt"])
+    jobs.set_phase(layout, "Z.a1", "DONE", result="COMPLETE", finished=now_iso())
+    ok = verify.Outcome(True, "artifacts present; declared tests passed")
+    Supervisor(layout, sleep_s=0).record_outcome("Z", digest_z, ok, jobs.read(layout, "Z.a1"),
+                                                 substantive=True, worker_status="COMPLETE")
+    assert tasks.load(layout, "Z").status.value == "COMPLETE"
+    assert "Z" in [t.id for t in checkpoint.pending(layout)]      # accepted, checkpoint still pending
+
+    (layout.root / "stray.txt").write_text("undeclared", encoding="utf-8")   # neither task's own
+    (layout.root / "owned_a" / "out.txt").write_text("delivered by a", encoding="utf-8")
+    outcome_a = verify.verify(layout, task_a, ["owned_a/out.txt"], before=before_a, ignore=sup._concurrent_owned(rec_a))
+    assert outcome_a.ok is False and "stray.txt" in outcome_a.detail, outcome_a.detail
