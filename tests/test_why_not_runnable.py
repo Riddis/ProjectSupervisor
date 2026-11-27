@@ -299,6 +299,29 @@ def test_answering_a_diagnose_now_choice_dispatches_a_diagnosis(layout):
     assert answered["choice_applied"]["ok"] is True
 
 
+def test_awaiting_review_names_a_capacity_hold_instead_of_only_not_yet_dispatched(layout, monkeypatch):
+    """A pending reviewer role with no job in flight reads as `"{role} (not yet dispatched)"` whatever the
+    reason it never dispatched -- including a lane out of capacity, which otherwise shows the identical line
+    a genuinely idle reviewer would. The capacity reason belongs in the sentence, the same way the other
+    branches here already name theirs (an inactive role, a verdict still in flight)."""
+    from supervisor import why_not_runnable as wnr
+    from supervisor._vendor.contract import CapacityDeferred
+    make_task(layout, "T", reviewer=("code_review",))
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    tasks.record_delivery(layout, "T", "d" * 64, actor="test", paths=[])
+    tasks.record_verification(layout, "T", "d" * 64, True, detail="ok")
+    tasks.advance(layout, "T")   # -> WAITING_FOR_REVIEW, code_review still pending
+
+    def deny(layout_, engine):
+        raise CapacityDeferred(0.0, "lane is out of capacity")
+    monkeypatch.setattr("supervisor.capacity.require", deny)
+
+    t = tasks.load(layout, "T")
+    why = wnr.why_not_runnable(t, {"T": t}, layout)
+    assert why["code"] == "awaiting_review"
+    assert "capacity" in why["detail"], why["detail"]
+
+
 def test_a_twice_refused_plan_item_offers_only_the_choices_the_item_already_offered(layout):
     """Guard against re-closing the existing step 9/§2.5 behaviour while wiring the new choice: a plan escalation's
     own choice set (cancel_task, hold — never apply_plan) is unrelated to why_not_runnable and must keep working."""

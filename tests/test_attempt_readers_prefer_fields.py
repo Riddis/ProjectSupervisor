@@ -111,6 +111,28 @@ def test_open_records_leaves_an_unreadable_record_in_place_and_reports_it_once(l
     assert len(reports) == 1                          # deduped across every scan above, not one line per scan
 
 
+def test_open_records_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`_scan_open` globs the directory, then reads each name it found: a record archived in that gap (the
+    normal shape of `archive_terminal` racing the open-jobs scan) raises `FileNotFoundError` at the read, which
+    used to be caught by the same `except (OSError, ValueError)` as a genuinely corrupt file and logged as
+    `job_unreadable` -- a benign race reported as an error. A file that disappeared between the glob and the
+    read was moved, not broken, and must produce no event at all."""
+    _write(layout, "B.a1", "B")
+    real_cached_read = jobs._cached_read
+
+    def flaky(p):
+        if p.name == "B.a1.json":
+            raise FileNotFoundError(p)
+        return real_cached_read(p)
+    monkeypatch.setattr(jobs, "_cached_read", flaky)
+
+    assert jobs.open_records(layout) == []
+
+    events = [json.loads(e) for e in layout.log.read_text(encoding="utf-8").splitlines() if e.strip()]
+    assert not [e for e in events if e.get("event") == "job_unreadable"], (
+        "a record moved to the archive between the scan and the read must not be reported as unreadable")
+
+
 # ---------------------------------------------------------------- the two round-2 observations, stated as tests
 
 def test_an_explicit_job_set_omitting_the_task_restores_the_pre_guard_flip(layout):

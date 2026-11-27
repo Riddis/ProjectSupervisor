@@ -230,6 +230,39 @@ def test_escalation_event_keys_are_never_rekeyed_by_the_budget_split(layout):
     assert list(state["events"].keys()) == ["T.a1"]
 
 
+# ---- a review verdict charges a counter of its own, never the one worker/verification failures share ----
+#
+# `worker_failed`, `worker_blocked`, `verification` and `review` all charged the same `substance` counter
+# (limit 2): two unrelated worker failures could already leave it spent, so a task's very first review verdict
+# escalated straight to the owner with text claiming the review budget was spent, when no review round had
+# actually run more than once.
+
+def test_two_worker_failures_then_one_review_verdict_do_not_exhaust_the_review_budget(layout):
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "worker_failed", "crashed once")
+    escalation.record_failure(sup, "T", "worker_failed", "crashed again, distinctly")
+    outcome = escalation.record_failure(sup, "T", "review", "finding: first review verdict")
+    assert outcome["action"] == "retry", (
+        "a review's own, first failure must not already be the review budget spent by two unrelated worker failures")
+
+
+def test_review_exhaustion_text_states_how_many_rounds_actually_ran(layout):
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "review", "finding: first, distinct")
+    escalation.record_failure(sup, "T", "review", "finding: second, distinct")
+    escalation.record_failure(sup, "T", "review", "finding: third, distinct")
+    from supervisor import inbox as inbox_mod
+    items = inbox_mod.open_items(layout, "owner")
+    assert items, "expected an owner decision item once the review budget is spent"
+    text = items[-1]["summary"] + (items[-1].get("detail") or "")
+    assert "3 review round" in text, (
+        f"the owner text must state how many review rounds actually ran, not a stock sentence: {text!r}")
+
+
 def test_a_legacy_shared_counter_upgrades_into_substance_not_a_fresh_budget(layout):
     """A task mid-flight when the split lands already spent part of the old single shared counter. The old
     field only ever charged the one counter the new `substance` now covers, so the upgrade must carry that

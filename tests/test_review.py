@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import time
@@ -101,6 +102,41 @@ def test_lane_for_takes_an_explicit_primary_over_the_role_profiles_own_adapter(l
     # and with no deferral on the explicit primary, it is returned unchanged
     adapter_name, overrides, same_vendor = review.lane_for(layout, "code_review", primary="claude_cli")
     assert adapter_name == "claude_cli" and overrides == {} and same_vendor is False
+
+
+def test_review_deferred_is_logged_once_per_task_and_role_and_again_only_on_a_changed_reason(layout, monkeypatch):
+    """`dispatch`'s own docstring already promises `review_deferred` is logged once per (task, role) so the
+    reason shows on the event list instead of a dispatch that silently never happened -- but with no stored
+    marker to compare against, every turn the lane's capacity stayed out logged the identical line again.
+    `loop.launch`'s own `launch_held` compares the reason it is about to log against the one already recorded
+    and logs only on a change; this dedupes the same way."""
+    from supervisor._vendor.contract import CapacityDeferred
+
+    class FakeSup:
+        def __init__(self, layout):
+            self.layout = layout
+
+    make_task(layout, "T", reviewer=("code_review",))
+    task = tasks.load(layout, "T")
+    sup = FakeSup(layout)
+
+    def deny_same(layout_, engine):
+        raise CapacityDeferred(0.0, "lane is out of capacity")
+    monkeypatch.setattr("supervisor.capacity.require", deny_same)
+    for _ in range(5):
+        assert review.dispatch(sup, task, "code_review") is None
+
+    def deferred_events():
+        lines = layout.log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(e) for e in lines if e.strip() and json.loads(e).get("event") == "review_deferred"]
+
+    assert len(deferred_events()) == 1, "five identical deferrals must log once, not once per turn"
+
+    def deny_other(layout_, engine):
+        raise CapacityDeferred(0.0, "a different hold reason")
+    monkeypatch.setattr("supervisor.capacity.require", deny_other)
+    assert review.dispatch(sup, task, "code_review") is None
+    assert len(deferred_events()) == 2, "a changed reason must still be logged, the same way launch_held's does"
 
 
 def test_full_cycle_implement_verify_review_complete(layout):
