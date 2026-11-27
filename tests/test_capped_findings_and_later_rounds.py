@@ -1,6 +1,8 @@
 """A revision or diagnosis brief that quotes a failure's own evidence must never cut inside the findings
 list it quotes: every blocking finding stays whole and the review report's own path stays named, however
-much other text the cap would otherwise have room for. The same rule holds wherever that evidence is capped
+much other text the cap would otherwise have room for — and must still never grow without an outer bound,
+which is a second, larger ceiling that drops non-blocking detail first and says in the text what it removed.
+The same rule holds wherever that evidence is capped
 (a revision brief, a diagnosis brief, a diagnosis correction turn). A later review round also carries its own
 instruction to confirm the earlier round's findings before raising a new one, and a reviewed text artifact
 above the snapshot cap still gets a delta against the previous round instead of none at all.
@@ -92,7 +94,10 @@ def test_cap_detail_never_cuts_a_blocking_line_and_always_keeps_the_report_line(
             assert f"id{i}: {f['message']}" in capped, f"blocking finding {i} must stay whole"
     assert "runs/some-task/some-task.a1.r1/review_report.json" in capped
     # every kept line is one of the original lines in full (or the header) - nothing is ever a partial prefix.
-    for line in capped_lines:
+    # The one line that is not from the input is the note saying what was left out, and it comes last.
+    note = capped.splitlines()[-1]
+    assert note.startswith("... (") and "left out" in note
+    for line in capped_lines - {note}:
         assert line == "" or line in lines or line == "role (REVISE):"
 
 
@@ -103,9 +108,115 @@ def test_cap_detail_keeps_every_blocking_finding_even_when_blocking_alone_exceed
     assert len(detail) > packets.DETAIL_CAP
 
     capped = packets.cap_detail(detail)
-    assert len(capped) > packets.DETAIL_CAP, "the cap is a floor for blocking content, not a ceiling"
+    assert len(capped) > packets.DETAIL_CAP, "`cap` is a floor for blocking content, never where it is cut"
+    # ... but not a licence to grow without limit: the ceiling below is the bound, and this much blocking
+    # content is well inside it, so every finding is still here whole.
+    assert len(capped) <= packets.DETAIL_HARD_CAP
     for i in range(20):
         assert f"id{i}:" in capped
+
+
+# ------------------------------------------- the absolute ceiling, and what the text says when it bites
+
+def _blocking_detail(n, report="report: runs/some-task/some-task.a1.r1/review_report.json"):
+    """`n` blocking finding lines behind a role header on its own line, ending with a report line — the shape
+    review.py's own combine writes, with every line in the class cap_detail must never silently drop."""
+    findings = _big_findings(n, blocking_from=0, blocking_to=n)
+    lines = [f"BLOCKING [correctness] id{i}: {f['message']} ({f['evidence']})" for i, f in enumerate(findings)]
+    return "role (REVISE):\n" + "\n".join(lines + [report])
+
+
+def test_cap_detail_never_returns_more_than_the_hard_ceiling_however_much_blocking_content_arrives():
+    """The bound the cap exists for. `cap` bounds only the droppable class, so blocking content alone used to
+    set the brief's size: findings count times message/evidence length times failing-reviewer count, none of
+    which the result contract limits, and the same string is then embedded again by each diagnosis render. A
+    brief has to have an outer bound; what the bound may drop (non-blocking detail first, then the tail of the
+    blocking list, with a note either way) is a separate question from whether one exists."""
+    detail = _blocking_detail(200)                                    # ~200 blocking findings, far over any cap
+    assert len(detail) > 10 * packets.DETAIL_CAP, "the fixture must dwarf the cap to exercise the ceiling"
+
+    capped = packets.cap_detail(detail)
+    assert len(capped) <= packets.DETAIL_HARD_CAP, "a brief's quoted failure must have an outer bound"
+    # It degrades the way the snapshot cap already does: it says it dropped something, how much, and where the
+    # whole thing can still be read.
+    assert "left out" in capped
+    assert "runs/some-task/some-task.a1.r1/review_report.json" in capped
+    # And it still spends the whole budget on blocking findings before it stops - not a prefix of one.
+    for line in capped.splitlines():
+        assert not line.startswith("BLOCKING") or line in detail.splitlines()
+    assert "id0:" in capped and "id1:" in capped
+
+
+def test_the_ceiling_note_itself_names_the_report_not_only_the_surviving_report_line():
+    """The report path is the one thing that makes a dropped finding recoverable. Its own line usually does
+    survive the ceiling — admission is per line and greedy, so that short line still fits in the slack left
+    after a long finding was turned away — but "usually" is not a guarantee a reader can rely on, and it is
+    not one at all for a `detail` whose report line is itself over-long. So the note carries the path too,
+    independently of whether the line it came from was kept."""
+    detail = _blocking_detail(200)
+    capped = packets.cap_detail(detail)
+    [note] = [ln for ln in capped.splitlines() if ln.startswith("... (")]
+    assert "left out" in note
+    assert "runs/some-task/some-task.a1.r1/review_report.json" in note
+
+
+def test_cap_detail_shortens_one_over_long_blocking_line_instead_of_dropping_it():
+    """A single blocking finding can be longer than the whole ceiling on its own (nothing limits one finding's
+    message or evidence). Dropping it would lose the one line that must never be lost, and keeping it would
+    break the bound — so it is shortened in place, with the marker that says so."""
+    detail = ("role (REVISE):\n"
+              f"BLOCKING [correctness] id0: {'y' * 50_000}\n"
+              "report: runs/some-task/some-task.a1.r1/review_report.json")
+
+    capped = packets.cap_detail(detail)
+    assert len(capped) <= packets.DETAIL_HARD_CAP
+    assert "BLOCKING [correctness] id0: yyy" in capped, "the finding must still be here, by its own opening"
+    assert packets.MANDATORY_LINE_TRUNCATION.strip() in capped, "and must say it was shortened"
+    assert "runs/some-task/some-task.a1.r1/review_report.json" in capped
+
+
+def test_cap_detail_says_how_many_lines_it_left_out_on_plain_text_with_no_findings_at_all():
+    """The other call shape: a verification or infra failure, no markers anywhere, no report line to soften
+    it. This is the case that was exactly as silently lossy as a bare slice - the text came back short with
+    nothing in it to say so, so a reader could not tell anything had been removed."""
+    lines = [f"line {i}: {'z' * 200}" for i in range(100)]
+    detail = "\n".join(lines)
+    assert len(detail) > packets.DETAIL_CAP
+
+    capped = packets.cap_detail(detail)
+    kept = [ln for ln in capped.splitlines() if ln in lines]
+    assert 0 < len(kept) < len(lines), "the fixture must actually lose lines"
+    assert f"{len(lines) - len(kept)} line(s) left out" in capped, "the note must name how many went"
+    assert len(capped) <= packets.DETAIL_HARD_CAP
+
+
+def test_the_ceiling_holds_against_an_over_long_report_path_too():
+    """The note quotes agent-authored text (the report path as recorded), so the note itself needs a bound or
+    it reintroduces the one it is reporting on."""
+    detail = _blocking_detail(200, report="report: " + "p" * 5_000)
+    capped = packets.cap_detail(detail)
+    assert len(capped) <= packets.DETAIL_HARD_CAP
+
+
+def test_every_render_of_a_quoted_failure_is_bounded_by_the_ceiling(layout):
+    """The three sites that quote the same failure: the revision brief and the two diagnosis renders. Each one
+    embeds the text again, so the ceiling has to hold at each - measured as how much longer the render gets
+    when the quoted failure goes from one line to far past any cap."""
+    from supervisor import diagnosis
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    prior = packets.delivery_brief(layout, task)
+    plan = {"reason": "r", "operations": [], "refusals": []}
+    small, huge = "one short line of failure detail", _blocking_detail(200)
+
+    renders = {
+        "revision_brief": lambda d: packets.revision_brief(task, prior, "review", d),
+        "diagnosis.brief": lambda d: diagnosis.brief(layout, task, "senior_pm", "manager", "review", d, None),
+        "_correction_brief": lambda d: diagnosis._correction_brief(layout, task, "senior_pm", "review", d, plan),
+    }
+    for name, render in renders.items():
+        grew = len(render(huge)) - len(render(small))
+        assert grew <= packets.DETAIL_HARD_CAP, f"{name} grows without bound with the quoted failure"
 
 
 # ---------------------------------------------------------------------- the revision brief, end to end
