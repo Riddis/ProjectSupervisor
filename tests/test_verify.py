@@ -331,3 +331,31 @@ def test_nested_venv_and_git_dirs_are_still_pruned_at_any_depth(layout):
     (layout.root / "examples" / "demo" / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     outcome = verify.verify(layout, task, ["docs/out.md"], before=before)
     assert outcome.ok is True
+
+
+def test_a_real_unittest_discovery_that_finds_nothing_is_refused_even_at_exit_0(layout):
+    """unittest's own exit code is 0 whether it ran one test or none: `main()` only turns a failure or an error
+    into a nonzero exit, and a discovery root with no file matching the given pattern still prints its own `Ran 0
+    tests` summary and exits clean. A real invocation, not a mocked subprocess, since no earlier case ever reached
+    this runner's own branch of the check."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "empty_suite").mkdir()
+    command = f"{sys.executable} -m unittest discover -s empty_suite -p nomatch_*.py"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+
+
+def test_no_evidence_token_refusal_names_the_offending_token(layout):
+    """A command refused for carrying a no-evidence flag (`--fix`, `--version`, ...) used to get the exact same
+    message as one simply missing from the allow-list - naming every allowed tool, including the very one the
+    operator wrote, which reads as though the command were not recognised at all."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": "ruff check --fix .", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    detail = str(outcome.report["tests"])
+    assert "--fix" in detail
+    assert "allowed_test_commands" not in detail
