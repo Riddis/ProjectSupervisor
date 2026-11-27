@@ -5,6 +5,23 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Fixed: the launch gate carried no rule for a task's own phase, and a job's preflight bound only when it
+  spelled out its own adapter.** A delivery record queued while a task's phase was open still launched once the
+  gate that phase needed was set FAILED; an automatic revision queued the same way launched too; and the stall
+  sweep relaunched a FAILED task sitting in a phase that was never open at all — the phase gate had only ever
+  been checked once, at `tasks.eligible()`'s first pick, never again at launch. `gate.check` now carries the
+  same phase rule its dependency rule already does, checked on every launch attempt, mirrored in
+  `Supervisor._ensure_in_progress` for the one other entry point that can flip a task's status outside
+  `gate.check`'s own call. Separately, a `process`/`python` job that left its own `adapter` field unset and
+  reached that lane only through `config/routing.yaml`'s `cost_lanes` mapping was never preflighted at write
+  time and never bound by the launch gate at dispatch time, so a command that would be refused on an
+  adapter-spelled job of the identical shape launched unchecked; the preflight write path and the launch gate's
+  own binding now both resolve the job's actual adapter — its own field when spelled out, else the cost-lane
+  fallback — before deciding whether, and against what, to preflight it. Neither case reports a new reason: a
+  task held by the phase rule reports the same `phase_gate` classification the Overview and task page already
+  computed for a closed phase, and a job refused by the cost-mapped preflight reports the same preflight-failure
+  shape a spelled-adapter job's refusal already used.
+
 - **Fixed: a new task could be born already finished, two of the three writers that create or move a task's
   own write scope skipped the containment check the third already enforced, and a reviewer equal to (or
   configured identically to) the role it reviews imported with no word said about it.** A queued `task.create`
