@@ -18,7 +18,7 @@ What is actually checked, and what is not:
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
     reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
     reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
-    and, for a pytest run, if its own summary reports no test actually run.
+    and, for a pytest or a unittest run, if its own summary reports no test actually run.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
 to have run and trusts the observed exit code, never the agent's. The commands come from model output, so they are
@@ -361,6 +361,17 @@ def normalise_command(command: str) -> list[str]:
     return _normalised(test_argv(command))
 
 
+def _no_evidence_token(argv: list[str]) -> str | None:
+    """The first token (never argv[0], the tool itself) matching `NO_EVIDENCE_TOKENS`, case-insensitively, or
+    None. Shared by `permitted()`'s own refusal and by `run_declared_tests()`'s message for it: the allow-list-
+    miss message lists every allowed tool, including the one this very token's own command names, which reads
+    as though the command were not recognised at all."""
+    for a in argv[1:]:
+        if a.lower() in NO_EVIDENCE_TOKENS:
+            return a
+    return None
+
+
 def permitted(command: str, allowed: list[str]) -> bool:
     """True when the command's argv matches an allow-listed prefix, with the interpreter compared by basename so
     `.venv/Scripts/python.exe -m pytest tests` and `python -m pytest tests` are the same lane, and the module-
@@ -372,7 +383,7 @@ def permitted(command: str, allowed: list[str]) -> bool:
     argv = test_argv(command)
     if not argv or any(re.search(r"[;&|<>`$]", a) for a in argv):   # no shell operators, even though no shell runs it
         return False
-    if any(a.lower() in NO_EVIDENCE_TOKENS for a in argv[1:]):
+    if _no_evidence_token(argv) is not None:
         return False
     norm = normalise_command(command)
     for entry in allowed:
@@ -383,6 +394,7 @@ def permitted(command: str, allowed: list[str]) -> bool:
 
 
 _PYTEST_RAN_RE = re.compile(r"\b\d+\s+(?:passed|failed|errors?|skipped|xfailed|xpassed)\b")
+_UNITTEST_RAN_RE = re.compile(r"\bRan\s+(\d+)\s+tests?\b")
 
 
 def _pytest_ran_a_test(output: str) -> bool:
@@ -391,6 +403,15 @@ def _pytest_ran_a_test(output: str) -> bool:
     trusted alone: a plugin or a future pytest release could make "nothing ran" exit 0 the way `--collect-only`
     already does, and this is the independent check against that, not a restatement of it."""
     return bool(_PYTEST_RAN_RE.search(output))
+
+
+def _unittest_ran_a_test(output: str) -> bool:
+    """True when unittest's own summary line ("Ran N test(s) in ...") reports at least one test actually run.
+    unittest's `main()` exits non-zero only on a failure or an error, never on a discovery that simply matches
+    no file, so a mistyped `-p` or an emptied-out discovery root reports the same clean exit a real run would -
+    this is the independent check against that, the same role `_pytest_ran_a_test` plays for the other runner."""
+    m = _UNITTEST_RAN_RE.search(output)
+    return bool(m) and int(m.group(1)) > 0
 
 
 def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
@@ -457,8 +478,8 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     step 12, never this process's own job-control variables) and its own observation names the interpreter, cwd
     and PATH it ran with (R-13). A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
-    `obs["basetemp"]`. A pytest command that exits 0 but whose own summary reports no test run
-    (`_pytest_ran_a_test`) is refused the same as one outside the allow-list."""
+    `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
+    (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -478,9 +499,15 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             ok = False
             continue
         if not allowed_here:
-            results.append({"command": command, "exit_code": None,
-                            "error": "command not in verification.allowed_test_commands; allowed: "
-                                     + ", ".join(allowed) + " (config/routing.yaml verification.allowed_test_commands)"})
+            token = _no_evidence_token(test_argv(command))
+            if token is not None:
+                results.append({"command": command, "exit_code": None,
+                                "error": f"command carries the no-evidence flag {token!r}, refused before the "
+                                         "allow-list is even checked"})
+            else:
+                results.append({"command": command, "exit_code": None,
+                                "error": "command not in verification.allowed_test_commands; allowed: "
+                                         + ", ".join(allowed) + " (config/routing.yaml verification.allowed_test_commands)"})
             ok = False
             continue
         cwd = root
@@ -522,7 +549,10 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             ok = False
             continue
         combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
-        if code == 0 and normalise_command(command)[:1] == ["pytest"] and not _pytest_ran_a_test(combined):
+        runner = normalise_command(command)[:1]
+        ran_a_test = (_pytest_ran_a_test(combined) if runner == ["pytest"] else
+                     _unittest_ran_a_test(combined) if runner == ["unittest"] else True)
+        if code == 0 and not ran_a_test:
             results.append({"command": command, "exit_code": None,
                             "error": "test runner reported no test run"})
             ok = False
