@@ -137,6 +137,22 @@ def _skip_once(layout, task: Task, role: str) -> None:
     tasks_mod.log(layout, "review_skip", "loop", task=task.id, role=role, reason=gate.inactive_reason(role))
 
 
+_deferred_logged: dict[tuple[str, str], str] = {}
+
+
+def _defer_once(layout, task: Task, role: str, reason: str) -> None:
+    """A review that cannot be dispatched because its lane's capacity is out: logged once per (task, role), and
+    again only once the reason itself changes — the same shape `loop.launch`'s `launch_held` already uses for a
+    held job record (compare against what was last logged, not a bare "ever logged" flag), so a capacity hold
+    that turns into a different hold is still reported, not swallowed by the first dedupe. Without this, every
+    turn the lane stayed out logged the identical line again (this function's whole reason to exist)."""
+    key = (task.id, role)
+    if _deferred_logged.get(key) == reason:
+        return
+    _deferred_logged[key] = reason
+    tasks_mod.log(layout, "review_deferred", "loop", task=task.id, role=role, reason=reason)
+
+
 def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int | None, str | None]:
     """(attempt, delivery job id) for the digest under review: the most recently dispatched verify job whose
     `verify_digest` matches names its own `verify_delivery` and carries the same `attempt` — the same join
@@ -155,15 +171,16 @@ def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int 
 
 def dispatch(supervisor, task: Task, role: str) -> dict | None:
     """Dispatch one review attempt, or None if the lane's capacity is out and there is no fallback (token-free
-    wait, exactly like a primary dispatch deferral — nothing is consumed). Logged once per (task, role) so the
-    reason shows on the Overview's event list instead of a dispatch that silently never happened (R-06/R-17)."""
+    wait, exactly like a primary dispatch deferral — nothing is consumed). Logged once per (task, role), and
+    again only if the reason changes (`_defer_once`), so the reason shows on the Overview's event list once,
+    not on every turn the lane stays out, instead of a dispatch that silently never happened (R-06/R-17)."""
     layout = supervisor.layout
     from . import packets as packets_mod
     prof = _role_profile(layout, role)
     try:
         adapter_name, overrides, same_vendor = lane_for(layout, role)
     except CapacityDeferred as exc:
-        tasks_mod.log(layout, "review_deferred", "loop", task=task.id, role=role, reason=str(exc)[:200])
+        _defer_once(layout, task, role, str(exc)[:200])
         return None
     # A fallback actually ran only when the resolved lane differs from the role's own primary, or it carried
     # overrides of its own (the "unattended switch" case, no `engine` at all, can only ever match the primary

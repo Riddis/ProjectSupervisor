@@ -153,18 +153,21 @@ escalation:                         # supervisor/diagnosis.py: when automatic re
   budget:                           # supervisor/escalation.py record_failure(): retries by cause, never one shared
                                     # counter (R-14) - a project retunes these without a release
     limits:
-      substance: 2                 # a verification that failed on the work, a REVISE/REJECT review, a worker
-                                    # that ended FAILED or BLOCKED on the work
+      substance: 2                 # a verification that failed on the work, or a worker that ended FAILED or
+                                    # BLOCKED on the work
       infra: 4                     # a verifier-condition failure (interpreter, cwd, PATH, allow-list, basetemp),
                                     # a malformed result envelope, an adapter error, a lost job, a timeout
       stall: 2                     # the stall sweep
+      review: 2                    # a REVISE/REJECT review verdict - its own counter, never "substance": a
+                                    # review verdict is a fact about the review lane, not about the work a
+                                    # worker or a verification already judged
       total: 8                     # across every cause
     causes:                        # record_failure's source (or "source:reason", e.g. a verification report's
                                     # own reason code) -> which counter above it charges; anything unlisted
                                     # charges "substance"
       verification: substance
       verification:infra: infra
-      review: substance
+      review: review
       worker_blocked: substance
       worker_failed: substance
       stalled: stall

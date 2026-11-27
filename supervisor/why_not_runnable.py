@@ -116,6 +116,8 @@ def _awaiting_approval(task: Task, layout: Layout) -> dict:
 def _awaiting_review(task: Task, layout: Layout) -> dict:
     from . import gate as gate_mod
     from . import jobs as jobs_mod
+    from . import review as review_mod
+    from ._vendor.contract import CapacityDeferred
     digest = task.delivery.digest
     live = ({r.role for r in task.delivery.reviews if r.digest == digest and not r.superseded}
            if digest else set())
@@ -131,7 +133,14 @@ def _awaiting_review(task: Task, layout: Layout) -> dict:
         elif (task.id, role) in in_flight:
             parts.append(f"{role} (dispatched, awaiting its verdict)")
         else:
-            parts.append(f"{role} (not yet dispatched)")
+            # Never dispatched yet — but "not yet dispatched" alone reads identically whether nothing has
+            # tried or the role's lane is sitting out of capacity; read-only (`lane_for` raises before any
+            # dispatch side effect), so asking costs nothing and the capacity reason is worth naming.
+            try:
+                review_mod.lane_for(layout, role)
+                parts.append(f"{role} (not yet dispatched)")
+            except CapacityDeferred as exc:
+                parts.append(f"{role} (not yet dispatched; capacity: {exc})")
     return {"code": "awaiting_review", "detail": "; ".join(parts), "blockers": list(pending)}
 
 

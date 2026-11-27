@@ -128,7 +128,8 @@ def test_open_records_treats_a_file_archived_mid_scan_as_moved_not_broken(layout
 
     assert jobs.open_records(layout) == []
 
-    events = [json.loads(e) for e in layout.log.read_text(encoding="utf-8").splitlines() if e.strip()]
+    log_text = layout.log.read_text(encoding="utf-8") if layout.log.exists() else ""
+    events = [json.loads(e) for e in log_text.splitlines() if e.strip()]
     assert not [e for e in events if e.get("event") == "job_unreadable"], (
         "a record moved to the archive between the scan and the read must not be reported as unreadable")
 

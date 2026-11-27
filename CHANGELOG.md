@@ -5,6 +5,24 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Fixed: a review verdict charged the same retry budget as a worker or verification failure, a capacity
+  deferral for a review was logged every turn, and a job record archived mid-scan was logged as an error.**
+  `worker_failed`, `worker_blocked`, a failed verification and a REVISE/REJECT review all spent one `substance`
+  counter (default limit 2), so two unrelated worker failures could already leave it spent before a task's very
+  first review ran, reaching the owner with text claiming "the review budget is spent" while naming no actual
+  review round. A review now charges a `review` counter of its own (`escalation.budget`, default limit 2, same
+  as `substance` before it), and the owner text on exhaustion states how many review rounds actually ran. A
+  project that already overrode `escalation.budget.causes` with its own copy of the old table keeps charging a
+  review verdict to `substance` until it adds a `review: review` line of its own — the override always wins over
+  the shipped default, by design (`escalation._budget_config` layers the project's own table over this one).
+  Separately, a review whose lane sat out of capacity logged `review_deferred` on every dispatch attempt instead
+  of once per (task, role) as the function's own docstring already promised — deduped the same way a held launch
+  already is, logged again only once the reason itself changes — and the same hold now says so in the
+  why-not-runnable explanation a pending review shows, instead of only "not yet dispatched" regardless of why. A
+  job record that moved to the archive between the open-jobs scan finding its name and reading its contents
+  (the ordinary shape of that race) raised `FileNotFoundError`, caught by the same branch as a genuinely corrupt
+  file and logged as `job_unreadable`; it is now read as moved, not broken, and produces no event.
+
 - **Fixed: a revision or diagnosis brief cut the reviewer's findings list wherever its length cap happened to
   fall, every round after the first carried the first round's own instruction, and a reviewed file above the
   text-snapshot cap got no delta at all.** The brief's quoted failure was one fixed-length slice of the

@@ -224,11 +224,18 @@ def _scan_open(layout: Layout) -> list[dict]:
     """The real glob and parse: every job file read once, filtered to the ones still in flight. The only place
     `open_records()` actually touches the store (R-09) — called once per turn_snapshot() block, never from inside
     one. Read-only (R-03): a record that does not parse is reported once and left exactly as it is — never
-    rewritten, quarantined or deleted. Enumeration must never be the reason a job's bytes are lost."""
+    rewritten, quarantined or deleted. Enumeration must never be the reason a job's bytes are lost.
+
+    A name the glob found but the read then misses (`FileNotFoundError`) was archived in the gap between the
+    two — a terminal record moving to `archive/` races this scan by its nature — and is skipped silently: it
+    moved, nothing about it is broken, and `job_unreadable` is for a file that is actually still there and will
+    not parse."""
     out = []
     for p in sorted(layout.jobs.glob("*.json")):
         try:
             rec = _cached_read(p)
+        except FileNotFoundError:
+            continue
         except (OSError, ValueError) as exc:
             _report_unreadable(layout, p, exc)
             continue

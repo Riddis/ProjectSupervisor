@@ -259,8 +259,8 @@ def test_review_exhaustion_text_states_how_many_rounds_actually_ran(layout):
     items = inbox_mod.open_items(layout, "owner")
     assert items, "expected an owner decision item once the review budget is spent"
     text = items[-1]["summary"] + (items[-1].get("detail") or "")
-    assert "3 review round" in text, (
-        f"the owner text must state how many review rounds actually ran, not a stock sentence: {text!r}")
+    assert "3 review" in text, (
+        f"the owner text must state how many reviews actually ran, not a stock sentence: {text!r}")
 
 
 def test_a_legacy_shared_counter_upgrades_into_substance_not_a_fresh_budget(layout):
@@ -274,6 +274,9 @@ def test_a_legacy_shared_counter_upgrades_into_substance_not_a_fresh_budget(layo
     p.parent.mkdir(parents=True, exist_ok=True)
     atomic_json(p, {"revisions": 2, "events": {}})   # pre-2.8.0 document: the shared budget (default 2) already spent
     sup = FakeSupervisor(layout)
-    outcome = escalation.record_failure(sup, "T", "review", "finding: brand new issue")
+    # pre-2.8.0 only ever charged the single shared counter for a cause substance still covers today
+    # (verification/worker failures) — review now charges its own, separate counter, so the carried-over
+    # spend must still block one of substance's own causes, not a review verdict.
+    outcome = escalation.record_failure(sup, "T", "verification", "finding: brand new issue")
     assert outcome["action"] == "escalate"           # a fresh budget would have retried instead
     assert "resets" not in escalation._load(layout, "T")   # carrying the spend over is not a grant

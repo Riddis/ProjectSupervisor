@@ -7,7 +7,12 @@ separate counter so infrastructure failures cannot spend the budget a content re
 
 The decision is keyed by the attempt id that failed (`event`) and written before the revision is dispatched or the
 issue opened, because the job record is only closed afterwards: a kill in between makes settle() re-collect the same
-result, and the replay must not spend a second revision or stack a second issue on the owner."""
+result, and the replay must not spend a second revision or stack a second issue on the owner.
+
+A REVISE/REJECT review charges its own `review` counter, never `substance`: a verification failure or a
+worker ending FAILED/BLOCKED is a fact about the work the role delivered, but a review verdict is a fact about
+the review lane, and sharing one counter between them let two unrelated worker failures spend the budget a
+task's very first review needed, reaching the owner with text that named no real review count at all."""
 from __future__ import annotations
 
 import hashlib
@@ -27,17 +32,19 @@ ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "w
                 "stalled": "stopped with nothing routing it", "continuations_exhausted": "continuation budget exhausted"}
 
 # R-14: one counter used to charge infrastructure failures and content revisions alike, so four
-# infrastructure failures could spend the budget a content review needed. Three counters, by cause, plus
+# infrastructure failures could spend the budget a content review needed. Four counters, by cause, plus
 # a `total` across all of them; the limits and the cause table are data (config/routing.yaml
 # escalation.budget), never constants, so a project can retune its own work class without a release.
-DEFAULT_BUDGET_LIMITS = {"substance": 2, "infra": 4, "stall": 2, "total": 8}
+DEFAULT_BUDGET_LIMITS = {"substance": 2, "infra": 4, "stall": 2, "review": 2, "total": 8}
 # source (or "source:reason") -> counter. A source with no entry here, and no "source:reason" entry for
 # the reason it was called with, charges "substance" — the conservative default, since an unclassified
-# failure is about the work until shown otherwise.
+# failure is about the work until shown otherwise. `review` is its own cause, not `substance`: a REVISE/REJECT
+# verdict is a fact about the review lane, charged separately from a verification failure or a worker ending
+# FAILED/BLOCKED, which are facts about the delivered work.
 DEFAULT_CAUSE_TABLE = {
     "verification": "substance",
     "verification:infra": "infra",
-    "review": "substance",
+    "review": "review",
     "worker_blocked": "substance",
     "worker_failed": "substance",
     "stalled": "stall",
@@ -126,11 +133,12 @@ def _load(layout: Layout, task_id: str) -> dict:
     if "counters" not in state and legacy is not None:
         # a task mid-flight on the old field already spent part of the one shared budget; the old field
         # always meant `substance` (the only cause the pre-2.8.0 code ever charged), so the split carries
-        # that spend over instead of handing the task a fresh budget it was never granted.
+        # that spend over instead of handing the task a fresh budget it was never granted. `review` was not
+        # a cause of its own yet either, so it starts this upgrade at zero, same as `infra`/`stall`.
         n = int(legacy)
-        state["counters"] = {"substance": n, "infra": 0, "stall": 0, "total": n}
+        state["counters"] = {"substance": n, "infra": 0, "stall": 0, "review": 0, "total": n}
     else:
-        state.setdefault("counters", {"substance": 0, "infra": 0, "stall": 0, "total": 0})
+        state.setdefault("counters", {"substance": 0, "infra": 0, "stall": 0, "review": 0, "total": 0})
     state.setdefault("events", {})          # attempt_id -> the decision already taken for that failure
     return state
 
@@ -397,17 +405,23 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     # owner needs to hear about it. After DIAGNOSIS_BUDGET requeues the owner decides directly.
     from . import diagnosis as diagnosis_mod
     out = {"action": "escalate", "issue": issue["id"], "signature": sig}
-    # R-14, trigger 2: a review escalation that happens because `substance` is spent is not a worker or a
-    # process to diagnose — review rejections and their fixes belong to the review lane, and a diagnosis
-    # here would only decide what the review already said. Straight to the owner, as an issue already
-    # visible on the Issues page, never through a diagnosis session.
-    if source == "review" and decision.get("trigger") == "substance_exhausted":
+    # R-14, trigger 2: a review escalation that happens because the `review` cause's own budget is spent is
+    # not a worker or a process to diagnose — review rejections and their fixes belong to the review lane, and
+    # a diagnosis here would only decide what the review already said. Straight to the owner, as an issue
+    # already visible on the Issues page, never through a diagnosis session.
+    if decision.get("cause") == "review" and decision.get("trigger") == "cause_exhausted":
         # no diagnosis runs on this route (that is the whole point), so the owner text must not claim
-        # one did and failed — "review", not "diagnosis", names what actually could not resolve it.
+        # one did and failed — "review", not "diagnosis", names what actually could not resolve it. The
+        # count is read from the durable counter, not guessed from this one decision, so it says how many
+        # reviews actually ran rather than a stock sentence that could as easily describe one.
+        n_reviews = _load(layout, task.id)["counters"].get("review", 0)
+        limits, _ = _budget_config(layout)
+        review_limit = limits.get("review", DEFAULT_BUDGET_LIMITS["review"])
         rec = {"diag_role": "review", "diag_level": "manager"}
-        out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",
-                                                     "the review budget is spent; another round would only repeat "
-                                                     "what the review already found")
+        out["owner"] = diagnosis_mod.route_to_owner(
+            layout, task, rec, decision.get("note", ""), "",
+            f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
+            "would only repeat what they found")
     elif diagnosis_mod.count_requeues(layout, task.id) >= diagnosis_mod.DIAGNOSIS_BUDGET:
         rec = {"diag_role": "diagnosis", "diag_level": "manager"}
         out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",
