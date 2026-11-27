@@ -460,39 +460,101 @@ def review_brief(layout: Layout, task: Task, digest: str, artifacts: list[str], 
 
 
 DETAIL_CAP = 4000
+# The outer bound on the whole capped text, mandatory lines included. `DETAIL_CAP` bounds only the droppable
+# class, so without this the size of a brief's quoted failure would be set entirely by text no part of this
+# code authors or limits — a reviewer's finding count times each finding's message and evidence length times
+# the number of reviewers who failed the round — and each diagnosis render then embeds that same string again.
+# Three times the soft cap: enough for every blocking finding of a review several times larger than any the
+# recorded cases produced, while still a number rather than none.
+DETAIL_HARD_CAP = 12_000
+# A single mandatory line longer than this is shortened in place rather than dropped: one finding's own free
+# text can exceed the whole ceiling by itself, and dropping it would lose exactly the line that must not be
+# lost. Generous enough that no finding of ordinary length is ever touched.
+MANDATORY_LINE_CAP = 2_000
+MANDATORY_LINE_TRUNCATION = " ... (this line shortened at the per-line cap)"
+# Room held back inside `DETAIL_HARD_CAP` for the note below, so the ceiling bounds the returned text and not
+# merely the content it was assembled from.
+_DROP_NOTE_RESERVE = 400
+_REPORT_REF_CAP = 200
 # The marker a finding-bearing `detail` string (review.py's own combine) puts at the start of a blocking
-# finding's own line; cap_detail() never drops or shortens a line carrying it, however far over the cap the
-# blocking content alone runs. Cutting a blocking finding out of a capped brief, rather than an advisory one,
-# is what let a real blocking finding vanish from a revision and come back with the same id next round with
-# nothing in the brief to say it had never actually been shown.
+# finding's own line; cap_detail() keeps a line carrying it ahead of every droppable line, however far over
+# `cap` the blocking content alone runs, and shortens it rather than dropping it when it alone will not fit.
+# Cutting a blocking finding out of a capped brief, rather than an advisory one, is what let a real blocking
+# finding vanish from a revision and come back with the same id next round with nothing in the brief to say it
+# had never actually been shown.
 BLOCKING_LINE_MARKER = "BLOCKING"
 REPORT_LINE_MARKER = "report:"
 
 
-def cap_detail(detail: str, cap: int = DETAIL_CAP) -> str:
-    """Bounds `detail` without ever cutting one of its lines in half. A line beginning with `BLOCKING_LINE_MARKER`
-    (a blocking finding) or `REPORT_LINE_MARKER` (the review report's own path) is always kept, in full, in its
-    original place, no matter how far over `cap` the mandatory lines alone run — the cap bounds the advisory
-    tail and the header lines around them, never the blocking findings a revision exists to fix. Every other
-    line is kept, in original order, only while the running total still fits in `cap`; the rest is left out
-    whole, never sliced mid-line. Text with no marked line at all (a plain verification or infra failure) is
-    capped the same way minus the special-casing: kept whole up to the last line boundary at or under `cap`."""
+def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
+    """The one line cap_detail appends wherever it removed something, so a brief never comes back quietly
+    short: what went, how much of it, and where the whole thing can still be read. The two other caps on this
+    path (the text snapshot and the quoted diff) already say so in their own text; this is the same courtesy."""
+    what = [part for part in (f"{dropped} line(s) left out" if dropped else "",
+                              f"{shortened} over-long line(s) shortened" if shortened else "") if part]
+    where = f"the whole text is in {report_ref}" if report_ref else "read the whole text at its source"
+    return f"\n... ({', '.join(what)} at this brief's size cap; {where})\n"
+
+
+def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_CAP) -> str:
+    """Bounds `detail` without ever cutting one of its lines in half, and never silently. Two bounds, because
+    the two classes of line are not equally droppable:
+
+    `cap` bounds the droppable class. A line beginning with `BLOCKING_LINE_MARKER` (a blocking finding) or
+    `REPORT_LINE_MARKER` (the review report's own path) is not in it: those are kept, in full, in their
+    original place, however far over `cap` they run on their own — the soft cap bounds the advisory tail and
+    the header lines around them, never the blocking findings a revision exists to fix. Every other line is
+    kept, in original order, only while the running total still fits in `cap`.
+
+    `hard_cap` is the ceiling on the result, and is what the mandatory class degrades against: a single
+    mandatory line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the reader sees it), and
+    once the ceiling is reached the mandatory lines still to come are left out too. Both bounds can only ever
+    reach the blocking list after the droppable class is already gone, so the ordering of loss is unchanged —
+    what is new is that there is an end to it.
+
+    Whatever was removed, the returned text ends with a note (`_drop_note`) naming how many lines went and the
+    review report's own path when the text carried one — the path is named even when its own line was past the
+    ceiling, since that path is what makes a dropped finding recoverable. Text with no marked line at all (a
+    plain verification or infra failure) is capped the same way minus the special-casing, note included.
+
+    `len(cap_detail(text)) <= max(cap, hard_cap)` for every input."""
     if len(detail) <= cap:
         return detail
+    ceiling = max(cap, hard_cap - _DROP_NOTE_RESERVE)
     out: list[str] = []
-    total = 0
+    total = dropped = shortened = 0
+    report_ref: str | None = None
     for line in detail.splitlines(keepends=True):
         stripped = line.lstrip()
-        mandatory = stripped.startswith(BLOCKING_LINE_MARKER) or stripped.startswith(REPORT_LINE_MARKER)
-        if mandatory or total + len(line) <= cap:
+        if stripped.startswith(REPORT_LINE_MARKER) and report_ref is None:
+            report_ref = stripped[len(REPORT_LINE_MARKER):].strip()[:_REPORT_REF_CAP] or None
+        if stripped.startswith(BLOCKING_LINE_MARKER) or stripped.startswith(REPORT_LINE_MARKER):
+            body = line.rstrip("\r\n")
+            kept = line
+            if len(body) > MANDATORY_LINE_CAP:
+                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + line[len(body):]
+            if total + len(kept) > ceiling:
+                dropped += 1
+                continue
+            out.append(kept)
+            total += len(kept)
+            if kept is not line:
+                shortened += 1
+        elif total + len(line) <= cap:
             out.append(line)
             total += len(line)
+        else:
+            dropped += 1
+    if dropped or shortened:
+        out.append(_drop_note(dropped, shortened, report_ref))
     return "".join(out)
 
 
 def revision_brief(task: Task, prior_brief: str, source: str, detail: str) -> str:
     """Appended ahead of the next delivery attempt after a REVISE/failed verification: the failure quoted
-    verbatim, never softened — and never cut inside its own findings list (cap_detail). The quoted failure is
+    verbatim, never softened — never cut inside its own findings list, and never longer than `cap_detail`'s
+    own ceiling, which is the only thing bounding it: the quoted failure is agent-authored text, and nothing
+    downstream of here looks at the packet's size. The quoted failure is
     the one piece of packet text the supervisor did not author — a reviewer or a test output could have echoed
     a credential into it — so it is screened too."""
     return policy.assert_packet_clean(
