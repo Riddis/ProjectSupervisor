@@ -204,7 +204,7 @@ def _structural(task: Task, tasks: dict[str, Task], layout: Layout) -> dict:
                "detail": f"adapter {adapter_name!r} is not registered (register it in the plugin's adapters)",
                "blockers": [adapter_name]}
 
-    pf_job = gate_mod.preflight_binding(task, adapter_name, "delivery")
+    pf_job = gate_mod.preflight_binding(layout, task, adapter_name, "delivery")
     if pf_job is not None:
         pf_reason = gate_mod.stored_preflight_reason(layout, pf_job)
         if pf_reason:

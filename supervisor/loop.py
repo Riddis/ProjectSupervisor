@@ -18,7 +18,7 @@ from . import escalation as escalation_mod
 from . import plans as plans_mod
 from . import policy as policy_mod
 from . import progress as progress_mod
-from . import gate, inbox as inbox_mod, jobs as jobs_mod, leases, needs as needs_mod, preflight as preflight_mod
+from . import gate, gates as gates_mod, inbox as inbox_mod, jobs as jobs_mod, leases, needs as needs_mod, preflight as preflight_mod
 from . import render, review as review_mod
 from . import routing_config
 from . import runtime, scheduler, shutdown as shutdown_mod, state_commit as state_commit_mod, tasks as tasks_mod
@@ -585,6 +585,8 @@ class Supervisor:
             return     # an owner Hold is durable on the task (F9) - the loop's own launch never reverses it (F11)
         if kind == "delivery" and tasks_mod.unmet_dependency(self.layout, t) is not None:
             return     # G6, 2.4.0: the gate refuses the launch that follows; never flip FAILED/BLOCKED first
+        if kind == "delivery" and not gates_mod.phase_open(self.layout, t.phase):
+            return     # mirrors the gate's own phase rule: never flip FAILED/BLOCKED ahead of a refused launch
         if t.status in (TaskStatus.NOT_STARTED, TaskStatus.READY, TaskStatus.FAILED, TaskStatus.BLOCKED):
             tasks_mod.set_status(self.layout, task_id, TaskStatus.IN_PROGRESS, actor="loop", note=note)
 
