@@ -275,9 +275,20 @@ class Supervisor:
         principle `_adapter_failed` already applies to a raising adapter call. Retrying it blind would only
         replay whatever `ingest()` had already written to the task (a review verdict, a delivery digest) once
         per tick forever, since a record that never reaches DONE is handed to `ingest()` again on the very next
-        `settle()`. Bounded instead, by the record's own stored count of this exact exception (durable on the
-        job, so it survives a loop restart): past `MAX_INGEST_ERRORS` identical repeats the job record closes
-        FAILED, the error attached, and nothing further is written to either it or its task.
+        `settle()`. Bounded instead, by the record's own stored count of this exact exception's signature
+        (durable on the job, so it survives a loop restart; normalized the way `escalation.signature` already
+        is, so a message carrying a growing counter or timestamp still collapses onto the same count): past
+        `MAX_INGEST_ERRORS` identical repeats the job record closes FAILED, the error attached, and nothing
+        further is written to either it or its task.
+
+        `rec` is `settle()`'s own snapshot, taken before `ingest()` ran, and never refreshed — `ingest()` can
+        raise from deep inside a call that had already closed this very record first (a reroute, a capped
+        continuation whose own escalation call then fails): the record the store holds right now, not `rec`'s
+        stale phase, is read back before anything here is written. A record no longer open at that point already
+        has its real outcome on file; re-asserting `rec`'s own pre-ingest phase over it would reopen a record
+        `ingest()` had already finished with (replayed again next tick, the very thing this method exists to
+        stop) or, past the bound, stamp FAILED over a closed, successful outcome. Only a record still open is
+        this call's own failure to count or fail.
 
         The task itself follows to BLOCKED, not FAILED: `tasks.ADVANCEABLE` (the set `reconcile_advance`'s
         own evidence-driven re-evaluation ever revisits) includes FAILED but not BLOCKED, and this task's
@@ -285,16 +296,23 @@ class Supervisor:
         IN_PROGRESS on its own — a FAILED task here would be flipped straight back by that very next check,
         the same reason `escalation.refuse_packet` already leaves its own contained task BLOCKED, never
         FAILED."""
-        sig = f"{type(exc).__name__}: {exc}"[:500]
-        count = (rec.get("ingest_error_count") or 0) + 1 if rec.get("ingest_error") == sig else 1
+        text = f"{type(exc).__name__}: {exc}"
+        sig = escalation_mod.signature(text)
+        tb = traceback.format_exc()
         tasks_mod.log(self.layout, "ingest_error", "loop", task=rec["task_id"], attempt=rec["attempt_id"],
-                      error=sig, count=count, traceback=traceback.format_exc()[-2000:])
+                      error=text[:500], signature=sig, traceback=tb[-2000:])
+        current = jobs_mod.read(self.layout, rec["attempt_id"])
+        if current.get("phase") not in jobs_mod.OPEN_PHASES:
+            return                           # ingest() already closed this record before something it called
+                                              # further down raised; that closed outcome is real and stays put
+        count = (current.get("ingest_error_count") or 0) + 1 if current.get("ingest_error") == sig else 1
         if count < MAX_INGEST_ERRORS:
-            jobs_mod.set_phase(self.layout, rec["attempt_id"], rec["phase"], ingest_error=sig, ingest_error_count=count)
+            jobs_mod.set_phase(self.layout, rec["attempt_id"], current["phase"], ingest_error=sig,
+                               ingest_error_text=text[:500], ingest_error_count=count)
             return
-        jobs_mod.set_phase(self.layout, rec["attempt_id"], "FAILED", error=sig,
-                           ingest_error=sig, ingest_error_count=count)
-        note = f"{rec['attempt_id']}: ingest() failed {count}x with the same error, rather than retrying it blind: {sig}"
+        jobs_mod.set_phase(self.layout, rec["attempt_id"], "FAILED", error=text[:500],
+                           ingest_error=sig, ingest_error_text=text[:500], ingest_error_count=count)
+        note = f"{rec['attempt_id']}: ingest() failed {count}x with the same error, rather than retrying it blind: {text[:300]}"
         try:
             tasks_mod.set_status(self.layout, rec["task_id"], TaskStatus.BLOCKED, actor="loop", note=note)
         except tasks_mod.TaskError:
@@ -2118,20 +2136,27 @@ class Supervisor:
                         # The breaker itself used to leave no trace beyond a bare heartbeat: log the trip as its
                         # own event (not just the five "loop_error" entries that led to it) and tell the owner
                         # what kept repeating, before returning — a human watching only the log or the inbox
-                        # must see this stop, not just infer it from a gap. `dedup_key` keeps a second trip from
-                        # opening a second item: the answer to the first covers both.
+                        # must see this stop, not just infer it from a gap. `dedup_key` is scoped to this trip's
+                        # own cause (its normalized signature), the same way every other dedup_key in this
+                        # codebase names its own subject (a task id, a plan id, ...) rather than one constant
+                        # shared forever: a second trip with the SAME cause still opens no second item, but a
+                        # later trip over a DIFFERENT cause is not silently dropped just because the owner
+                        # already answered an earlier, unrelated one.
                         reason = "5 loop errors in 10 minutes"
                         last_error = tb.strip().splitlines()[-1][:300] if tb.strip() else "unknown error"
+                        sig = escalation_mod.signature(last_error)
                         tasks_mod.log(self.layout, "loop_blocked", "loop", reason=reason, error=last_error,
-                                      traceback=tb[-2000:])
+                                      signature=sig, traceback=tb[-2000:])
                         summary, _ = inbox_mod.fit(f"The loop stopped itself after {reason}. Last error: {last_error}")
                         try:
                             inbox_mod.create(self.layout, for_role="owner", kind="question",
                                              subject="Loop stopped: repeated error",
                                              summary=summary, detail=tb[-4000:], free_text=True, from_="loop",
-                                             dedup_key="loop_error_breaker")
+                                             dedup_key=f"loop_error_breaker:{sig}")
                         except inbox_mod.InboxFull:
-                            pass
+                            # The owner's attention is already exhausted (MAX_OPEN_PER_ROLE): the heartbeat alone
+                            # would otherwise be the only remaining trace of this trip.
+                            tasks_mod.log(self.layout, "loop_blocked_item_dropped", "loop", reason="owner inbox full")
                         runtime.heartbeat(self.layout, "BLOCKED", reason=reason)
                         return 1
                     decision = "RUN"

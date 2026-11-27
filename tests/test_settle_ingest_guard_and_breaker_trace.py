@@ -109,10 +109,51 @@ def test_an_ingest_exception_fails_its_own_record_instead_of_replaying_forever(l
     assert tasks.load(layout, "B").status == TaskStatus.COMPLETE      # unaffected by A's failure
 
 
+def test_a_record_already_closed_before_the_raise_is_never_reopened_or_refailed(layout, monkeypatch):
+    """`ingest()` can raise from deep inside a call that had already closed this very record first — a reroute
+    closes the refused record DONE/REROUTED before dispatching its successor, and a capped continuation closes
+    DONE before its own escalation call runs; either of those later calls can still raise. `settle()`'s own
+    `rec` is a snapshot taken BEFORE `ingest()` ran and is never refreshed, so re-asserting its stale,
+    pre-ingest phase over whatever the store holds now would reopen a record `ingest()` had already finished
+    with — collected and handed to `ingest()` again next tick, the very replay this fix exists to stop — or,
+    past the bound, stamp FAILED over a real, successful outcome."""
+    make_task(layout, "C")
+    tasks.set_status(layout, "C", "IN_PROGRESS")
+    attempt_id = "C.a1"
+    run_dir = layout.runs / "C" / attempt_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    jobs_mod.prepare(layout, "C", attempt_id, "claude_cli", {"kind": "delivery", "run_dir": str(run_dir)})
+    jobs_mod.set_phase(layout, attempt_id, "RUNNING")
+    monkeypatch.setattr(REGISTRY["claude_cli"], "collect",
+                        lambda spec, handle: Result(status="COMPLETE", raw={}))
+
+    def fake_ingest(self, rec, result):
+        # The record closes with its own real outcome first (as reroute()/requeue()'s capped branch do)...
+        jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result="REROUTED", rerouted_to="other_lane")
+        raise RuntimeError(INJECTED_ERROR)                       # ...then something called further down raises
+    monkeypatch.setattr(Supervisor, "ingest", fake_ingest)
+
+    sup = Supervisor(layout, sleep_s=0)
+    for _ in range(MAX_INGEST_ERRORS + 2):
+        sup.once()
+
+    assert sup.errors == []
+    rec = jobs_mod.read(layout, attempt_id)
+    assert rec["phase"] == "DONE"                                 # never reopened, never stamped FAILED
+    assert rec.get("result") == "REROUTED"
+    assert rec.get("rerouted_to") == "other_lane"
+    assert tasks.load(layout, "C").status != TaskStatus.BLOCKED    # this record's real outcome never BLOCKed it
+
+
+def _breaker_items(layout):
+    return [i for i in inbox_mod.open_items(layout, "owner")
+            if str(i.get("dedup_key") or "").startswith("loop_error_breaker")]
+
+
 def test_the_loop_breaker_logs_its_own_event_and_opens_one_owner_item(layout, monkeypatch):
     """5 loop errors in 10 minutes used to end in a bare BLOCKED heartbeat: no log event of the trip itself, no
     owner item naming what kept failing. After the fix, the trip is visible in both places, and tripping a
-    second time never opens a second item for the same cause — the owner's answer to the first covers both."""
+    second time for the SAME cause never opens a second item — the owner's answer to the first covers both."""
     def boom():
         raise RuntimeError(INJECTED_ERROR)
 
@@ -123,12 +164,54 @@ def test_the_loop_breaker_logs_its_own_event_and_opens_one_owner_item(layout, mo
     log_text = layout.log.read_text(encoding="utf-8")
     assert "loop_blocked" in log_text
     assert INJECTED_ERROR in log_text
-    items = [i for i in inbox_mod.open_items(layout, "owner") if i.get("dedup_key") == "loop_error_breaker"]
+    items = _breaker_items(layout)
     assert len(items) == 1
     assert INJECTED_ERROR in (items[0].get("detail") or items[0].get("summary") or "")
 
     sup2 = Supervisor(layout, sleep_s=0)
     monkeypatch.setattr(sup2, "once", boom)
     assert sup2.run() == 1
-    items_after = [i for i in inbox_mod.open_items(layout, "owner") if i.get("dedup_key") == "loop_error_breaker"]
+    items_after = _breaker_items(layout)
     assert len(items_after) == 1                                     # the second trip opened no duplicate
+
+
+def test_a_different_breaker_cause_still_reaches_the_owner(layout, monkeypatch):
+    """The dedup_key is scoped to this trip's own cause (its normalized signature), not one constant shared by
+    every cause forever: a first trip's item being answered (or just existing) must not swallow a LATER trip
+    whose repeating error is a different one — that would reduce this fix to "the owner is told once, ever"."""
+    def boom():
+        raise RuntimeError(INJECTED_ERROR)
+
+    def boom_other():
+        raise RuntimeError("a completely different deterministic bug")
+
+    sup = Supervisor(layout, sleep_s=0)
+    monkeypatch.setattr(sup, "once", boom)
+    assert sup.run() == 1
+    first = _breaker_items(layout)
+    assert len(first) == 1
+    inbox_mod.answer(layout, first[0]["id"], "ACCEPT", by="owner")   # owner clears the first cause
+
+    sup2 = Supervisor(layout, sleep_s=0)
+    monkeypatch.setattr(sup2, "once", boom_other)
+    assert sup2.run() == 1
+    after = [i for i in inbox_mod.all_items(layout) if str(i.get("dedup_key") or "").startswith("loop_error_breaker")]
+    assert len(after) == 2                                          # a second, distinct item for the new cause
+    assert len({i["dedup_key"] for i in after}) == 2
+
+
+def test_a_full_owner_inbox_still_logs_the_dropped_breaker_item(layout, monkeypatch):
+    """`InboxFull` used to be swallowed silently right before the loop returns — the heartbeat alone would be
+    the only trace a breaker trip ever happened. It is now logged, even though the item itself cannot be
+    written."""
+    for i in range(inbox_mod.MAX_OPEN_PER_ROLE):
+        inbox_mod.create(layout, for_role="owner", kind="question", subject=f"unrelated {i}", summary=f"unrelated {i}")
+
+    def boom():
+        raise RuntimeError(INJECTED_ERROR)
+
+    sup = Supervisor(layout, sleep_s=0)
+    monkeypatch.setattr(sup, "once", boom)
+    assert sup.run() == 1
+    assert _breaker_items(layout) == []                               # the inbox was full: no item was written
+    assert "loop_blocked_item_dropped" in layout.log.read_text(encoding="utf-8")
