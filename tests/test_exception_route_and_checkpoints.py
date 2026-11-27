@@ -353,6 +353,21 @@ def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layo
                                                                                    # delivery attempt, not the verify job
 
 
+def test_a_tracked_verify_failure_s_retry_lane_is_the_delivering_job_s_not_the_verify_job_s(layout, monkeypatch, fake_claude):
+    """A tracked verify job always runs as the `process` adapter (dispatch_verify), whatever lane delivered the
+    work it is checking. `record_outcome` must read `lane` off the delivering job (here `python`, stood in for
+    a model lane the same way test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open
+    does), not off the verify job that happened to carry the failing Outcome - `process` is in nobody's
+    IMMEDIATE_RETRY_LANES, so reading it off the carrier always loses the retry a model-lane delivery is owed.
+    `fake_claude` keeps a wrongly-escalated run (the bug this pins) from reaching for a real model diagnosis."""
+    monkeypatch.setattr(Supervisor, "IMMEDIATE_RETRY_LANES", ("python",))
+    checked_task(layout, "T", "def test_no():\n    assert False\n")
+    run_until(layout, lambda: tasks.load(layout, "T").delivery.verification is not None, timeout=60)
+    deliveries = [r for r in jobs.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
+    assert len(deliveries) == 2                               # the retry the delivering job's own lane is owed
+    assert tasks.load(layout, "T").status == TaskStatus.IN_PROGRESS
+
+
 def test_artifact_only_verification_stays_inline(layout):
     ptask(layout, "P")
     Supervisor(layout, sleep_s=0).once()
