@@ -298,3 +298,36 @@ def test_a_command_that_would_rewrite_files_is_refused_by_verify(layout):
     outcome = verify.verify(layout, task, [], declared_tests=[{"command": "ruff format .", "exit_code": 0}],
                             require_tests=True)
     assert outcome.ok is False
+
+
+def test_ruff_fix_only_and_exit_zero_forms_are_refused(layout):
+    """`--fix-only` rewrites the files it is pointed at exactly as `--fix` does; `--exit-zero` (and its short
+    form `-e`) makes the command's own exit code never reflect a lint failure, so a clean exit from either is no
+    evidence that the check even passed. An exact-token match on `--fix` alone misses `--fix-only`, and nothing
+    before this test caught `--exit-zero` or `-e` at all."""
+    assert verify.permitted("ruff check --fix-only .", verify.ALLOWED_TEST_COMMANDS) is False
+    assert verify.permitted("ruff check --exit-zero .", verify.ALLOWED_TEST_COMMANDS) is False
+    assert verify.permitted("ruff check -e .", verify.ALLOWED_TEST_COMMANDS) is False
+
+
+def test_nested_venv_and_git_dirs_are_still_pruned_at_any_depth(layout):
+    """`.venv` and `.git` churn on their own while an attempt runs, the same property that keeps the four tool-
+    cache names pruned at any depth; moving the project-level names (`state`, `models`, ...) to root-only must
+    not also make a `.venv` or `.git` nested anywhere but the project root (an example's own vendored `.venv`)
+    report its own churn as the delivery's undeclared write."""
+    make_task(layout, "T")
+    def fn(doc):
+        doc["owned_paths"] = ["docs"]
+        doc["artifacts"] = ["docs/out.md"]
+    tasks._update(layout, "T", fn)
+    (layout.root / "docs").mkdir()
+    (layout.root / "docs" / "out.md").write_text("old", encoding="utf-8")
+    (layout.root / "examples" / "demo" / ".venv").mkdir(parents=True)
+    (layout.root / "examples" / "demo" / ".git").mkdir(parents=True)
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    (layout.root / "docs" / "out.md").write_text("new", encoding="utf-8")
+    (layout.root / "examples" / "demo" / ".venv" / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+    (layout.root / "examples" / "demo" / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, ["docs/out.md"], before=before)
+    assert outcome.ok is True
