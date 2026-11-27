@@ -191,7 +191,7 @@ def test_task_page_reports_a_reason_for_a_task_whose_only_open_job_is_held_by_th
     jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
                         "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
     ctx = tasks_routes.task_context(layout, "B")
-    assert ctx["why_not_runnable"] is not None and "phase" in ctx["why_not_runnable"]
+    assert ctx["why_not_runnable"] is not None and "G0" in ctx["why_not_runnable"]
 
 
 def test_overview_shows_a_held_jobs_own_reason_and_lists_its_task_as_blocked(layout):

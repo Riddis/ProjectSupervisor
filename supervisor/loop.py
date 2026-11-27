@@ -1655,7 +1655,7 @@ class Supervisor:
         preflight for."""
         if preflight_mod.backfill_complete(self.layout):
             return []
-        pending = preflight_mod.pending_backfill(tasks_mod.load_all(self.layout))
+        pending = preflight_mod.pending_backfill(self.layout, tasks_mod.load_all(self.layout))
         if not pending:
             preflight_mod.mark_backfill_complete(self.layout, swept=preflight_mod.backfill_progress(self.layout))
             return []
@@ -1705,7 +1705,10 @@ class Supervisor:
         Returns the task ids acted on."""
         now = time.time() if now is None else now
         grace = self._stall_grace()
-        busy = {r["task_id"] for r in jobs_mod.open_records(self.layout)}
+        # A record the launch gate itself is holding (`held` set) is not in flight -- it is the refusal this
+        # sweep exists to act on when nothing else is (a phase that closed, a dependency still unmet); counting
+        # it as busy would skip the very task the sweep is for, forever.
+        busy = {r["task_id"] for r in jobs_mod.open_records(self.layout) if not r.get("held")}
         items = inbox_mod.all_items(self.layout)
         acted = []
         for task in tasks_mod.load_all(self.layout).values():
@@ -1802,7 +1805,10 @@ class Supervisor:
         # A paused, draining or stopped loop is the owner's own call, exactly as a held task is (R-17's own
         # precedent): never raised as "idle" while it holds, so no task is ever classified by why_not_runnable
         # while gate.check's own decision != RUN refusal would apply identically to every one of them.
-        idle = (not jobs_mod.open_records(self.layout) and not tasks_mod.eligible(self.layout, tasks)
+        # A record the launch gate itself is holding (`held` set) is not in flight either -- if it were, nothing
+        # could ever tell the owner the whole pipeline stopped behind a gate that will never reopen itself.
+        open_jobs = [r for r in jobs_mod.open_records(self.layout) if not r.get("held")]
+        idle = (not open_jobs and not tasks_mod.eligible(self.layout, tasks)
                 and not inbox_mod.open_items(self.layout, "owner") and waiting
                 and why_not_runnable_mod.decision_blocked(self.layout) is None)
         if not idle:

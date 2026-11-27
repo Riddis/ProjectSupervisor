@@ -76,7 +76,11 @@ def _progress_view(report: dict | None, now: float) -> dict | None:
 
 def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
     """One row per open, non-human job for the Overview's "Now running" panel: which task, what the job is doing,
-    who is doing it, and how long it has been at it against its timeout."""
+    who is doing it, and how long it has been at it against its timeout.
+
+    A record the launch gate itself is holding (`held` set: a phase that closed, or a dependency still unmet)
+    never actually launches on its own -- its row says so (`state` "held", `state_note` the gate's own reason),
+    never the stock "about to launch" a record still waiting on capacity or a timer gets."""
     rows = []
     for rec in open_jobs:
         if rec.get("adapter") == "human":                    # owner work shows under "Needs your attention"
@@ -98,7 +102,9 @@ def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
             last = timeouts_mod.read_activity(spec["run_dir"])
             idle_for = max(0, int(now - last)) if last else None
         deferred = float(rec.get("deferred_until") or 0)
-        if rec.get("phase") == "PREPARED" and deferred > now:
+        if rec.get("phase") == "PREPARED" and rec.get("held"):
+            state, state_note = "held", rec["held"]
+        elif rec.get("phase") == "PREPARED" and deferred > now:
             state, state_note = "deferred", rec.get("deferred_reason") or "waiting to launch"
         elif rec.get("phase") == "PREPARED":
             state, state_note = "launching", "about to launch"
@@ -125,7 +131,7 @@ def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
             "progress": _progress_view(progress_mod.read(spec.get("run_dir")), now)
                         if rec.get("phase") in ("SUBMITTED", "RUNNING") else None,
         })
-    order = {"running": 0, "starting": 1, "launching": 2, "deferred": 3}
+    order = {"running": 0, "starting": 1, "launching": 2, "deferred": 3, "held": 4}
     return sorted(rows, key=lambda r: (order[r["state"]], -(r["elapsed_s"] or 0)))
 
 
@@ -253,7 +259,10 @@ def overview_live_context(layout: Layout) -> dict:
     active_jobs = [j for j in open_jobs if j.get("phase") in gate_mod.ACTIVE_PHASES and j.get("adapter") != "human"]
     draining = live and rt.get("decision") == "DRAIN"
     running_rows = now_running(open_jobs, tasks, now)
-    running_ids = {r["task_id"] for r in running_rows}
+    # A "held" row is the launch gate's own refusal, not a job in flight (`now_running`'s own docstring): it must
+    # not count as "already running" here, or the task it belongs to is both shown "about to launch" nowhere
+    # useful and excluded from `blocked_preview` below, the one place that would otherwise say why.
+    running_ids = {r["task_id"] for r in running_rows if r["state"] != "held"}
     waiting_to_start = [t for t in elig if t.id not in running_ids]
     blocked_preview_tasks = []
     if not waiting_to_start:

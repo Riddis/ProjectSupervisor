@@ -22,6 +22,24 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   computed for a closed phase, and a job refused by the cost-mapped preflight reports the same preflight-failure
   shape a spelled-adapter job's refusal already used.
 
+- **Fixed: a record the launch gate itself was holding (the phase rule above, or an unmet dependency) read as
+  "this task has a job running right now" on every owner-facing surface, and the cost-mapped preflight rule
+  stopped short of the two older call sites built for the same absent-preflight case.** Such a record stays
+  open at PREPARED with its own `held` reason, never advancing — which the task page, the Overview, the idle
+  alert and the stall sweep all used to read exactly like a job genuinely in flight: the task page showed no
+  reason at all, the Overview listed the record "about to launch" while leaving the task out of its own
+  blocked-task preview, the idle alert could never fire while the record stayed open, and the stall sweep
+  treated the task as busy and skipped it, whatever its status. All four now read the record's own `held` field
+  first: the task page and the idle alert compute the structural reason as if the record were not there, the
+  Overview's row says "held" with the gate's own reason instead of "about to launch", and the stall sweep's busy
+  set excludes it. Separately, `preflight.pending_backfill` and `tasks.backfill_job_preflight` — the one-time
+  sweep's own queue and the gate's run-on-absent fallback — still bound a job's preflight only on its literal
+  `adapter` field, the same gap the write-time and launch-time binding above already closed; a block that
+  predates both the preflight check and its own `adapter` field, reached only through the cost-category mapping,
+  was never queued by the sweep and never filled by the fallback, so the backfill window could close with no
+  preflight ever recorded for it and the gate's "preflight missing" refusal became permanent. Both now resolve
+  the same fallback adapter `preflight.attach` already does.
+
 - **Fixed: a new task could be born already finished, two of the three writers that create or move a task's
   own write scope skipped the containment check the third already enforced, and a reviewer equal to (or
   configured identically to) the role it reviews imported with no word said about it.** A queued `task.create`

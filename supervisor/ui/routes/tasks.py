@@ -90,7 +90,12 @@ def task_context(layout: Layout, task_id: str) -> dict:
     or `tasks.eligible` (not blocked, merely outranked right now — the Overview's own scoping, matched here so
     the two can never disagree about which tasks have a reason at all). A paused/draining/stopped loop is read
     once (`why_not_runnable.decision_blocked`) and shown instead of the structural classifier's own reason, for
-    exactly the tasks the Overview substitutes it for."""
+    exactly the tasks the Overview substitutes it for.
+
+    A record the launch gate itself is holding (`held` set: a phase that closed, or a dependency still unmet --
+    `gate.check`'s own retry-time refusals) never actually runs and never will on its own; it does not count as
+    "this task has a job open" the way a genuinely in-flight one does, or the task stays stuck with no reason
+    shown for as long as the gate keeps refusing it."""
     from ... import why_not_runnable as why_not_runnable_mod
     from ...models.task import TERMINAL
     t = _get_task(layout, task_id)
@@ -99,7 +104,7 @@ def task_context(layout: Layout, task_id: str) -> dict:
     why_reason = None
     if t.status not in TERMINAL and not t.held:
         all_tasks = tasks_mod.load_all(layout)
-        has_open_job = any(r.get("task_id") == t.id for r in jobs_mod.open_records(layout))
+        has_open_job = any(r.get("task_id") == t.id and not r.get("held") for r in jobs_mod.open_records(layout))
         is_eligible = any(e.id == t.id for e in tasks_mod.eligible(layout, all_tasks))
         if not has_open_job and not is_eligible:
             decision_reason = (why_not_runnable_mod.decision_blocked(layout)

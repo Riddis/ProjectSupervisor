@@ -543,7 +543,7 @@ def record_backfill_progress(layout: Layout, *, swept_this_turn: int) -> int:
     return total
 
 
-def pending_backfill(tasks: dict) -> list:
+def pending_backfill(layout: Layout, tasks: dict) -> list:
     """Every task whose stored job predates the preflight -- a `process`/`python` block with none recorded at
     all -- oldest first (`created`, then `id`, so a task written before that field existed sorts ahead of every
     task that has a date, which is the order the bounded sweep takes them in). A block that already carries one,
@@ -551,9 +551,14 @@ def pending_backfill(tasks: dict) -> list:
     `task.status`: a `COMPLETE` task is swept the same as any other so its result is on record if anything ever
     reads it, and a `CANCELLED` one must be, since it can return to `NOT_STARTED` later and a sweep that had
     skipped it would leave it permanently refused once the mark closes the gate's run-on-absent window --
-    `loop.preflight_backfill` is the one that decides which of these results is worth an owner item."""
-    out = [t for t in tasks.values() if t.job is not None and t.job.adapter in PREFLIGHT_ADAPTERS
-           and t.job.preflight is None]
+    `loop.preflight_backfill` is the one that decides which of these results is worth an owner item.
+
+    A block with no `adapter` of its own is pending the same as one that spells it out, when the lane the
+    cost-category mapping resolves for it (`_resolved_adapter`, the same fallback `attach` and
+    `gate.preflight_binding` resolve) is `process`/`python` -- else this backfill would never reach the one
+    block `attach` could not preflight at write time because the mapping it depends on did not exist yet."""
+    out = [t for t in tasks.values() if t.job is not None and t.job.preflight is None
+           and (t.job.adapter or _resolved_adapter(layout, t)) in PREFLIGHT_ADAPTERS]
     return sorted(out, key=lambda t: (t.created or "", t.id))
 
 

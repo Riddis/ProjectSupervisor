@@ -1026,14 +1026,19 @@ def backfill_job_preflight(layout: Layout, task_id: str) -> Optional[JobPrefligh
     chokepoint every other job mutation shares, so this is preflighted under the same lock and the same
     canonicalisation a real write gets. None when there is nothing to backfill: no job, a model lane's job, or
     one that already carries a preflight -- even a failed one, since this only ever fills an absence, it never
-    retries a failure."""
+    retries a failure.
+
+    Whether the block's lane binds at all -- its own `adapter` or the one the cost-category mapping resolves for
+    it -- is `attach`'s own decision, not duplicated here: a guard on the literal `adapter` field alone used to
+    skip this backfill outright for a block that reaches `process`/`python` only through the mapping, leaving it
+    refused forever once the backfill window closed with no preflight ever recorded for it."""
     from . import preflight as preflight_mod
     result: dict | None = None
 
     def fn(doc):
         nonlocal result
         job = doc.get("job")
-        if not job or job.get("adapter") not in preflight_mod.PREFLIGHT_ADAPTERS or job.get("preflight") is not None:
+        if not job or job.get("preflight") is not None:
             return
         preflight_mod.attach(layout, doc)
         result = (doc.get("job") or {}).get("preflight")
