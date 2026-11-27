@@ -62,6 +62,34 @@ def test_a_sound_contract_has_no_warning(tmp_path):
     assert warnings_of(project(tmp_path, contract("T0-01", reviewer=["auditor"]))) == []
 
 
+def test_a_reviewer_equal_to_the_owner_role_is_warned_not_refused(tmp_path):
+    lay = project(tmp_path, contract("T0-01", reviewer=["engineer"]))
+    found = warnings_of(lay)
+    assert any("T0-01" in w and "engineer" in w for w in found), found
+    assert tasks.load(lay, "T0-01").owner_role == "engineer"      # imported, not refused
+
+
+SAME_LANE_ROUTING = {"roles": {"engineer": {"adapter": "claude_cli", "model": "sonnet"},
+                               "senior_engineer": {"adapter": "claude_cli", "model": "sonnet"},
+                               "code_review": {"adapter": "claude_cli", "model": "opus"}},
+                     "verification": {"allowed_test_commands": ["python -m pytest"]}}
+
+
+def test_a_reviewer_on_the_owner_roles_own_adapter_and_model_is_warned(tmp_path):
+    lay = testing.project(tmp_path, routing=SAME_LANE_ROUTING)
+    (lay.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
+        contract("T0-01", reviewer=["senior_engineer"])]}, sort_keys=False), encoding="utf-8")
+    found = warnings_of(lay)
+    assert any("T0-01" in w and "senior_engineer" in w for w in found), found
+
+
+def test_a_reviewer_on_a_different_model_is_not_warned(tmp_path):
+    lay = testing.project(tmp_path, routing=SAME_LANE_ROUTING)
+    (lay.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
+        contract("T0-01", reviewer=["code_review"])]}, sort_keys=False), encoding="utf-8")
+    assert warnings_of(lay) == []
+
+
 def test_supervisor_check_reports_them_and_still_passes(tmp_path, monkeypatch):
     lay = project(tmp_path, contract("T0-01", owner_role="nobody"), contract("T0-02", owner_role="sleeper"))
     tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")

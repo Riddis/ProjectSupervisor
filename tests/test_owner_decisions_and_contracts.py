@@ -296,6 +296,118 @@ def test_the_owners_task_create_refuses_a_backslash_joined_traversal_artifact(la
     assert not (layout.tasks / "NEW.yaml").exists()
 
 
+# ------------------------------------------------------------------ the owner's other two writers check owned_paths
+# containment exactly like check_new: same eleven shapes (the four above plus the seven cross-platform ones),
+# same function (`owned_path_problems`), so the same message.
+
+ELEVEN_BAD_OWNED_PATHS = ["../sibling", "C:/Windows", "/etc", "..\\x", "..", "x/..", "a/../../b", "./..",
+                          "x\\..\\y", "\\\\server\\share", "D:relative"]
+
+
+@pytest.mark.parametrize("bad", ELEVEN_BAD_OWNED_PATHS)
+def test_patch_task_refuses_owned_paths_outside_the_root(layout, bad):
+    make_task(layout, "A")
+    with pytest.raises(tasks.TaskError, match="project root"):
+        tasks.patch_task(layout, "A", {"owned_paths": [bad]}, actor="owner")
+    assert tasks.load(layout, "A").owned_paths != [bad]
+
+
+def _seed_row(tid, owned_paths, **fields):
+    row = {"id": tid, "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+          "cost_category": "deterministic", "artifacts": ["x"], "owned_paths": owned_paths}
+    row.update(fields)
+    return row
+
+
+@pytest.mark.parametrize("bad", ELEVEN_BAD_OWNED_PATHS)
+def test_import_seed_refuses_owned_paths_outside_the_root_on_create(layout, bad, tmp_path):
+    seed = tmp_path / "seed.yaml"
+    seed.write_text(yaml.safe_dump({"tasks": [_seed_row("NEW", [bad])]}), encoding="utf-8")
+    with pytest.raises(tasks.TaskError, match="project root"):
+        tasks.import_seed(layout, seed, actor="owner")
+    assert not (layout.tasks / "NEW.yaml").exists()
+
+
+@pytest.mark.parametrize("bad", ELEVEN_BAD_OWNED_PATHS)
+def test_import_seed_refuses_owned_paths_outside_the_root_on_update(layout, bad, tmp_path):
+    make_task(layout, "A")
+    doc = yaml.safe_load((layout.tasks / "A.yaml").read_text(encoding="utf-8"))
+    row = {k: v for k, v in doc.items() if k in tasks.CONTRACT_FIELDS or k == "id"}
+    row["owned_paths"] = [bad]
+    seed = tmp_path / "seed.yaml"
+    seed.write_text(yaml.safe_dump({"tasks": [row]}), encoding="utf-8")
+    with pytest.raises(tasks.TaskError, match="project root"):
+        tasks.import_seed(layout, seed, ["A"], create=False, actor="owner")
+    assert tasks.load(layout, "A").owned_paths != [bad]
+
+
+# ------------------------------------------------------------------ a created row starts at one of three statuses
+# only, and carries none of the blocks only real work (a delivery, a status move, an owner force or hold) produces
+
+NEW_ROW_BAD_STATUSES = ["IN_PROGRESS", "WAITING_FOR_REVIEW", "WAITING_FOR_HUMAN", "COMPLETE", "FAILED", "CANCELLED"]
+
+
+@pytest.mark.parametrize("bad", NEW_ROW_BAD_STATUSES)
+def test_the_owners_task_create_refuses_a_status_a_new_task_may_not_carry(layout, bad):
+    doc = {"id": "NEW", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+           "cost_category": "deterministic", "artifacts": ["x"], "owned_paths": ["."], "status": bad}
+    with pytest.raises(tasks.TaskError, match="NOT_STARTED"):
+        tasks.create(layout, doc, actor="owner")
+    assert not (layout.tasks / "NEW.yaml").exists()
+
+
+@pytest.mark.parametrize("good", ["NOT_STARTED", "READY", "BLOCKED"])
+def test_the_owners_task_create_accepts_the_three_statuses_a_new_task_may_carry(layout, good):
+    doc = {"id": "NEW", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+           "cost_category": "deterministic", "artifacts": ["x"], "owned_paths": ["."], "status": good}
+    r = tasks.create(layout, doc, actor="owner")
+    assert r["id"] == "NEW" and r["status"] == good
+
+
+def test_a_queued_create_by_a_non_owner_actor_cannot_be_born_complete(layout):
+    """The shape a probe found: a plain task.create command by a non-owner actor must not hand a born-COMPLETE
+    task to its dependents."""
+    make_task(layout, "DOWN", deps=["BORN"])
+    out = commands.submit_or_apply(layout, "task.create", {"task": {
+        "id": "BORN", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+        "artifacts": ["never_made.txt"], "owned_paths": ["z"], "status": "COMPLETE"}}, actor="engineer")
+    assert not out["ok"] and "NOT_STARTED" in out["error"]
+    assert not (layout.tasks / "BORN.yaml").exists()
+    assert "BORN" not in [t.id for t in tasks.eligible(layout)]
+
+
+@pytest.mark.parametrize("bad", NEW_ROW_BAD_STATUSES)
+def test_a_seed_row_that_does_not_exist_yet_cannot_be_born_at_a_status_only_real_work_reaches(layout, bad, tmp_path):
+    seed = tmp_path / "seed.yaml"
+    seed.write_text(yaml.safe_dump({"tasks": [_seed_row("SEEDED", ["a.txt"], artifacts=["a.txt"], status=bad)]}),
+                    encoding="utf-8")
+    with pytest.raises(tasks.TaskError, match="NOT_STARTED"):
+        tasks.import_seed(layout, seed, actor="owner")
+    assert not (layout.tasks / "SEEDED.yaml").exists()
+
+
+def test_a_created_document_carries_none_of_the_blocks_only_real_work_produces(layout):
+    doc = {"id": "NEW", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+           "cost_category": "deterministic", "artifacts": ["x"], "owned_paths": ["."],
+           "delivery": {"digest": "a" * 64}, "history": [{"fake": True}],
+           "forced": {"by": "intruder"}, "held": {"by": "intruder"}, "counters": {"attempt": 9}}
+    tasks.create(layout, doc, actor="owner")
+    task = tasks.load(layout, "NEW")
+    assert task.delivery.digest is None and task.history == [] and task.forced is None
+    assert task.held is None and task.counters == {}
+
+
+def test_a_seed_created_document_carries_none_of_the_blocks_only_real_work_produces(layout, tmp_path):
+    seed = tmp_path / "seed.yaml"
+    seed.write_text(yaml.safe_dump({"tasks": [_seed_row(
+        "SEEDED", ["a.txt"], artifacts=["a.txt"], delivery={"digest": "a" * 64}, history=[{"fake": True}],
+        forced={"by": "intruder"}, held={"by": "intruder"}, counters={"attempt": 9})]}), encoding="utf-8")
+    tasks.import_seed(layout, seed, actor="owner")
+    task = tasks.load(layout, "SEEDED")
+    assert task.delivery.digest is None and task.history == [] and task.forced is None
+    assert task.held is None and task.counters == {}
+
+
 def test_odd_names_verify_against_real_files(layout):
     """The reviewer's case: these names verify fine, so refusing them at create time was the bug."""
     from supervisor import verify
