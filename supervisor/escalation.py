@@ -1,9 +1,10 @@
 """Retries, failure signatures and escalation. A substantive failure — failed verification or a
 REVISE/REJECT review — gets an automatic revision attempt with a failure brief quoting the evidence verbatim; the
 second automatic revision runs on the role's senior model. The same normalized failure signature twice, a REJECT,
-or the cause's own budget (or the total across causes) exhausted, stops retrying and opens an issue instead of
-spending another attempt on a problem a human needs to see (R-14: `substance`, `infra`, `stall`, `total`, each a
-separate counter so infrastructure failures cannot spend the budget a content review needs).
+two non-COMPLETE worker reports in a row, or the cause's own budget (or the total across causes) exhausted, stops
+retrying and opens an issue instead of spending another attempt on a problem a human needs to see (R-14:
+`substance`, `infra`, `stall`, `total`, each a separate counter so infrastructure failures cannot spend the
+budget a content review needs).
 
 The decision is keyed by the attempt id that failed (`event`) and written before the revision is dispatched or the
 issue opened, because the job record is only closed afterwards: a kill in between makes settle() re-collect the same
@@ -453,6 +454,7 @@ def reset_retries(layout: Layout, task_id: str, reason: str = "", key: str | Non
         return False
     counters = list(reset) if reset else list(DEFAULT_BUDGET_LIMITS)
     state["signatures"] = []
+    state["consecutive_non_complete"] = 0   # a granted fresh start forgives the streak along with the counters
     for name in counters:
         state["counters"][name] = 0
     state["resets"] = state.get("resets", 0) + 1
@@ -539,6 +541,16 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     limits, _ = _budget_config(layout)
     cause_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
     total_limit = limits.get("total", DEFAULT_BUDGET_LIMITS["total"])
+    # Trigger 5: the worker's own report, not the work a verifier judged. A contract that cannot be met inside
+    # its own envelope (a write outside owned_paths, a sandbox denial) keeps reporting some non-COMPLETE status
+    # without ever repeating the same signature exactly, which lets it ride the ordinary cause budget for
+    # several rounds before escalating - one recorded case ran eight attempts that way. Two non-COMPLETE
+    # worker reports in a row, whatever their exact mix of `worker_failed`/`worker_blocked`, are already proof
+    # that a third, identically-briefed one would not do better; `verification`/`review` mean the worker DID
+    # reach COMPLETE that round, so only a literal repeat of THIS source breaks the streak.
+    non_complete = source in ("worker_failed", "worker_blocked")
+    consecutive_before = state.get("consecutive_non_complete", 0) if non_complete else 0
+    state["consecutive_non_complete"] = (state.get("consecutive_non_complete", 0) + 1) if non_complete else 0
     if not retry:
         decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "no_retry",
                     "note": f"{source}: {NO_RETRY_NOTES.get(source, 'retrying the same brief would repeat it')}"}
@@ -549,6 +561,10 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     elif repeat:
         decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "repeat_signature",
                     "note": f"{source} failed again with the same signature"}
+    elif non_complete and consecutive_before >= 1:
+        decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "consecutive_non_complete",
+                    "note": f"{source}: a second consecutive non-COMPLETE worker status; retrying the identical "
+                            f"brief would only repeat it"}
     elif counters[cause] > cause_limit:
         decision = {"action": "escalate", "signature": sig, "cause": cause,
                     "trigger": "substance_exhausted" if cause == "substance" else "cause_exhausted",

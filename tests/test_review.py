@@ -200,8 +200,8 @@ def test_revise_verdict_dispatches_an_automatic_revision(layout):
 
 
 def test_a_revise_verdict_is_logged_as_the_verdict_it_was_not_a_collapsed_status(layout):
-    """`REVIEW_STATUS` (adapters/claude_cli.py) maps REVISE and REJECT alike onto the adapter Result's own
-    PARTIAL status - useful for the retry/escalation decision, but a `job_done` log line that simply reused it
+    """`REVIEW_STATUS` (adapters/claude_cli.py) maps REVISE and REJECT alike onto the adapter's own PARTIAL
+    Result status - useful for the retry/escalation decision, but a `job_done` log line that simply reused it
     told REVISE and REJECT apart from each other, and from any other PARTIAL worker report, by nothing at
     all."""
     review_task(layout, "T")
@@ -458,7 +458,10 @@ def test_a_deterministic_job_s_failed_verification_is_not_relaunched_automatical
         sup.once(); time.sleep(0.1)
     delivery_records = [r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
     assert len(delivery_records) == 1                      # no second, identical launch
-    assert tasks.load(layout, "T").status == TaskStatus.BLOCKED
+    # verification failure already leaves the task FAILED (tasks.advance()); escalate only moves a task off
+    # IN_PROGRESS (R-18, see test_escalate_on_a_failed_task_adds_a_note_instead_of_an_illegal_transition), so
+    # the no-retry decision adds a note here rather than a BLOCKED transition - FAILED already stops automatic work.
+    assert tasks.load(layout, "T").status == TaskStatus.FAILED
 
 
 # ------------------------------------------------------------------ review 1.10.0 round 4: one input for verdict and report

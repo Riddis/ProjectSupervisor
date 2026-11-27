@@ -264,8 +264,14 @@ class ProcessAdapter(Adapter):
         self._killed_pids.discard(handle.get("pid"))
         if rp.exists():
             payload = json.loads(rp.read_text(encoding="utf-8"))
+            raw = dict(payload)
+            raw["job_authored"] = True    # R-12: the job decided this outcome itself - never "lost" for carrying
+                                           # no adapter-observed exit code the way an unexplained crash would
+            code = proc.poll() if (proc is not None and not killed) else None
+            if code is not None:
+                raw.setdefault("exit_code", code)
             return Result(status=payload.get("status", "FAILED"), artifacts=payload.get("artifacts", []),
-                          notes=payload.get("notes", ""), error=payload.get("error"), raw=payload)
+                          notes=payload.get("notes", ""), error=payload.get("error"), raw=raw)
         # R-12: a child that exited on its own, with no result.json of its own, still reports a real exit code -
         # this session's own Popen, never the loop's own termination (killed, or adopted after a restart, where
         # `proc` is None): those stay the generic "lost" message, exactly as before, because nothing here can

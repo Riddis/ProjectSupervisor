@@ -606,6 +606,14 @@ class Supervisor:
         ad = REGISTRY[rec["adapter"]]
         job_kind = (rec.get("spec") or {}).get("kind", "delivery")
         conversation = job_kind == "conversation"
+        if rec.get("failed_stage") == "prepare":
+            # `ad.prepare()` already failed for this exact record (`_adapter_failed`, below) and left it
+            # PREPARED with the real error but a stub spec too incomplete for `recover()` to use (no `run_dir`:
+            # prepare() never finished building one) — a crash between that write and ingest()'s own DONE write
+            # is the only way reconcile() finds it here again. Replay the original failure rather than let
+            # recover() raise a new, unrelated KeyError about the missing key and bury the real one under it.
+            self.ingest(rec, Result(status="FAILED", error=rec.get("error") or "prepare() failed"))
+            return jobs_mod.read(self.layout, rec["attempt_id"])
         try:
             handle = ad.recover(rec["spec"])                  # a previous loop may have launched it already
         except Exception as exc:                              # noqa: BLE001 - this attempt's failure, not the loop's
@@ -1195,7 +1203,13 @@ class Supervisor:
                                 worker_status=result.status, worker_raw=result.raw)
         jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso(),
                            release_reason=release_reason)
-        tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"], result=result.status, error=result.error)
+        # A review's own verdict (ACCEPT/REVISE/REJECT/BLOCKED), not the adapter Result status REVIEW_STATUS
+        # (adapters/claude_cli.py) collapsed it onto for the retry/escalation decision - that mapping sends
+        # REVISE and REJECT alike to PARTIAL, so the log line told neither apart from the other, or from any
+        # other PARTIAL worker report, once it simply reused the same collapsed value here.
+        logged_result = (result.raw or {}).get("verdict") if kind == "review" else None
+        tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"],
+                      result=logged_result or result.status, error=result.error)
 
     def record_outcome(self, task_id: str, dg: str, outcome, rec: dict, substantive: bool, event: str | None = None,
                        worker_status: str | None = None, worker_raw: dict | None = None) -> None:
@@ -1228,9 +1242,13 @@ class Supervisor:
         if substantive:
             # the agent believed it was done and deterministic verification disagreed; R-14's `reason` tells
             # a verifier-condition failure (interpreter, cwd, allow-list, basetemp, a timed-out budget) apart
-            # from one on the work itself, so it charges its own counter instead of the review budget
+            # from one on the work itself, so it charges its own counter instead of the review budget.
+            # A deterministic lane's own output cannot change on an unchanged brief (R-12): relaunching it
+            # would relaunch the identical job, not try anything different, so it skips the blind retry and
+            # goes straight to the exception route — a model lane may still land differently on a retry.
             escalation_mod.record_failure(self, task_id, "verification", outcome.detail, event=delivering_attempt,
-                                          reason=verify_mod.failure_reason(outcome))
+                                          reason=verify_mod.failure_reason(outcome),
+                                          retry=lane in self.IMMEDIATE_RETRY_LANES)
         elif lane == "human":
             # the owner answered REJECT / MORE_LIKE: that is the owner's decision, never auto-retried
             return
@@ -1257,8 +1275,12 @@ class Supervisor:
         """Whether a deterministic lane's FAILED result (R-12) is worth the stall sweep's one automatic retry: a
         timeout, an exit the adapter never captured (lost — a crash, an adopted handle after a restart, the loop's
         own termination), or an exit code the job's own `retry_on` names. Any other captured exit is assumed to
-        repeat itself."""
+        repeat itself. A job that wrote its own `result.json` (`raw["job_authored"]`) decided this outcome
+        itself — never "lost" for carrying no adapter-observed exit code, whatever that exit code turns out to
+        be, so it never reaches the `exit_code is None` branch below that a genuine crash or adoption needs."""
         raw = raw or {}
+        if raw.get("job_authored"):
+            return False
         if raw.get("timeout"):
             return True
         exit_code = raw.get("exit_code")

@@ -332,9 +332,10 @@ def test_a_second_consecutive_worker_failed_escalates_instead_of_retrying(layout
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     sup = FakeSupervisor(layout)
-    escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt")
-    outcome = escalation.record_failure(sup, "T", "worker_failed", "sandbox denied: tmp/scratch.log")
-    assert outcome["action"] == "escalate" and outcome["trigger"] == "consecutive_non_complete"
+    escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt", event="T.a1")
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "sandbox denied: tmp/scratch.log", event="T.a2")
+    assert outcome["action"] == "escalate"
+    assert escalation._load(layout, "T")["events"]["T.a2"]["trigger"] == "consecutive_non_complete"
     assert len(sup.calls) == 1                              # no second, identical retry spent
     assert sup.diagnoses                                     # reaches the exception route, not the owner directly
 
@@ -345,9 +346,10 @@ def test_a_worker_blocked_then_a_worker_failed_counts_as_consecutive_too(layout)
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     sup = FakeSupervisor(layout)
-    escalation.record_failure(sup, "T", "worker_blocked", "cannot reach the tool folder", retry=False)
-    outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time")
-    assert outcome["action"] == "escalate" and outcome["trigger"] == "consecutive_non_complete"
+    escalation.record_failure(sup, "T", "worker_blocked", "cannot reach the tool folder", retry=False, event="T.a1")
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time", event="T.a2")
+    assert outcome["action"] == "escalate"
+    assert escalation._load(layout, "T")["events"]["T.a2"]["trigger"] == "consecutive_non_complete"
     assert len(sup.calls) == 0
 
 
