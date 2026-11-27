@@ -296,12 +296,21 @@ def test_the_owners_task_create_refuses_a_backslash_joined_traversal_artifact(la
     assert not (layout.tasks / "NEW.yaml").exists()
 
 
-# ------------------------------------------------------------------ the owner's other two writers check owned_paths
-# containment exactly like check_new: same eleven shapes (the four above plus the seven cross-platform ones),
-# same function (`owned_path_problems`), so the same message.
+# ------------------------------------------------------------------ the owner's three writers all check owned_paths
+# containment through the same function (`owned_path_problems`), so the same eleven shapes and the same message
+# everywhere: create (already covered above, four shapes) and, full shape table, all three writers here.
 
 ELEVEN_BAD_OWNED_PATHS = ["../sibling", "C:/Windows", "/etc", "..\\x", "..", "x/..", "a/../../b", "./..",
                           "x\\..\\y", "\\\\server\\share", "D:relative"]
+
+
+@pytest.mark.parametrize("bad", ELEVEN_BAD_OWNED_PATHS)
+def test_the_owners_task_create_refuses_owned_paths_outside_the_root_full_shape_table(layout, bad):
+    doc = {"id": "NEW", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",
+           "cost_category": "deterministic", "artifacts": ["x"], "owned_paths": [bad]}
+    with pytest.raises(tasks.TaskError, match="project root"):
+        tasks.create(layout, doc, actor="owner")
+    assert not (layout.tasks / "NEW.yaml").exists()
 
 
 @pytest.mark.parametrize("bad", ELEVEN_BAD_OWNED_PATHS)

@@ -66,7 +66,9 @@ def test_a_reviewer_equal_to_the_owner_role_is_warned_not_refused(tmp_path):
     lay = project(tmp_path, contract("T0-01", reviewer=["engineer"]))
     found = warnings_of(lay)
     assert any("T0-01" in w and "engineer" in w for w in found), found
-    assert tasks.load(lay, "T0-01").owner_role == "engineer"      # imported, not refused
+    r = tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")    # a real import: not refused
+    assert r["created"] == ["T0-01"]
+    assert tasks.load(lay, "T0-01").owner_role == "engineer"
 
 
 SAME_LANE_ROUTING = {"roles": {"engineer": {"adapter": "claude_cli", "model": "sonnet"},

@@ -424,9 +424,11 @@ def owned_path_problems(tasks: Iterable[Task]) -> list[str]:
     scope a model-lane job is dispatched with, so an entry a created task declares above the root would hand that
     job a write scope `verify.contained` never bounds to the tree. `EXCLUSIVE` ("."), meaning the whole tree, is
     not a path to resolve and is never flagged. Checked wherever a writer sets `owned_paths`: `check_new` (create
-    time, both writers it serves) and `plans._monotonicity_refusals` for a patched value no existing scope of the
-    task's own could already bound. A row already on disk keeps loading regardless of what its `owned_paths`
-    says, same as `artifacts` — this is a write-time rule, never a load-time one.
+    time, both writers it serves), `patch_task` and `import_seed`'s own create and update branches alike — the
+    three owner routes a contract's scope can ever move through — and `plans._monotonicity_refusals` for a
+    patched value no existing scope of the task's own could already bound. A row already on disk keeps loading
+    regardless of what its `owned_paths` says, same as `artifacts` — this is a write-time rule, never a
+    load-time one.
     The traversal segment is split on either separator (`re.split`, not `Path(p).parts`): a `\\`-joined entry
     (`..\\x`) is one literal path component to `pathlib.Path` on a POSIX worker, so the `..` segment it hides
     would otherwise pass there and only there."""
@@ -438,6 +440,31 @@ def owned_path_problems(tasks: Iterable[Task]) -> list[str]:
             if p.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", p) or ".." in re.split(r"[\\/]", p):
                 errors.append(f"{t.id}: owned_paths {p!r} must be a path relative to the project root")
     return errors
+
+
+NEW_ROW_STATUSES = frozenset({TaskStatus.NOT_STARTED.value, TaskStatus.READY.value, TaskStatus.BLOCKED.value})
+
+
+def _new_row_status_errors(task_id: str, status) -> list[str]:
+    """A brand-new row — a queued create or a seed row for an id that does not exist yet — may only be born at
+    one of the three statuses that name a graph fact already true at creation (no unmet dependency; an owner
+    hold): every other value is reached only once real work has happened (a delivery, a review, an owner's
+    force), so a row born there would hand its dependents eligibility nothing was built for. Checked wherever a
+    row is created: `check_new` (both its callers) and `import_seed`'s own create branch."""
+    if status is None:
+        return []
+    value = getattr(status, "value", status)
+    if value in NEW_ROW_STATUSES:
+        return []
+    return [f"{task_id}: a new task's status must be one of {sorted(NEW_ROW_STATUSES)}, not {value!r}"]
+
+
+def _clear_runtime_blocks(doc: dict) -> dict:
+    """A brand-new row never keeps whatever a create command or a seed row sent for the blocks only real work
+    populates: a document built from a whole task (`Task.model_dump()`) names every field, these included, and
+    a row with no history yet has nothing of its own to say about any of them."""
+    doc.update({"delivery": {}, "history": [], "forced": None, "held": None, "counters": {}})
+    return doc
 
 
 def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
@@ -490,10 +517,39 @@ def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
                     if expected not in permitted:
                         out.append(f"{t.id}: {field_name} {role!r} would produce a {expected!r} result, outside "
                                    f"routing.yaml roles.{role}.result_kinds {permitted!r}")
+        out += _reviewer_independence_warnings(t, layout)
         for check in t.checks:
             if not verify.permitted(check.command, allowed):
                 out.append(f"{t.id}: check {check.command!r} is not in verification.allowed_test_commands; "
                            f"verification would refuse it")
+    return out
+
+
+def _reviewer_independence_warnings(t: Task, layout: Layout) -> list[str]:
+    """A reviewer is meant to judge another role's delivery, not stand in for it: a warning (never a refusal, a
+    project may accept the risk) when a reviewer role names the owner_role itself, and again when a reviewer
+    role is distinct by name but configured (routing.yaml roles.<role>.adapter/model, defaulted the same way a
+    dispatch resolves them) onto the very same adapter and model as the owner_role — a plain string match on
+    the two roles' own configuration, not a live dispatch resolution, so it costs nothing and needs no capacity
+    check at import or create time. The adapter/model comparison is limited to the agent lanes (MODEL_LANES):
+    every other lane (`python`, `process`, `human`, ...) shares `role_profile`'s own model default regardless
+    of what it runs, which would make an ordinary deterministic role and an ordinary reviewer role collide on
+    a "model" neither one reads."""
+    if not t.owner_role or not t.reviewer:
+        return []
+    from . import gate
+    from .adapters.claude_cli import role_profile
+    out = []
+    owner_prof = role_profile(layout, t.owner_role)
+    for r in t.reviewer:
+        if r == t.owner_role:
+            out.append(f"{t.id}: reviewer {r!r} is also the owner_role — not independent of the work it judges")
+            continue
+        r_prof = role_profile(layout, r)
+        same = (r_prof.get("adapter"), r_prof.get("model")) == (owner_prof.get("adapter"), owner_prof.get("model"))
+        if same and owner_prof.get("adapter") in gate.MODEL_LANES and r_prof.get("adapter") in gate.MODEL_LANES:
+            out.append(f"{t.id}: reviewer {r!r} resolves to the same adapter and model as owner_role "
+                       f"{t.owner_role!r} — not independent of the work it judges")
     return out
 
 
@@ -592,12 +648,19 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     whoever asked for the create, and a caller that names none asserts no authority) and `job_schema_problems`
     for the adapter's own keys. A caller whose document may not name a job at all (a plan's `create_task`,
     restricted by its own field list — the only path a diagnosis reaches this through, since 2.9.0) never
-    reaches either, and an empty one is
-    not a write: a document built from a whole task (`Task.model_dump()` names every declared field, `job`
-    included) says nothing about what the row runs, and there is nothing on a new row to clear."""
+    reaches either, and an empty one is not a write: a document built from a whole task (`Task.model_dump()`
+    names every declared field) says nothing about what the row runs.
+
+    A whole-task document names the runtime fields too (`status`, `delivery`, `history`, `forced`, `held`,
+    `counters`): a created row's own `status` is refused outside the three values a brand-new row may carry
+    (`_new_row_status_errors`), and the rest are cleared regardless of what the caller sent
+    (`_clear_runtime_blocks`) — a document built from a whole task says nothing true about either, since neither
+    can exist before the row does."""
     doc = dict(doc)
+    status_errors = _new_row_status_errors(doc.get("id", "?"), doc.get("status"))
     doc.setdefault("status", "NOT_STARTED")
     doc.update({"attempts": [], "result": None, "paths": []})
+    doc = _clear_runtime_blocks(doc)
     doc = _default_evidence(doc)
     if doc.get("job"):
         _write_job(layout, doc, doc["job"], actor)        # before pydantic: authority first, then the shape
@@ -608,6 +671,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     combined[task.id] = task
     art_errors, warnings = artifact_problems([task], root=layout.root)
     art_errors += owned_path_problems([task])
+    art_errors += status_errors
     warnings += contract_warnings([task], layout)
     job_errors, job_warnings = job_schema_problems(layout, task.job)
     art_errors += job_errors
@@ -663,6 +727,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
     new_docs: dict[str, dict] = {}        # id -> the document a create() would write
     cleared_checks: list[tuple[dict, dict]] = []   # (before_raw, seed row) for each updated row's needs_cleared check
     created, updated, untouched, ignored = [], [], [], []
+    new_row_errors: list[str] = []        # a brand-new row's own status, refused exactly like check_new's own rule
 
     for t in seed:
         tid = t["id"]
@@ -673,8 +738,10 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
             doc = dict(t)
             if "job" in doc:
                 _write_job(layout, doc, doc["job"], actor)               # the same chokepoint a refresh goes through
+            new_row_errors += _new_row_status_errors(tid, doc.get("status"))
             doc.setdefault("status", TaskStatus.NOT_STARTED.value)      # the store keeps the runtime fields explicit
             doc.update({"attempts": [], "result": None, "paths": []})
+            doc = _clear_runtime_blocks(doc)
             doc = _default_evidence(doc)
             task = Task.model_validate(doc)                              # fail before touching the graph or the disk
             resulting[tid], new_docs[tid] = task, doc
@@ -691,6 +758,8 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
             untouched.append(tid)
 
     art_errors, warnings = artifact_problems(changed, root=layout.root)
+    art_errors += owned_path_problems(changed)
+    art_errors += new_row_errors
     warnings += contract_warnings(changed, layout)
     from . import needs as needs_mod
     for task in changed:
@@ -791,6 +860,7 @@ def patch_task(layout: Layout, task_id: str, fields: dict, actor: str = "cli") -
     combined = dict(existing)
     combined[task_id] = task
     art_errors, warnings = artifact_problems([task], root=layout.root)
+    art_errors += owned_path_problems([task])
     warnings += contract_warnings([task], layout)
     job_errors, job_warnings = job_schema_problems(layout, task.job)
     art_errors += job_errors

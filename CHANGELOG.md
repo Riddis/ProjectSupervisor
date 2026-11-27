@@ -5,6 +5,29 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Fixed: a new task could be born already finished, two of the three writers that create or move a task's
+  own write scope skipped the containment check the third already enforced, and a reviewer equal to (or
+  configured identically to) the role it reviews imported with no word said about it.** A queued `task.create`
+  or a seed row for an id that does not exist yet is now refused unless its `status` is one of the three values
+  a brand-new row may ever carry (`NOT_STARTED`, `READY`, `BLOCKED`); every other value — reachable in the
+  ordinary course of work only through a delivery, a review, an owner's force or hold — used to be accepted
+  outright, including by any actor, making the row's own dependents eligible with nothing built. A created
+  document also no longer keeps whatever the caller sent for `delivery`, `history`, `forced`, `held` or
+  `counters`; each starts empty regardless, the same as a brand-new row's `attempts`/`result` already did.
+  Separately, `patch_task` and the update branch of `import_seed` now refuse an `owned_paths` entry outside the
+  project root exactly as `check_new` already does on create (the same function, the same message, the same
+  eleven refused shapes) — until now, only a *new* task's scope was checked; an *existing* task's scope could be
+  patched or re-imported straight out of the root. Finally, importing a contract whose `reviewer` names the
+  `owner_role` itself, or a `reviewer` configured onto the very same adapter and model as `owner_role` (an agent
+  lane only — a shared default on a non-agent lane does not count), now reports a warning; neither case is
+  refused, since a project may accept the risk knowingly, but until now neither was even named. **Stricter for
+  the owner's own routes only:** a status or a write-scope value an owner could previously set by `task.create`,
+  a seed, a direct patch or a re-import is now refused in the four shapes above; nothing a plan can reach changes
+  (a plan's own `create_task` and `patch_contract` already validate and re-validate before `patch_task` or
+  `import_seed` ever see the value). **Migration:** a project that already relies on creating a task directly at
+  `COMPLETE`, or on patching/re-importing an `owned_paths` entry outside the root, must build the task through
+  its ordinary lifecycle (delivery, verification, review, approval) instead, or keep the scope inside the root.
+
 - **Fixed: three gaps in what verification accepts as evidence.** `repo_manifest`'s project-level excluded
   directory names (`state`, `models`, `secrets`, `runs`, `uploads`) now prune only at the root of the project
   tree, not at every depth, so a write inside a same-named folder nested anywhere else (an ordinary package's
