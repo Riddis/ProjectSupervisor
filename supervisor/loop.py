@@ -1208,8 +1208,14 @@ class Supervisor:
         # REVISE and REJECT alike to PARTIAL, so the log line told neither apart from the other, or from any
         # other PARTIAL worker report, once it simply reused the same collapsed value here.
         logged_result = (result.raw or {}).get("verdict") if kind == "review" else None
+        # A job-authored result.json (process.ProcessAdapter.parse_result, R-12) carries the adapter's own
+        # captured exit code only in memory otherwise - the one place `_process_failure_retryable` never reads
+        # it (it returns on `job_authored` first). Logged here so a human auditing a deterministic failure can
+        # see the exit code the adapter actually observed, not just that the job decided its own outcome.
+        exit_code = (result.raw or {}).get("exit_code") if isinstance(result.raw, dict) else None
         tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"],
-                      result=logged_result or result.status, error=result.error)
+                      result=logged_result or result.status, error=result.error,
+                      **({"exit_code": exit_code} if exit_code is not None else {}))
 
     def record_outcome(self, task_id: str, dg: str, outcome, rec: dict, substantive: bool, event: str | None = None,
                        worker_status: str | None = None, worker_raw: dict | None = None) -> None:
@@ -1238,7 +1244,11 @@ class Supervisor:
         tasks_mod.advance(self.layout, task_id, actor="advance", attempt_id=delivering_attempt)
         if outcome.ok:
             return
-        lane = rec.get("adapter", "")
+        # On the tracked-verify path `rec` is the verify job, always the `process` adapter — the lane that
+        # actually delivered the work (and whose retry this decision is about) is the job `delivering_attempt`
+        # names, resolved here rather than assumed to be `rec` itself.
+        delivering_rec = rec if delivering_attempt == rec["attempt_id"] else (jobs_mod.resolve(self.layout, delivering_attempt) or rec)
+        lane = delivering_rec.get("adapter", "")
         if substantive:
             # the agent believed it was done and deterministic verification disagreed; R-14's `reason` tells
             # a verifier-condition failure (interpreter, cwd, allow-list, basetemp, a timed-out budget) apart
