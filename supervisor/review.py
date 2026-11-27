@@ -153,6 +153,16 @@ def _defer_once(layout, task: Task, role: str, reason: str) -> None:
     tasks_mod.log(layout, "review_deferred", "loop", task=task.id, role=role, reason=reason)
 
 
+def _clear_deferred(task: Task, role: str) -> None:
+    """Forget this (task, role)'s last-logged capacity reason once a dispatch actually resolves a lane for it:
+    without this, a hold episode that comes later in the same process — a second review attempt for the same
+    task and role, even with the identical reason text as the first hold — would silently never be logged
+    again, since `_defer_once` only compares against what it last logged, never against "has this lane
+    recovered since". Cheap and safe to call on every successful resolution; a (task, role) never deferred
+    simply is not in the dict."""
+    _deferred_logged.pop((task.id, role), None)
+
+
 def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int | None, str | None]:
     """(attempt, delivery job id) for the digest under review: the most recently dispatched verify job whose
     `verify_digest` matches names its own `verify_delivery` and carries the same `attempt` — the same join
@@ -182,6 +192,7 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
     except CapacityDeferred as exc:
         _defer_once(layout, task, role, str(exc)[:200])
         return None
+    _clear_deferred(task, role)       # this lane just resolved; the next hold, if any, is a new episode
     # A fallback actually ran only when the resolved lane differs from the role's own primary, or it carried
     # overrides of its own (the "unattended switch" case, no `engine` at all, can only ever match the primary
     # and so never reaches here with overrides set) - the ordinary, non-fallback dispatch must never carry a

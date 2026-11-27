@@ -210,13 +210,27 @@ def _report_unreadable(layout: Layout, p: Path, exc: Exception) -> str:
     return msg
 
 
+def _read_present(layout: Layout, p: Path) -> tuple[dict | None, str | None]:
+    """The shared boundary every top-level glob over `layout.jobs` reads through: `(record, None)` on a clean
+    read; `(None, None)` when `p` vanished between the caller's glob and this read — archived mid-scan, the
+    ordinary shape of `archive_terminal` racing a scan, nothing broken; `(None, message)` for a file still
+    there that will not parse, already reported once (deduped, R-03) by the time this returns. One boundary
+    used by every enumerator below (and `unreadable()`) so a benign archive race is never, in any of them,
+    mistaken for a corrupt file."""
+    try:
+        return _cached_read(p), None
+    except FileNotFoundError:
+        return None, None
+    except (OSError, ValueError) as exc:
+        return None, _report_unreadable(layout, p, exc)
+
+
 def all_records(layout: Layout) -> list[dict]:
     out = []
     for p in sorted(layout.jobs.glob("*.json")):
-        try:
-            out.append(_cached_read(p))
-        except (OSError, ValueError):
-            continue
+        rec, _ = _read_present(layout, p)
+        if rec is not None:
+            out.append(rec)
     return out
 
 
@@ -226,20 +240,14 @@ def _scan_open(layout: Layout) -> list[dict]:
     one. Read-only (R-03): a record that does not parse is reported once and left exactly as it is — never
     rewritten, quarantined or deleted. Enumeration must never be the reason a job's bytes are lost.
 
-    A name the glob found but the read then misses (`FileNotFoundError`) was archived in the gap between the
-    two — a terminal record moving to `archive/` races this scan by its nature — and is skipped silently: it
+    A name the glob found but the read then misses was archived in the gap between the two — a terminal
+    record moving to `archive/` races this scan by its nature (`_read_present`) — and is skipped silently: it
     moved, nothing about it is broken, and `job_unreadable` is for a file that is actually still there and will
     not parse."""
     out = []
     for p in sorted(layout.jobs.glob("*.json")):
-        try:
-            rec = _cached_read(p)
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError) as exc:
-            _report_unreadable(layout, p, exc)
-            continue
-        if rec.get("phase") in OPEN_PHASES:
+        rec, _ = _read_present(layout, p)
+        if rec is not None and rec.get("phase") in OPEN_PHASES:
             out.append(rec)
     return out
 
@@ -254,14 +262,15 @@ def open_records(layout: Layout) -> list[dict]:
 
 def unreadable(layout: Layout, task_id: str | None = None) -> dict[str, str]:
     """The job files that do not parse, as {file stem: short error} — for a page that must show a broken
-    record as such (R-03), never work around it. Pass `task_id` to see only that task's own files."""
+    record as such (R-03), never work around it. A file that moved to the archive between the glob and the
+    read (`_read_present`) is not broken, so it is not listed. Pass `task_id` to see only that task's own
+    files."""
     pattern = f"{task_id}.a*.json" if task_id else "*.json"
     out = {}
     for p in sorted(layout.jobs.glob(pattern)):
-        try:
-            _cached_read(p)
-        except (OSError, ValueError) as exc:
-            out[p.stem] = f"{type(exc).__name__}: {exc}"[:300]
+        _, err = _read_present(layout, p)
+        if err is not None:
+            out[p.stem] = err
     return out
 
 
@@ -327,15 +336,20 @@ def for_task(layout: Layout, task_id: str) -> list[dict]:
 
     Reads the archive too (R-23): a terminal task's records have moved to `archive_dir(layout, task_id)`, but the
     Task page's own Attempts table is this function — archiving must stop the *loop's* bulk scans from seeing a
-    finished record, never make a task's own history disappear from the one place that still asks for it by id."""
+    finished record, never make a task's own history disappear from the one place that still asks for it by id.
+
+    A name the live glob found but the read then missed (`_read_present`) was archived in the gap between the
+    two — skipped here with no stub and no event, same as `_scan_open` — and is picked up instead by the
+    archive glob this same loop runs next; fabricating a FAILED stub for it here would both misreport a moved
+    record as broken and show the one attempt twice once the archive glob also found it."""
     out = []
     for base in (layout.jobs, archive_dir(layout, task_id)):
         for p in base.glob(f"{task_id}.*.json"):
-            try:
-                r = _cached_read(p)
-            except (OSError, ValueError) as exc:
-                msg = _report_unreadable(layout, p, exc)
-                r = {"attempt_id": p.stem, "task_id": task_id, "phase": "FAILED", "error": msg}
+            r, err = _read_present(layout, p)
+            if r is None:
+                if err is None:
+                    continue
+                r = {"attempt_id": p.stem, "task_id": task_id, "phase": "FAILED", "error": err}
             if r.get("task_id") == task_id:
                 out.append(r)
     return _oldest_first(out)
@@ -447,10 +461,10 @@ def all_grouped(layout: Layout) -> dict[str, list[dict]]:
     `for_task()`."""
     groups: dict[str, list[dict]] = {}
     for p in sorted(layout.jobs.glob("*.json")):
-        try:
-            r = _cached_read(p)
-        except (OSError, ValueError) as exc:
-            msg = _report_unreadable(layout, p, exc)
-            r = {"attempt_id": p.stem, "task_id": p.stem.rsplit(".a", 1)[0], "phase": "FAILED", "error": msg}
+        r, err = _read_present(layout, p)
+        if r is None:
+            if err is None:        # archived mid-scan (_read_present): skipped, no stub, no event
+                continue
+            r = {"attempt_id": p.stem, "task_id": p.stem.rsplit(".a", 1)[0], "phase": "FAILED", "error": err}
         groups.setdefault(r.get("task_id", p.stem), []).append(r)
     return {task_id: _oldest_first(recs) for task_id, recs in groups.items()}

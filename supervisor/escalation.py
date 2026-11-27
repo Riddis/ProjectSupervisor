@@ -405,18 +405,23 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     # owner needs to hear about it. After DIAGNOSIS_BUDGET requeues the owner decides directly.
     from . import diagnosis as diagnosis_mod
     out = {"action": "escalate", "issue": issue["id"], "signature": sig}
-    # R-14, trigger 2: a review escalation that happens because the `review` cause's own budget is spent is
-    # not a worker or a process to diagnose — review rejections and their fixes belong to the review lane, and
-    # a diagnosis here would only decide what the review already said. Straight to the owner, as an issue
-    # already visible on the Issues page, never through a diagnosis session.
-    if decision.get("cause") == "review" and decision.get("trigger") == "cause_exhausted":
+    # R-14, trigger 2: a review escalation is not a worker or a process to diagnose — review rejections and
+    # their fixes belong to the review lane, and a diagnosis here would only decide what the review already
+    # said. Straight to the owner, as an issue already visible on the Issues page, never through a diagnosis
+    # session. Keyed on `source`, not on which cause string the exhaustion happened to charge: a project whose
+    # own `escalation.budget.causes` override still maps `review` to `substance` (the common way to retune one
+    # entry — the whole table copied first, then edited) exhausts under cause "substance", trigger
+    # "substance_exhausted", and must take this same route, not fall through into a diagnosis.
+    if source == "review" and decision.get("trigger") in ("substance_exhausted", "cause_exhausted"):
         # no diagnosis runs on this route (that is the whole point), so the owner text must not claim
         # one did and failed — "review", not "diagnosis", names what actually could not resolve it. The
-        # count is read from the durable counter, not guessed from this one decision, so it says how many
-        # reviews actually ran rather than a stock sentence that could as easily describe one.
-        n_reviews = _load(layout, task.id)["counters"].get("review", 0)
+        # count is read from whichever counter this exhaustion actually charged (the decision's own `cause`,
+        # "review" by default or a project's own override), not guessed, so it says how many reviews actually
+        # ran rather than a stock sentence that could as easily describe one.
+        cause = decision.get("cause", "review")
+        n_reviews = _load(layout, task.id)["counters"].get(cause, 0)
         limits, _ = _budget_config(layout)
-        review_limit = limits.get("review", DEFAULT_BUDGET_LIMITS["review"])
+        review_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
         rec = {"diag_role": "review", "diag_level": "manager"}
         out["owner"] = diagnosis_mod.route_to_owner(
             layout, task, rec, decision.get("note", ""), "",
@@ -438,10 +443,10 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
 def reset_retries(layout: Layout, task_id: str, reason: str = "", key: str | None = None,
                   reset: list[str] | None = None) -> bool:
     """A diagnosis or an owner REQUEUE granted a fresh start: forget the failure signatures and the spent
-    counters named in `reset` (default: all of `substance`, `infra`, `stall`, `total` — a fresh start
-    unless the caller means something narrower). The decisions already taken stay, so replays remain
-    idempotent; count the grant. With `key` (the inbox item of an owner decision) the grant is made once:
-    a replay of the same decision returns False and changes nothing."""
+    counters named in `reset` (default: every entry in `DEFAULT_BUDGET_LIMITS` — `substance`, `infra`, `stall`,
+    `review`, `total` — a fresh start unless the caller means something narrower). The decisions already taken
+    stay, so replays remain idempotent; count the grant. With `key` (the inbox item of an owner decision) the
+    grant is made once: a replay of the same decision returns False and changes nothing."""
     state = _load(layout, task_id)
     grants = state.setdefault("reset_log", [])
     if key and any(e.get("key") == key for e in grants if isinstance(e, dict)):

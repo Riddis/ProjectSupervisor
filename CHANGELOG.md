@@ -21,7 +21,21 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   why-not-runnable explanation a pending review shows, instead of only "not yet dispatched" regardless of why. A
   job record that moved to the archive between the open-jobs scan finding its name and reading its contents
   (the ordinary shape of that race) raised `FileNotFoundError`, caught by the same branch as a genuinely corrupt
-  file and logged as `job_unreadable`; it is now read as moved, not broken, and produces no event.
+  file and logged as `job_unreadable`; it is now read as moved, not broken, and produces no event. The same
+  race sat unfixed on three more readers that glob the same directory on their own: the task page's own
+  Attempts table (`jobs.for_task`, which also used to find the real record a second time once its own archive
+  glob caught up, so one attempt could appear twice), the bulk continuation-repair grouping (`jobs.all_grouped`)
+  and the broken-record listing (`jobs.unreadable`). All five readers now share one boundary function. Also,
+  the owner route for a spent review budget keyed on the exhaustion's cause string being exactly `"review"`; a
+  project whose own `escalation.budget.causes` override still maps `review` to `substance` (the ordinary way to
+  retune one entry — the whole table copied first, then edited) charges `substance` instead and used to miss
+  the branch, falling into a diagnosis session that could only repeat what the review already said. The route
+  now keys on the escalation's own source, so either shape of the exhaustion reaches the owner directly, and
+  the review round count it states is read from whichever counter the exhaustion actually charged. Last, the
+  capacity-deferral dedupe recorded a reason but never cleared it once a review did dispatch, so a later, new
+  hold with the same reason text — a second review round that also found no capacity — was silently never
+  logged; the entry is now cleared on every dispatch that resolves a lane, exactly where the first hold would
+  need to recur to be worth reporting again.
 
 - **Fixed: a revision or diagnosis brief cut the reviewer's findings list wherever its length cap happened to
   fall, every round after the first carried the first round's own instruction, and a reviewed file above the
