@@ -87,6 +87,22 @@ def test_a_declared_retryable_exit_still_gets_one_retry_after_the_grace_period(l
     assert sup.sent and sup.sent[0][1] == "delivery" and "revision after stalled" in sup.sent[0][2]
 
 
+_WRITE_OWN_FAILURE = ("import json, os, pathlib; "
+                      "pathlib.Path(os.environ['SUPERVISOR_RUN_DIR'], 'result.json').write_text("
+                      "json.dumps({'status': 'FAILED', 'error': 'bad input'}))")
+
+
+def test_a_job_authored_failed_result_is_not_treated_as_lost(layout):
+    """`parse_result` returned the job's own `result.json` payload as `raw` unchanged - a deliberate FAILED the
+    job wrote about itself carries no `exit_code` key (nothing here ever ran `proc.poll()` to get one), the same
+    shape `_process_failure_retryable` already reads as "no exit code ever came back" (a crash, an adopted
+    handle) and always retries."""
+    from supervisor.escalation import process_outcome_retryable
+    process_task(layout, "T", [sys.executable, "-c", _WRITE_OWN_FAILURE])
+    run_to_failed(layout, "T")
+    assert process_outcome_retryable(layout, "T", "T.a1.s1") is False
+
+
 def test_a_lost_process_is_still_retried_not_diagnosed(layout):
     """A process the adapter never got a result from (killed, crashed, adopted after a restart) is unknown, not
     ruled out: the same back-off as today, never an immediate exception route."""

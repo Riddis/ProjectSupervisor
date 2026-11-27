@@ -83,6 +83,27 @@ def test_crash_before_submit_redispatches_same_attempt(layout):
     assert tasks.load(layout, "A").status == TaskStatus.COMPLETE
 
 
+def test_a_crash_before_a_prepare_failure_s_own_done_write_recovers_the_real_error(layout):
+    """`ad.prepare()` raising leaves a stub spec with no `run_dir` (`Supervisor.dispatch`'s own except branch)
+    and a PREPARED record carrying the real error and `failed_stage: "prepare"`, written before `ingest()` ever
+    moves it on to DONE - a crash in that exact window (the same shape `test_crash_before_submit_redispatches_
+    same_attempt` above exercises for a launched job) leaves `reconcile()` to find it here again on restart.
+    `launch()` must not ask `recover()` to make sense of a spec `prepare()` never finished building."""
+    ptask(layout, "A")
+    stub = {"adapter": "python", "task_id": "A", "attempt_id": "A.a1", "kind": "delivery"}
+    jobs.prepare(layout, "A", "A.a1", "python", stub)
+    jobs.set_phase(layout, "A.a1", "PREPARED",
+                   error="adapter python.prepare() raised RuntimeError: disk full", failed_stage="prepare")
+    # "crash" here: `_adapter_failed`'s own write landed; `ingest()`'s later DONE write never ran
+    Supervisor(layout, sleep_s=0).once()                        # restart: reconcile() finds the PREPARED record
+    rec = jobs.resolve(layout, "A.a1")
+    assert rec["phase"] == "DONE"
+    t = tasks.load(layout, "A")
+    detail = t.delivery.verification.detail or ""
+    assert "disk full" in detail
+    assert "KeyError" not in detail
+
+
 def test_crash_after_submit_adopts_live_child(layout):
     proc_task(layout, "P", seconds=1.5)
     sup = Supervisor(layout, sleep_s=0)

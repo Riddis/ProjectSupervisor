@@ -304,3 +304,75 @@ def test_a_legacy_shared_counter_upgrades_into_substance_not_a_fresh_budget(layo
     outcome = escalation.record_failure(sup, "T", "verification", "finding: brand new issue")
     assert outcome["action"] == "escalate"           # a fresh budget would have retried instead
     assert "resets" not in escalation._load(layout, "T")   # carrying the spend over is not a grant
+
+
+# ---- a second consecutive non-COMPLETE worker status goes straight to diagnosis ----
+#
+# A worker that cannot meet its contract inside its own envelope (a write outside owned_paths, a sandbox
+# denial) was retried with the same brief as long as its own report kept changing enough to dodge the
+# repeated-signature rule and stay under the cause budget - one recorded case ran 8 attempts over 129
+# minutes before a worker read the loop's own source and reported BLOCKED on purpose, the one status that
+# already skipped the retry. The worker's own report never becoming COMPLETE twice in a row is itself the
+# signal that another identical attempt will not either.
+
+def test_a_first_worker_failed_still_retries_as_before(layout):
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt")
+    assert outcome["action"] == "retry"
+    assert len(sup.calls) == 1
+
+
+def test_a_second_consecutive_worker_failed_escalates_instead_of_retrying(layout):
+    """Two distinct messages (no repeated signature to catch this on its own) - the budget (default 2) would
+    still have let a second retry through, with a third needed to escalate. The consecutive-status rule stops
+    it one attempt sooner: the second non-COMPLETE report in a row, whatever its exact text, goes straight to
+    diagnosis instead of spending that second retry."""
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt")
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "sandbox denied: tmp/scratch.log")
+    assert outcome["action"] == "escalate" and outcome["trigger"] == "consecutive_non_complete"
+    assert len(sup.calls) == 1                              # no second, identical retry spent
+    assert sup.diagnoses                                     # reaches the exception route, not the owner directly
+
+
+def test_a_worker_blocked_then_a_worker_failed_counts_as_consecutive_too(layout):
+    """'Whatever the status is': a BLOCKED report already skips its own retry (no_retry); a differently-
+    reported non-COMPLETE status right after it is still the second one in a row, not a fresh first."""
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "worker_blocked", "cannot reach the tool folder", retry=False)
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time")
+    assert outcome["action"] == "escalate" and outcome["trigger"] == "consecutive_non_complete"
+    assert len(sup.calls) == 0
+
+
+def test_a_verification_failure_between_two_worker_failures_breaks_the_consecutive_streak(layout):
+    """The worker reaching COMPLETE (even if verification then disagreed) is not a non-COMPLETE report - it
+    must not count toward, or be counted against by, the consecutive-status rule. `substance`'s own cause
+    budget is raised here so the ordinary cause-exhaustion rule (three `substance` calls, budget 2) cannot
+    also explain an escalate, isolating the consecutive-status rule alone."""
+    _budget_routing(layout, limits={"substance": 100})
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt")
+    escalation.record_failure(sup, "T", "verification", "missing artifacts: out.txt")
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time")
+    assert outcome["action"] == "retry"                      # the streak was broken, not still at one
+
+
+def test_reset_retries_clears_the_consecutive_streak_too(layout):
+    """A diagnosis or owner REQUEUE granting a fresh start must forgive this streak along with the ordinary
+    counters - otherwise the very next report after a deliberate fresh start escalates on arrival."""
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "worker_failed", "wrote outside owned_paths: out/extra.txt")
+    escalation.reset_retries(layout, "T", reason="diagnosis granted a fresh start")
+    outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time")
+    assert outcome["action"] == "retry"

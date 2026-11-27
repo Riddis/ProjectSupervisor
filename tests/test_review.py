@@ -199,6 +199,20 @@ def test_revise_verdict_dispatches_an_automatic_revision(layout):
     assert any(r.get("spec", {}).get("kind", "delivery") == "delivery" and r["attempt_id"] != recs[0]["attempt_id"] for r in recs)
 
 
+def test_a_revise_verdict_is_logged_as_the_verdict_it_was_not_a_collapsed_status(layout):
+    """`REVIEW_STATUS` (adapters/claude_cli.py) maps REVISE and REJECT alike onto the adapter Result's own
+    PARTIAL status - useful for the retry/escalation decision, but a `job_done` log line that simply reused it
+    told REVISE and REJECT apart from each other, and from any other PARTIAL worker report, by nothing at
+    all."""
+    review_task(layout, "T")
+    os.environ["FAKE_REVIEW_VERDICT"] = "REVISE"
+    run_until(layout, lambda: len(jobs_mod.for_task(layout, "T")) >= 3, timeout=30)   # delivery, review, revision
+    review_rec = next(r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind") == "review")
+    done = [json.loads(e) for e in layout.log.read_text().splitlines()
+           if '"job_done"' in e and review_rec["attempt_id"] in e]
+    assert done and done[-1]["result"] == "REVISE"
+
+
 def test_frozen_input_change_invalidates_an_in_flight_review(layout):
     review_task(layout, "T")
     os.environ["FAKE_REVIEW_VERDICT"] = "ACCEPT"
@@ -402,11 +416,17 @@ def test_blocked_review_budget_is_not_double_charged_by_a_crash_replay(layout):
     assert review.pending(layout) == [(t, "code_review")]           # still redispatchable, not stranded BLOCKED
 
 
-def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open(layout):
+def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open(layout, monkeypatch):
     """loop.ingest() calls escalation.record_failure()
     before marking the failing delivery DONE, so the failing attempt is still 'open' by jobs.open_records() at
     that moment. dispatch_revision's own-attempt exclusion must still let the revision through end to end
-    through Supervisor.ingest, not just through the FakeSupervisor unit tests in test_escalation.py."""
+    through Supervisor.ingest, not just through the FakeSupervisor unit tests in test_escalation.py.
+
+    A model lane may retry an unchanged brief after a failed verification (the same brief, run by a different
+    session, can land differently); a deterministic lane cannot (R-12). This case is about the open-attempt
+    race, not about that distinction, so the python adapter stands in for a model lane here the same way
+    test_no_silent_failures.py's `test_a_failed_agent_run_is_retried_within_the_budget_then_diagnosed` does."""
+    monkeypatch.setattr(Supervisor, "IMMEDIATE_RETRY_LANES", ("python",))     # stand in for a model lane
     make_task(layout, "T")
     def fn(doc):
         doc["job"] = {"adapter": "python", "fn": "missing_artifact"}
@@ -421,6 +441,24 @@ def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_stil
     # to IN_PROGRESS for the new attempt instead of sitting FAILED with nothing queued
     assert "revision after verification failure" in t.attempts[-1].jobs[-1]["note"]   # §4.6: note moved to jobs[]
     assert t.status == TaskStatus.IN_PROGRESS
+
+
+def test_a_deterministic_job_s_failed_verification_is_not_relaunched_automatically(layout):
+    """FL-05's second hole: a deterministic job's own output cannot change on an unchanged rerun, so relaunching
+    it after a failed verification only repeats the same miss a second time. `python` is a non-model lane by
+    default (`IMMEDIATE_RETRY_LANES` is `gate.MODEL_LANES`), so this is the production default, no stand-in."""
+    make_task(layout, "T")
+    def fn(doc):
+        doc["job"] = {"adapter": "python", "fn": "missing_artifact"}
+        doc["tests"] = []
+    tasks._update(layout, "T", fn)
+    sup = Supervisor(layout, sleep_s=0)
+    deadline = time.time() + 20
+    while time.time() < deadline and tasks.load(layout, "T").status not in (TaskStatus.BLOCKED, TaskStatus.FAILED):
+        sup.once(); time.sleep(0.1)
+    delivery_records = [r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
+    assert len(delivery_records) == 1                      # no second, identical launch
+    assert tasks.load(layout, "T").status == TaskStatus.BLOCKED
 
 
 # ------------------------------------------------------------------ review 1.10.0 round 4: one input for verdict and report
