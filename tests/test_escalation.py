@@ -263,6 +263,30 @@ def test_review_exhaustion_text_states_how_many_rounds_actually_ran(layout):
         f"the owner text must state how many reviews actually ran, not a stock sentence: {text!r}")
 
 
+def test_review_exhaustion_routes_to_owner_even_when_a_project_still_maps_review_to_substance(layout):
+    """A project that already overrode `escalation.budget.causes` with its own copy of the old table keeps
+    mapping `review` to `substance` until it adds the new line itself (the override always layers over this
+    module's own table) -- the common way to retune one entry is to copy the whole table first, then edit it.
+    Under that mapping a review exhaustion charges cause "substance" with trigger "substance_exhausted", not
+    the default cause "review" with trigger "cause_exhausted"; the straight-to-owner route must still take it,
+    on the strength of the escalation's own source, never by checking which cause string happened to be
+    charged."""
+    _budget_routing(layout, causes={"review": "substance"})
+    make_task(layout, "T")
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    escalation.record_failure(sup, "T", "review", "finding: first, distinct")
+    escalation.record_failure(sup, "T", "review", "finding: second, distinct")
+    escalation.record_failure(sup, "T", "review", "finding: third, distinct")
+    assert not sup.diagnoses, "a review exhaustion must never fall through to a diagnosis session"
+    from supervisor import inbox as inbox_mod
+    items = inbox_mod.open_items(layout, "owner")
+    assert items, "expected an owner decision item once the review budget is spent"
+    text = items[-1]["summary"] + (items[-1].get("detail") or "")
+    assert "3 review" in text, (
+        f"the owner text must state how many reviews actually ran even under a project's own cause override: {text!r}")
+
+
 def test_a_legacy_shared_counter_upgrades_into_substance_not_a_fresh_budget(layout):
     """A task mid-flight when the split lands already spent part of the old single shared counter. The old
     field only ever charged the one counter the new `substance` now covers, so the upgrade must carry that

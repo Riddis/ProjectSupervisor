@@ -139,6 +139,26 @@ def test_review_deferred_is_logged_once_per_task_and_role_and_again_only_on_a_ch
     assert len(deferred_events()) == 2, "a changed reason must still be logged, the same way launch_held's does"
 
 
+def test_a_new_capacity_hold_after_a_successful_dispatch_is_logged_again(layout):
+    """`_defer_once`'s `(task, role)` key was never cleared once a review did dispatch, so a genuinely new
+    capacity hold later in the same process -- a second review round for the same task and role, even with the
+    identical reason text as the first hold -- was silently never logged again for the rest of the process's
+    life. `dispatch()` clears the entry on every lane it resolves without raising `CapacityDeferred` (the
+    success path), so the next hold episode is reported exactly as the first one was."""
+    make_task(layout, "T", reviewer=("code_review",))
+    task = tasks.load(layout, "T")
+
+    def deferred_events():
+        lines = layout.log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(e) for e in lines if e.strip() and json.loads(e).get("event") == "review_deferred"]
+
+    review._defer_once(layout, task, "code_review", "lane is out of capacity")
+    assert len(deferred_events()) == 1
+    review._clear_deferred(task, "code_review")               # what a successful lane resolution now does
+    review._defer_once(layout, task, "code_review", "lane is out of capacity")
+    assert len(deferred_events()) == 2, "a new hold episode after a successful dispatch must be logged again"
+
+
 def test_full_cycle_implement_verify_review_complete(layout):
     review_task(layout, "T")
     os.environ["FAKE_REVIEW_VERDICT"] = "ACCEPT"
