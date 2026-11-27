@@ -5,6 +5,29 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Fixed: a revision or diagnosis brief cut the reviewer's findings list wherever its length cap happened to
+  fall, every round after the first carried the first round's own instruction, and a reviewed file above the
+  text-snapshot cap got no delta at all.** The brief's quoted failure was one fixed-length slice of the
+  evidence, with no regard for where a finding ended inside it, whether the part cut off was a blocking one, or
+  whether the review report's own path survived to say where the rest could be read — so a blocking finding
+  could vanish from the next attempt's brief and come back in the next round with the same id and nothing to
+  show it had never been delivered. A failing round's evidence is now rendered one finding per line, marked
+  blocking or advisory and ending with the report's own path, and capped by line rather than by character:
+  blocking lines and the report path are kept ahead of the droppable ones, free text is flattened so one
+  finding is always exactly one line, and each reviewer's role header sits on its own line instead of hiding
+  the first finding's marker behind it. The cap has an outer bound as well as a floor — a ceiling three times
+  the soft cap, against which a single over-long blocking line is shortened in place and marked rather than
+  dropped — and wherever anything was removed the text now ends with a note naming how many lines went and the
+  report path, in place of coming back quietly short. The same rule applies at all three sites that quote such
+  a failure (the revision brief and the two diagnosis renders), while a diagnosis job record now stores the
+  full evidence uncapped, since the cap belongs at render time and a capacity continuation's later rebuild used
+  to re-render from an already-lossy copy. Separately, a review packet for any round after the first now
+  carries its own instruction — confirm whether each earlier finding still applies before raising a new
+  blocking one, and raise one only on text that changed or on something the earlier round could not have seen,
+  saying which — and a text artifact above the snapshot cap is read and truncated at that point for both the
+  snapshotting round and the round that diffs against it, rather than excluded, so a large reviewed file still
+  gets a delta. Round 1's own packet is unchanged.
+
 - **Fixed: the launch gate carried no rule for a task's own phase, and a job's preflight bound only when it
   spelled out its own adapter.** A delivery record queued while a task's phase was open still launched once the
   gate that phase needed was set FAILED; an automatic revision queued the same way launched too; and the stall
