@@ -346,7 +346,7 @@ def test_a_task_accepted_but_not_yet_checkpointed_is_not_charged_either(layout, 
 
 
 def test_residue_revert_does_not_match_a_stale_checkpoint_ledger_entry_for_a_different_edit(layout, repo):
-    """GA-10: the equals-HEAD guard must chain THIS residue entry's own `before` to the content now on disk over
+    """The equals-HEAD guard must chain THIS residue entry's own `before` to the content now on disk over
     checkpoint-actor edges - not merely check that SOME checkpoint ever produced the current bytes for this path.
     An unrelated, earlier checkpoint really did commit "original" -> "checkpoint content" (a genuine ledger
     edge). A later, different edit ("dirty edit", never recorded anywhere) is reset back to "checkpoint content"
@@ -384,7 +384,7 @@ def test_residue_revert_does_not_match_a_stale_checkpoint_ledger_entry_for_a_dif
 
 
 def test_a_stuck_pending_checkpoint_with_no_declared_ownership_does_not_excuse_the_whole_repo(layout, repo):
-    """GA-09: `_concurrent_owned`'s two timing-only sources (a task whose checkpoint is pending; a task that went
+    """`_concurrent_owned`'s two timing-only sources (a task whose checkpoint is pending; a task that went
     COMPLETE on or after this attempt started) must never fall back to `gate.owned_for`'s undeclared-model-lane
     EXCLUSIVE ('.') the way the live-job source may - that fallback exists for a job `gate.check` still bounds by
     refusing a second exclusive job while the first runs. Z declares no `owned_paths` of its own (an ordinary,
