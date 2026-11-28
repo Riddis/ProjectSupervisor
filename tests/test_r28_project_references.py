@@ -55,6 +55,16 @@ by inspection, not by this test, because it is this repository's own vocabulary 
 `STEP_PHASE_PLAN`'s own comment for why); every site this release found, fixed or deliberately left bare, is
 listed in the release record instead.
 
+An eighth shape pins the same kind of record to a *date* instead of a version, a round or a filename: a bare
+ISO date (`2026-10-23`, never the `T<time>` form a real timestamp carries) sitting within a few words of a noun
+that names a record (`review`, `finding`, `decision`, `request`, `ruling`, `rule`, `note`, `plan`, singular or
+plural), in either order (`2026-10-23 review finding`, `owner decision 2026-10-29`). Held by `DATE_RECORD` the
+same way as the other shapes carrying a project-only pointer, and over the same scope (not the shipped
+`CHANGELOG.md` history). A full timestamp (a test fixture's `now_iso()` value, a `g5_date` or similar data
+field) is not this shape: it carries a time-of-day, which no record pointer here ever does, and a bare date
+inside a data value or a fixture's own content is not "near a record noun" in the sense this shape means --
+only a date standing beside the word that names the kind of record it pins down is held.
+
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
 out-of-repository file (`SUPERVISOR_PROJECT_TERMS`, gate G1d), never in this repository, on the same rule this
@@ -271,6 +281,21 @@ STEP_PHASE_PLAN = re.compile(
     r"|\border of work\b)"
 )
 
+# An eighth shape: a project-only record pinned to a bare date rather than to a version, a round or a filename.
+# `DATE_NOUN` is the small, closed set of record nouns a date pins down ("review", "finding", "decision",
+# "request", "ruling", "rule", "note", "plan"); `DATE_RECORD` holds a bare `YYYY-MM-DD` date within a few words
+# of one, in either order, and excludes a full timestamp (`(?!T\d)`: a real one always carries a time-of-day,
+# which no record pointer here does) and a date that is part of a filename token (`notes.txt`, not the record
+# noun "notes") rather than beside one. The gap between the date and the noun is bounded by characters, not
+# words, so it tolerates the pointer sitting across a line break ("the owner's rule\n(2026-10-28): ...") without
+# also reaching across an unrelated date and noun several sentences apart.
+DATE_NOUN = r"(?:review|finding|findings|decision|decisions|request|requests|ruling|rulings|rule|rules|note|notes|plan|plans)"
+DATE_NOT_FILENAME = r"(?!\.[a-z]{2,4}\b)"
+DATE_RECORD = re.compile(
+    r"(?i:\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r"[\s\S]{0,40}\d{4}-\d{2}-\d{2}\b(?!T\d)"
+    r"|\d{4}-\d{2}-\d{2}\b(?!T\d)[\s\S]{0,40}\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r")"
+)
+
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
 # used in, each read as "whoever owns this must be a role or a thing this repository names, never a nickname".
 # The attribution verbs are the review and approval ones only: "raised", "probed" and "flagged" are this
@@ -415,6 +440,15 @@ def _scan() -> list[str]:
         is_changelog = p.resolve() == CHANGELOG
         is_test_file = "tests" in p.parts
         own_sections = _own_section_numbers(p, text)
+        # DATE_RECORD alone is matched against the whole file, not line by line: the pointer it holds can sit
+        # across a line break ("the owner's rule\n(2026-10-28): ..."), which a per-line scan would never join.
+        for m in DATE_RECORD.finditer(text):
+            date_no = text.count("\n", 0, m.start()) + 1
+            if is_changelog and date_no >= changelog_cutoff:
+                continue
+            snippet = m.group(0).replace("\n", " ")
+            line_text = text.splitlines()[date_no - 1].strip()
+            hits.append(f"{rel}:{date_no}: a project-only record dated {snippet!r}: {line_text!r}")
         for no, line in enumerate(text.splitlines(), 1):
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
             if not shipped_changelog_history:
@@ -472,7 +506,8 @@ def test_the_framework_repository_cites_no_other_project_history():
     """The framework repository never holds another project's files or information. A task id, a decision id, an
     inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
     a phrase naming a specific past review round, a finding code pinned to a release, a numbered step or phase of
-    a project-only plan, or a named identity credited with a record, found anywhere in
+    a project-only plan, a project-only record pinned to a bare date, or a named identity credited with a record,
+    found anywhere in
     this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
     and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
     only in that other project's own state -- never something this repository may cite as its own evidence.
