@@ -72,7 +72,7 @@ def test_each_skill_is_named_after_its_folder_and_says_when_to_use_it(path):
 
 
 @pytest.mark.parametrize("name", sorted(ENDS_WITH))
-def test_each_phase_4_skill_ends_with_the_checks_the_plan_gives_it(name):
+def test_each_skill_ends_with_the_checks_the_plan_gives_it(name):
     path = (TEMPLATE if name in TEMPLATE_SKILLS else FRAMEWORK) / name / "SKILL.md"
     text = path.read_text(encoding="utf-8")
     assert "## Checks it ends with" in text, name

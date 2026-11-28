@@ -400,10 +400,10 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
             mtime = _activity_mtime(root)
             in_flight = (mtime is not None and quiescent_since_start is not None and mtime > quiescent_since_start
                          and not is_idle(root, hand_over_grace_s))
-            # R4's fairness clause ("this lane's watchdog finishes the in-flight request", LOCAL_MODEL_LANE.md:
-            # 267-270) - honour the request only once a genuinely in-flight request (the check above) has gone
-            # quiet for hand_over_grace_s, bounded by the request's own hand_over_timeout_s so a wedged
-            # generation cannot hold the cards past the window either.
+            # This lane's own fairness rule, "the watchdog finishes the in-flight request" - honour the request
+            # only once a genuinely in-flight request (the check above) has gone quiet for hand_over_grace_s,
+            # bounded by the request's own hand_over_timeout_s so a wedged generation cannot hold the cards past
+            # the window either.
             if not in_flight or time.time() - release_requested_since >= hand_over_timeout_s:
                 return "release_requested"
     finally:

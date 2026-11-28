@@ -216,7 +216,7 @@ def turn_jobs(layout: Layout, thread_id: str) -> list[dict]:
     allocator (`loop.dispatch`'s own `kind == "conversation"` branch never gives it `attempt`/`kind`/`seq`), and
     `jobs.sort_key` has carried no id-suffix fallback since the writers switch (C-3) -- so past the ninth turn
     every record ties at the same key and the tie-break falls back to a lexicographic compare of the id, which
-    sorts turn 10 before turn 2 (step9-writers-switch.md). `conversation_turn`, written into every such record
+    sorts turn 10 before turn 2. `conversation_turn`, written into every such record
     at dispatch, is this reader's own reliable order: a thread's order is the thread reader's business, never
     `jobs.for_task`'s -- which keeps C-3's deletion exactly as it is."""
     from . import jobs as jobs_mod

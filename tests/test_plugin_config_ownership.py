@@ -1,17 +1,17 @@
 """Configuration ownership: a plugin with a manifest owns `plugins.<identity>` in
 config/routing.yaml, validated by the pydantic model its manifest names (`config.schema`) before setup() runs, so
 invalid configuration is a load failure and leaves nothing registered. `plugin.config()` and `plugin.resources()` keep
-their phase-2 signatures:
+the signatures they had before manifests existed:
 - `plugin.config(layout, <identity>)` is the whole validated section;
 - `plugin.config(layout, <legacy section>)` is the sub-section of that name (a plugin `render` reads `encoder`
   this way).
 
 `plugin.resources()` reads `resources.gpu`; a plugin with a manifest sees only the resources it declares in
-`requires.resources`. Plugins without a manifest keep the phase-2 facade unchanged (tests/test_plugin_config.py).
+`requires.resources`. Plugins without a manifest keep the pre-manifest facade unchanged (tests/test_plugin_config.py).
 The pre-1.12.0 reads of the top-level sections `config.legacy_sections` names, and of a top-level `gpu`, are gone
 (2.9.0, the supported upgrade floor: `supervisor migrate` has already moved them by the time a project reaches
 2.0.0) — `legacy_sections` is still a manifest field, validated the same way at load time
-(tests/test_migrations_phase3.py), it is just no longer a second place this facade reads from."""
+(tests/test_migrations_plugin_config_sections.py), it is just no longer a second place this facade reads from."""
 from __future__ import annotations
 
 import sys

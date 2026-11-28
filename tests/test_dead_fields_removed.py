@@ -81,7 +81,7 @@ def test_task_decisions_is_never_written():
 
 
 def test_a_document_written_before_this_release_still_loads():
-    """`extra: allow` tolerates the bytes a pre-step-15 writer left on disk: `id`, `at`, `model`, `session_id`
+    """`extra: allow` tolerates the bytes an older writer left on disk: `id`, `at`, `model`, `session_id`
     and `extra` on an attempt, `decisions` on the task — none of them read back through a declared field, all of
     them present without raising."""
     doc = {"id": "T-OLD", "phase": 0, "title": "t", "objective": "o", "owner_role": "engineer",

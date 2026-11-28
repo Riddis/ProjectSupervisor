@@ -7,7 +7,7 @@ nests under its own name. `supervisor migrate` moves the values off the pre-1.12
 lists in `config.legacy_sections` (and `resources.gpu` off the old top-level `gpu`, below); by the supported
 upgrade floor (docs/UPDATING.md, 2.0.0) every project has run it, so this facade reads only the current location.
 
-A plugin without a manifest (or without a `config` table) keeps the phase-2 facade: the top-level sections it
+A plugin without a manifest (or without a `config` table) keeps the pre-manifest facade: the top-level sections it
 declared with `registry.config_sections()`. The shared resource policy comes from `resources(layout)`:
 `resources.gpu`, {} when unset. Everything is a copy, read now."""
 from __future__ import annotations

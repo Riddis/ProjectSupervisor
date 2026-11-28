@@ -290,8 +290,8 @@ def test_run_finishes_the_in_flight_request_before_yielding_to_a_release_request
 
 def test_run_does_not_hold_the_cards_past_hand_over_timeout_s_when_the_request_never_goes_quiet(tmp_path, fake_health):
     """The companion bound (F18's fix shape): a wedged generation that never goes quiet must not hold the lease
-    past the request's own `hand_over_timeout_s` - R4's own "until that project has had the lease or
-    hand_over_timeout_s has passed" (LOCAL_MODEL_LANE.md:270-271). `hand_over_grace_s` is set far larger than
+    past the request's own `hand_over_timeout_s` - this lane's own rule, "until the request has had the lease
+    or hand_over_timeout_s has passed". `hand_over_grace_s` is set far larger than
     `hand_over_timeout_s` here so only the timeout bound, not the grace, can be what stops the server."""
     lease_file = tmp_path / "lease" / "gpu.lease"
     root = tmp_path / "proj"
