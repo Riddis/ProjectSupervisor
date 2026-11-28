@@ -94,6 +94,37 @@ def test_a_hyphenated_false_positive_in_a_revision_detail_is_no_longer_refused(l
     assert MIDWORD_OPENAI in text
 
 
+# ---------------------------------------------------------------------------- regression (b): a hyphenated slug
+
+# A left boundary alone is not enough: a word that begins with the key prefix at a real boundary (line start,
+# after a space, ...), followed by an ordinary long run of lowercase words joined by hyphens, still matched. The
+# slug below is assembled at test time from plain words, never written out as one literal string, and carries
+# no project name of its own.
+_SLUG_WORDS = ["pipeline", "orchestrator", "candidate", "release", "artifact", "collector", "endpoint"]
+SLUG_PATTERNS = [
+    ("anthropic_api_key", "sk-ant-" + "-".join(_SLUG_WORDS)),
+    ("openai_api_key", "sk-" + "-".join(_SLUG_WORDS)),
+]
+
+
+@pytest.mark.parametrize("name, slug", SLUG_PATTERNS)
+def test_the_key_pattern_does_not_match_an_ordinary_hyphenated_slug(layout, name, slug):
+    pattern = dict(policy.secret_patterns(layout))[name]
+    assert not pattern.search(slug), f"{name} must not match an ordinary hyphenated slug of lowercase words"
+    assert policy.find_secrets(slug, layout) == []
+
+
+_REAL_SHAPES = {name: real_shape for name, real_shape, _midword in PATTERNS}
+
+
+@pytest.mark.parametrize("name", [n for n, _slug in SLUG_PATTERNS])
+def test_the_key_pattern_still_matches_a_true_key_shape_alongside_the_slug_fix(layout, name):
+    """The slug exclusion above must not cost the pattern its real shape: same two names, the mixed-case/digit
+    shape `PATTERNS` already uses for the left-boundary regression."""
+    pattern = dict(policy.secret_patterns(layout))[name]
+    assert pattern.search(_REAL_SHAPES[name]), f"{name} must still match a true key shape"
+
+
 def test_a_genuine_key_shape_in_a_revision_detail_is_still_refused(layout):
     """The control for the test above: bounding the pattern must not blind it to a real match - a value that
     really is shaped like a key, however it got into a review finding, still refuses the packet."""

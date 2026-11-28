@@ -165,6 +165,17 @@ def test_g1b_exceptions_are_explicit_per_file(tmp_path):
     assert [(r, p) for r, p, _ in found if r == "G1b"] == [("G1b", "supervisor/b.py")]
 
 
+def test_g1b_a_file_that_cannot_be_decoded_is_a_violation_not_a_skip(tmp_path):
+    """A file in an encoding other than UTF-8 used to be silently skipped by every rule that reads file
+    contents, so a script saved as UTF-16 (PowerShell's own default) and carrying a real host and a drive
+    path, both of which G1b refuses in an ordinary text file, passed the check unseen."""
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"})
+    payload = "RENDER = 'https://render.mycompany.io/api'\nSHARE = 'D:\\\\Repos\\\\Project'\n"
+    (root / "supervisor" / "other.ps1").write_bytes(payload.encode("utf-16"))
+    _, report = rules(root)
+    assert any(f.rule == "G1b" and "decoded" in f.detail for f in report.violations), report.violations
+
+
 # ---------------------------------------------------------------- G1c
 
 def test_g1c_refuses_vendor_names_outside_the_listed_files(tmp_path):
@@ -182,6 +193,18 @@ def test_g1c_does_not_match_inside_other_words_and_reports_stale_entries(tmp_pat
     found, report = rules(root)
     assert [f for f in found if f[0] == "G1c"] == []
     assert any("supervisor/adapters/claude_cli.py" in n and "remove it" in n for n in report.notes)
+
+
+# The framework's own `boundary.toml` vendor list, injected here as a parameter rather than read off this
+# machine's own installed tools: the current model-family names it must carry, one case per name so a single
+# still-missing name fails on its own instead of being hidden inside one combined assertion.
+CURRENT_MODEL_NAMES = ["grok", "gemma", "phi", "kimi", "glm", "fable"]
+
+
+@pytest.mark.parametrize("name", CURRENT_MODEL_NAMES)
+def test_g1c_vendor_terms_carry_current_model_names(name):
+    terms = {t.lower() for t in boundary.load_config(REPO)["vendor"]["terms"]}
+    assert name in terms, f"{name!r} is a current model name the vendor term list does not carry"
 
 
 # ---------------------------------------------------------------- evidence, CLI, the framework itself
