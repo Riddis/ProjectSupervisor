@@ -8,10 +8,11 @@ and docstrings -- a decision id (`D-0NN`), an inbox or issue id (`H-0NN`/`OT-0NN
 another project's files or information, including a pointer into them.
 
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
-review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`), and a phrase naming a
-specific past review round (`review 1.12.0 R1`, `the 2.8.0 round-2 review`, `the framework review`). Each of these
-was a citation like "(R-10)" or "(review 1.12.0 R1)" beside a plain-English statement of the same rule; the fix
-removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
+review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
+`§8.2's migration` the same documents are cited by), and a phrase naming a specific past review round
+(`review 1.12.0 R1`, `the 2.8.0 round-2 review`, `review of 1.9.0`, `2.6.1's review`, `the framework review`).
+Each of these was a citation like "(R-10)" or "(review 1.12.0 R1)" beside a plain-English statement of the same
+rule; the fix removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
 defines and documents itself (`RF-nn`, `F9`, a gate name) is not one of these -- it is this repository's own,
 versioned vocabulary, not a pointer into another project's private review history; `supervisor.plans.REFUSAL_RULES`
 and `docs/TASK_CONTRACT.md`'s own table (held equal by a test in `tests/test_plans.py`) are what make it safe to
@@ -98,27 +99,49 @@ RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][
 # pattern -- the letter before the hyphen is never bare `R` -- so it needs no exclusion: it is this repository's
 # own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
 FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
-# A design-section citation: "<letter><digit> §<n>[.<n>...]" names a section of a design document that lives only
-# in a project's own planning tree -- this repository's bare "(§1.3)" self-references its *own* numbered
-# docstring sections (defined in the same file) and is not this shape.
-DESIGN_SECTION = re.compile(r"\b[A-Z]\d+\s*§\d+(?:\.\d+)*\b")
-# A phrase naming a specific past review round: a version-scoped review ("review 1.12.0 R1", "release review
-# 2.2.0", "the 2.7.0 review"), a round-scoped one with no version ("round-2 review"), a version and round cited
-# together with no "review" word at all ("2.7.0 round 2"), a round number pinned to a finding code or an ordinal
-# sub-point ("round-3 F6", "round 3 #1") -- a bare "round 2" with nothing pinning it to a specific past review is
-# this repository's own generic vocabulary for "the Nth review pass on one task" and is not this shape -- or the
-# one-off "the framework review" -- each a pointer into a review document or review round that lives only in a
-# project's own history, never in this repository.
+# A design-section citation: a numbered section -- "I2 §1.2", a bare "(§2.5)", "§8.2's migration" -- of a design
+# document that lives only in a project's own planning tree. A bare "§<n>" is the same pointer as the
+# document-qualified form and is held the same way: nothing in this repository defines a section by number, so a
+# reader here cannot follow one at all. The single exception is the project-plan template's own eight numbered
+# headings, which a *new* project fills in as its own plan and which this repository's setup documentation cites
+# as "plan §<n>" / "the plan's §<n>" / "§<n> of the plan" -- that document and its section numbers do live here
+# (`supervisor/template/docs/plan/PROJECT_PLAN.md`), so that one form is allowed, and
+# `test_the_only_section_numbers_this_repository_allows_are_ones_it_defines` below holds the allowance to the
+# headings the template really has instead of taking it on trust.
+DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*")
+PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+§\s?\d+(?:\.\d+)*|§\s?\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
+PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJECT_PLAN.md"
+# A phrase naming a specific past review round. A release version is how such a review is named, and the shape is
+# the version *tied to the review as its subject* -- by a preposition ("review of 1.9.0", "finding on 1.8.1"), by
+# a possessive ("2.6.1's review"), or by apposition ("review 1.12.0 R1", "the 2.7.0 review", "2.7.0 round 2",
+# "1.13.0, a skill-trial finding", "1.8.4, second round"). The same words tied to a version as a *time* instead
+# ("a review recorded before 1.10.0", "a review from before 1.10.0") are this framework's own behaviour, stated
+# against the release that introduced it, and are not this shape. Also held: a round-scoped phrase with no version
+# ("round-2 review"), a round pinned to a finding code or an ordinal sub-point ("round-3 F6", "round 3 #1"), a
+# numbered probe of a past pass ("probe i5"), and the one-off "the framework review" -- while a bare "round 2"
+# with nothing pinning it to a specific past review is this repository's own generic vocabulary for "the Nth
+# review pass on one task" and is not this shape.
+_V = r"\d+\.\d+\.\d+(?:\.\d+)?"
 NAMED_REVIEW = re.compile(
-    r"(?i:(?:release\s+)?review\s+\d+\.\d+\.\d+(?:\.\d+)?"
-    r"|\d+\.\d+\.\d+(?:\.\d+)?\s*,?\s*\bround[- ]?\d+\s+review"
-    r"|\d+\.\d+\.\d+(?:\.\d+)?\s+review\b"
-    r"|\bround[- ]?\d+\s+review"
-    r"|\d+\.\d+\.\d+(?:\.\d+)?\s*,?\s*\bround[- ]?\d+\b"
-    r"|\bround[- ]?\d+\s+F\d+\b"
-    r"|\bround[- ]?\d+\s*#\d+\b"
-    r"|the framework review)"
+    r"(?i:(?:release\s+)?reviews?\s+(?:of\s+|on\s+)?" + _V
+    + r"|findings?\s+(?:of|on|in)\s+" + _V
+    + r"|" + _V + r"'s\s+(?:own\s+)?(?:review|round|finding|probe)"
+    + r"|" + _V + r"\s+review\b"
+    + r"|" + _V + r"\s*,?\s*\bround[- ]?\d+\s+review"
+    + r"|" + _V + r"\s*[,:]\s*(?:an?\s+)?[\w-]*\s*\b(?:review|round|finding|probe)s?\b"
+    + r"|" + _V + r"\s*,?\s*\bround[- ]?\d+\b"
+    + r"|\bround[- ]?\d+\s+review"
+    + r"|\bround[- ]?\d+\s+F\d+\b"
+    + r"|\bround[- ]?\d+\s*#\d+\b"
+    + r"|\bprobes?\s+[a-z]\d+\b"
+    + r"|the framework review)"
 )
+# A finding code pinned to a release ("2.4.0 G1", "1.8.4, F4", "2.0.0 R1", "2.5.0's M2"): the review of that
+# release is what numbered the finding, so the code can only be resolved inside a review document that lives in a
+# project's own history. A *bare* code with no release attached (`F9`, `G1d`, `R4`, and the `test_r28_*.py`
+# file-naming convention `tests/test_file_naming.py` allows) is this repository's own shorthand for "the Nth item
+# of some past pass" and names no document at all; it is the release in front of it that makes it a pointer.
+RELEASE_FINDING_CODE = re.compile(r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*[A-Z]{1,2}-?\d+[a-z]?\b")
 
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
 # used in, each read as "whoever owns this must be a role or a thing this repository names, never a nickname".
@@ -209,10 +232,16 @@ def _scan() -> list[str]:
             if not shipped_changelog_history:
                 for m in FINDING_ID.finditer(line):
                     hits.append(f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
+                allowed_sections = [m.span() for m in PLAN_SECTION.finditer(line)]
                 for m in DESIGN_SECTION.finditer(line):
+                    if any(a <= m.start() and m.end() <= b for a, b in allowed_sections):
+                        continue
                     hits.append(f"{rel}:{no}: a design-section citation {m.group(0)!r}: {line.strip()!r}")
                 for m in NAMED_REVIEW.finditer(line):
                     hits.append(f"{rel}:{no}: a phrase naming a review, {m.group(0)!r}: {line.strip()!r}")
+                for m in RELEASE_FINDING_CODE.finditer(line):
+                    hits.append(f"{rel}:{no}: a finding code pinned to a release, {m.group(0)!r}: "
+                                f"{line.strip()!r}")
             for m in TASK_ID.finditer(line):
                 if not _is_allowed_task_id(m.group(0)):
                     hits.append(f"{rel}:{no}: task id {m.group(0)!r}: {line.strip()!r}")
@@ -243,7 +272,8 @@ def _scan() -> list[str]:
 def test_the_framework_repository_cites_no_other_project_history():
     """The framework repository never holds another project's files or information. A task id, a decision id, an
     inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
-    a phrase naming a specific past review round, or a named identity credited with a record, found anywhere in
+    a phrase naming a specific past review round, a finding code pinned to a release, or a named identity
+    credited with a record, found anywhere in
     this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
     and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
     only in that other project's own state -- never something this repository may cite as its own evidence.
@@ -254,3 +284,30 @@ def test_the_framework_repository_cites_no_other_project_history():
     module docstring)."""
     hits = _scan()
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)
+
+
+def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
+    """The design-section shape is allowed exactly one form, "plan §<n>" -- a section of the project-plan
+    template a *new* project fills in as its own plan -- and that form is followable only for as long as this
+    repository really defines those sections. Every number cited that way must be a numbered heading of
+    `supervisor/template/docs/plan/PROJECT_PLAN.md`. Nothing else here defines a section by number: no `docs/*.md`
+    heading, no module docstring, no table. That is the whole justification for the allow-list, and for reading
+    every other `§<n>` as a pointer into a design document that lives only in a project's own planning tree -- so
+    it is held here rather than taken on trust. A sub-numbered citation ("plan §2.5") fails this test too: the
+    template has eight flat sections and no sub-sections for one to name."""
+    headings = set(re.findall(r"^#{2,3}\s+(\d+)\.\s", PLAN_TEMPLATE.read_text(encoding="utf-8"), re.M))
+    assert headings, f"{PLAN_TEMPLATE} defines no numbered sections, so no `plan §<n>` citation is followable"
+    cited: dict[str, str] = {}
+    for p in _repo_files():
+        rel = p.relative_to(REPO_ROOT).as_posix()
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for no, line in enumerate(text.splitlines(), 1):
+            for m in PLAN_SECTION.finditer(line):
+                cited[re.search(r"\d+(?:\.\d+)*", m.group(0)).group(0)] = f"{rel}:{no}"
+    assert cited, "no `plan §<n>` citation left in the repository: drop the allow-list with it"
+    unknown = {n: where for n, where in cited.items() if n not in headings}
+    assert not unknown, ("a `plan §<n>` citation naming a section the plan template does not define: "
+                         + repr(unknown) + f"; the template's own sections are {sorted(headings)}")
