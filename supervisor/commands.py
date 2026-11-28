@@ -345,7 +345,8 @@ def _gate_ack(layout, payload, actor):
 
 @handler("gate.set")
 def _gate_set(layout, payload, actor):
-    gates_mod.set_status(layout, payload["gate_id"], payload["status"], payload.get("evidence", []), actor)
+    gates_mod.set_status(layout, payload["gate_id"], payload["status"], payload.get("evidence", []), actor,
+                         command_id=payload.get("_id"))
     return {}
 
 
