@@ -186,6 +186,17 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   record now carries a warning naming which entry could not be found and why. The owner-acknowledgement rules
   (`owner_ack_required`, `is_owner_actor`) are unchanged.
 
+- **Fixed: two more routes to the same hole the entry above closed.** Acknowledging a gate id the record did not
+  already declare created one on the spot too, through `gate.ack` rather than `gate.set` — it now refuses exactly
+  the way `gate.set` does, with nothing written. Separately, the command bus replays a handler whenever a crash
+  lands between the handler's own write and the record of having applied it; `gate.set`'s handler ignored its own
+  command id, so a replayed PASSED on a gate already PASSED by that same command was read as a second, genuine
+  pass and refused — correct for two different commands trying to re-pass the same gate, wrong for the same
+  command seen twice. `gate.set` now carries its command id through, and a replay with a matching id is a no-op;
+  a different or missing id against an already-PASSED gate is still refused exactly as before. An operator who
+  genuinely needs to re-pass a gate still moves it to OPEN or FAILED first, then passes it again — unchanged by
+  either fix.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a
