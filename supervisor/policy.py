@@ -302,7 +302,9 @@ def config_problems(layout: Layout | None = None) -> list[str]:
 
 
 def shadowed_pattern_names(layout: Layout | None = None) -> list[str]:
-    """Configured `secrets.patterns` entries that reuse a built-in pattern's name with a different `regex`.
+    """Effective `secrets.patterns` entries that reuse a built-in pattern's name with a different `regex`. The
+    list read here is the merged one (floor plus config), which in practice names only configured entries: a
+    built-in entry can never differ from itself.
     `secrets.patterns` is a list, unioned by the whole `(name, regex)` pair (`_merge`, `secret_patterns`): giving
     an entry a built-in's name does not replace or extend that built-in, it adds a second, independent pattern
     under the same name, and both run. That is rarely what the config meant, and nothing short of reading the

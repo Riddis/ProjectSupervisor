@@ -197,6 +197,39 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   genuinely needs to re-pass a gate still moves it to OPEN or FAILED first, then passes it again — unchanged by
   either fix.
 
+- **Fixed: the boundary gate skipped any file it could not decode, its vendor term list had fallen behind, a
+  built-in secret pattern matched ordinary prose, and a configured pattern reusing a built-in's name was never
+  reported.** A packaged text file saved in an encoding other than UTF-8 (a script written by a shell whose own
+  default is UTF-16, a stray byte from a single-byte encoding) raised `UnicodeDecodeError` in both the
+  literal-scanning and the vendor-scanning loop, and both treated that exactly as they treat a file that
+  vanished between listing and reading: they moved on. So the one kind of file neither rule ever read could
+  carry a real host name or a drive path and pass the gate unseen. Such a file is now a violation of the
+  no-project-literals rule in its own right, reported once, and — like every other hit of that rule — excused
+  only by an explicit entry in `boundary.toml` naming the file and the text the finding reports, never by
+  widening the rule. The import rule read its files through the same call inside a `try` that caught only
+  `SyntaxError`, so an undecodable `.py` file aborted the whole gate before any of this ran; it is now skipped
+  there and reported by the literal rule instead. The vendor-and-model term list gained several model names in
+  current use that were missing from it, which means a file outside the explicitly listed ones that names one of
+  them now fails the gate where it used to pass. Separately, the two built-in secret patterns whose prefix is
+  `sk-` kept refusing a match that starts mid-word but still matched a word that begins with that prefix at a
+  genuine boundary and continues as a long run of lowercase words joined by hyphens — the shape of an ordinary
+  path segment or hyphenated identifier. Since a packet carrying a credential pattern is refused, a task whose
+  own text happened to contain such a phrase could be blocked by it. Both patterns now exclude a run made only
+  of lowercase letters and hyphens, while any run carrying a digit, an underscore or an uppercase letter — every
+  real key shape — still matches: **a deliberate narrowing of a detection**, the one change here that could in
+  principle miss a credential, and it can only miss one that is all lowercase and hyphens for its whole length.
+  Last, `secrets.patterns` is unioned by the whole `(name, regex)` pair rather than keyed by name, so giving a
+  configured entry a built-in's own name adds a second, independent pattern under that name instead of
+  overriding the built-in, and both run. `supervisor doctor`'s policy check now **warns** when that has happened,
+  naming the pattern and both regexes, and stays silent when the two agree. **For owners:** the project template
+  `supervisor init` stamps shipped a `config/policy.yaml` that restated those two `sk-` patterns under their
+  built-in names with the older, unbounded expressions; both entries are gone from it (they come from the
+  built-in floor now) and a third entry's regex is requoted to match the floor's text exactly, so a project
+  created from here on gets a credential policy that neither reopens the exclusion above nor trips the new
+  warning. An existing project still carrying that older stamped file will see exactly that warning on its next
+  `supervisor doctor`: deleting the two named entries from its own `config/policy.yaml` takes the floor's
+  patterns and clears it.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a
