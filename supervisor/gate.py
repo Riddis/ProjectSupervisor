@@ -93,7 +93,7 @@ def role_config(layout: Layout | None, role: str | None) -> dict:
 
 
 def removed_routing_settings(layout: Layout | None) -> list[str]:
-    """One line per key `routing_doc()` still carries that this rule found no reader for — a warning for `doctor`,
+    """One line per key `routing_doc()` still carries that no code anywhere reads — a warning for `doctor`,
     never a refusal: a document carrying one of these keeps loading exactly as it does today; the key is simply
     never consulted. `version` (top-level) was never checked against anything (unlike `job_templates.yaml`'s own
     `version`, which `templates.py` does check). `roles.<role>.active_from` and `roles.<role>.second_opinion` were

@@ -346,8 +346,8 @@ def test_the_guard_passes_on_an_empty_or_absent_archive(layout):
     _check_writer_guard(layout)                                            # an archive directory that holds nothing
 
 
-# ---------------------------------------------------------------- 12. the guard's archive scan is bounded (RELEASE_
-# REVIEW_2.8.0_round2.md P3-R2-B): once a start-up has found the whole archive migration-stamped/allocator-written,
+# ---------------------------------------------------------------- 12. the guard's archive scan is bounded:
+# once a start-up has found the whole archive migration-stamped/allocator-written,
 # a marker records that, fingerprinted (name, size, mtime_ns per file, stat-only) against the exact listing that
 # scan read, and the next start-up trusts it only while a fresh, stat-only listing still matches. Nothing
 # invalidates the marker on purpose -- `archive_terminal` moving a new file in, an out-of-band write into an

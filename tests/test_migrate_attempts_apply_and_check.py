@@ -89,7 +89,7 @@ def _allocator_job(layout, job_id, task_id, kind, attempt, seq, created, cause=N
 
 
 def build_mixed_store_fixture(layout) -> None:
-    """P3-R2-A (round 2's advisory, carried to 2.9.0): a store already on the writer release -- one attempt
+    """A store already on the writer release -- one attempt
     the allocator wrote in full (a delivery and its verify), a second allocator-written delivery whose own
     `cause` is `revision` -- alongside one bare, un-migrated delivery of the same task (`T-MIX.a7`), the shape
     that needs a bare record introduced from outside a stopped-window migration to arise at all."""
@@ -300,7 +300,7 @@ def test_apply_refuses_while_the_runtime_status_is_running(layout, tmp_path):
 
 
 def test_apply_verifies_an_allocator_written_record_instead_of_rewriting_it(layout, tmp_path):
-    """P3-R2-A: on a store that already holds allocator-written records, apply writes only the one bare
+    """On a store that already holds allocator-written records, apply writes only the one bare
     record this mapping names, and the allocator's own `cause` on its revision -- the one field a fresh
     re-derivation gets wrong, because the task-side note it reads was never written for a job the allocator
     minted -- is left exactly as it was."""

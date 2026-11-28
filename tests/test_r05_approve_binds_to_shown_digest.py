@@ -92,10 +92,10 @@ def test_the_inbox_card_for_the_current_digest_still_approves(layout, client):
 
 
 def _agent_written_question(layout, digest):
-    """F3 (round 1's finding, deferred through 2.6.1/2.7.0): a task WAITING_FOR_HUMAN with no attempt behind
+    """A task WAITING_FOR_HUMAN with no attempt behind
     it (an agent asked the owner the question the loop would otherwise have asked) is itself an approval
     target (inbox.approval_target's second shape) but the item this leaves open carries no `approval_digest`
-    field at all - this rule's fix only ever gave a hidden digest field to the first shape."""
+    field at all - the fix only ever gave a hidden digest field to the first shape."""
     _ready(layout, digest)
     return inbox_mod.create(layout, for_role="owner", subject="A needs a decision",
                             summary="the task is waiting on you; can I proceed with it as delivered?",

@@ -1,5 +1,5 @@
 """C-3 (and its migration prerequisites): every job id used to be named by counting files, in two places, so a
-lost job record could make the next dispatch reuse an existing id (this rule's root cause reopened for every new
+lost job record could make the next dispatch reuse an existing id (the root cause reopened for every new
 kind) and an attempt number meant nothing. Step 1 of the fix: the fields the rest of the release keys on, and
 one allocator that mints a job's identity from a monotonic counter block kept in the task document, under the
 task lock. Nothing calls it yet — this file is the proof that it works before anything is wired to it.

@@ -68,12 +68,12 @@ def test_a_turn_that_changes_one_task_rerenders_only_what_that_touches(layout):
         assert after[untouched] == before[untouched], f"{untouched} was rewritten for an unrelated task change"
 
 
-# ------------------------------------------------------------------ this rule step 2: the document cache (already shipped)
+# ------------------------------------------------------------------ step 2: the document cache (already shipped)
 
 def test_cached_document_reparses_only_when_path_mtime_or_size_moves(layout):
     """`tasks._cached_task`'s key is (path, mtime_ns, size) — stat-cheap, no content hash — so it assumes a file's
     bytes never change without its mtime or size moving too (true of every writer here: store.update/write_new
-    bump both). Pins down behaviour this rule step 1 already shipped; not something this task changes."""
+    bump both). Pins down behaviour step 1 already shipped; not something this task changes."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "A")
     p = tasks_mod.path_for(layout, "A")

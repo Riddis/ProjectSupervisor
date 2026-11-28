@@ -53,7 +53,7 @@ def _enrich(layout: Layout, rec: dict) -> dict:
 
 def _finished_key(rec: dict) -> str:
     """When a closed job's record was last touched, for ordering "Recent" — never the file name: two attempts of
-    the same task sort `.a10` before `.a9` (this rule's own numbering), and an imported or repaired record can carry
+    the same task sort `.a10` before `.a9` (lexical ordering), and an imported or repaired record can carry
     any name at all."""
     return str(rec.get("finished") or rec.get("updated") or "")
 

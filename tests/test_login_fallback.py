@@ -184,7 +184,7 @@ def test_a_login_failure_on_an_engine_less_lane_waits_instead_of_rerouting_to_it
 
 
 def test_a_login_failure_on_a_diagnosis_lane_reroutes_without_raising_when_the_task_file_is_unreadable(layout):
-    """F10 (2.6.1 round 3, carried through 2.7.0 and 2.8.0): reroute() closes the refused record DONE/REROUTED
+    """reroute() closes the refused record DONE/REROUTED
     and logs lane_rerouted, then writes a task note on the same task before it rebuilds a successor - an
     unguarded tasks_mod.add_note() call on a task file that turned unreadable in that same window raised the
     raw parser error straight out of once() (one loop error charged per occurrence), one line before

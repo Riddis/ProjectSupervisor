@@ -1,4 +1,4 @@
-"""Which prior HANDOFF.md (if any) a new job should be pointed at — one rule per job kind (this rule; the
+"""Which prior HANDOFF.md (if any) a new job should be pointed at — one rule per job kind (the
 attempt-identity design, §4.1). The old selector picked the newest HANDOFF.md by modification time across every
 other run directory of the task, whatever its kind, which is how a reviewer ended up reading the producer's own
 account of the work it was judging. `_vendor/handoff.py` (the vendored continuity-protocol text) is unrelated and

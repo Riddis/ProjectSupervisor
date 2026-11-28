@@ -1136,7 +1136,7 @@ def apply_attempts(layout: Layout, mapping_path: Path | str, out: Path | str) ->
     An allocator-written record with no stamp gets the same treatment, narrowed to the fields the allocator
     itself derives (`attempt`/`kind`/`seq`/`parent`): verified, never rewritten, and never compared on
     `cause`/`scope`, which this migration's own re-derivation can get wrong for such a record without that ever
-    being a placement error (P3-R2-A).
+    being a placement error.
     The backup of `state/runtime/jobs/` and `state/tasks/` is taken once, before this call's own first write --
     never when there is nothing left to write, which is what makes a second apply with the same mapping a true
     no-op, and what lets an apply interrupted mid-way simply resume: every record this call has already written
@@ -1160,7 +1160,7 @@ def apply_attempts(layout: Layout, mapping_path: Path | str, out: Path | str) ->
         if (rec.get("migrated") or {}).get("attempts"):
             (already if _record_matches(rec, wanted) else conflicts).append(job_id)
         elif _has_identity_fields(rec):
-            # Allocator-written but never stamped (P3-R2-A, carried from an earlier review): verify it
+            # Allocator-written but never stamped: verify it
             # against the mapping the same way a stamped record is, but only on the fields the allocator itself
             # derives -- attempt, kind, seq, parent. Never compare, and so never rewrite, cause/scope: this
             # migration's own re-derivation reads the task-side attempt note, which an allocator-written record

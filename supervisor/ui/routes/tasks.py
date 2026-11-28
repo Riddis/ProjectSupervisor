@@ -229,7 +229,7 @@ def cancel(task_id: str, request: Request, note: str = Form(""), csrf_token: str
 def hold(task_id: str, request: Request, note: str = Form(""), csrf_token: str = Form(...),
         layout: Layout = Depends(require_auth)):
     """`task.hold`, not the generic `task.set_status`: a Hold on a task the escalation already moved to BLOCKED
-    must still leave a durable record (round-4 F9) - `task.set_status` with the same target status is a silent
+    must still leave a durable record - `task.set_status` with the same target status is a silent
     `_NoChange`, with no history entry and no durable identity the automatic path can tell apart from the cap
     event's own BLOCKED."""
     require_csrf(request, csrf_token)

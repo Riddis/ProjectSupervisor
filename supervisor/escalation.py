@@ -32,9 +32,9 @@ from .paths import Layout
 ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "worker run failed repeatedly",
                 "stalled": "stopped with nothing routing it", "continuations_exhausted": "continuation budget exhausted"}
 
-# one counter used to charge infrastructure failures and content revisions alike, so four
-# infrastructure failures could spend the budget a content review needed. Four counters, by cause, plus
-# a `total` across all of them; the limits and the cause table are data (config/routing.yaml
+# A single shared counter would charge infrastructure failures and content revisions alike, so four
+# infrastructure failures could spend the budget a content review needed instead. Four counters, by cause, plus
+# a `total` across all of them, avoid that; the limits and the cause table are data (config/routing.yaml
 # escalation.budget), never constants, so a project can retune its own work class without a release.
 DEFAULT_BUDGET_LIMITS = {"substance": 2, "infra": 4, "stall": 2, "review": 2, "total": 8}
 # source (or "source:reason") -> counter. A source with no entry here, and no "source:reason" entry for
@@ -85,7 +85,7 @@ def last_decision_at(layout: Layout, task_id: str) -> str:
 
 def _mark_routed(layout: Layout, task_id: str, event: str | None) -> None:
     """Durable proof that `event`'s escalate decision finished routing it (a dispatched diagnosis, or an owner
-    item once the budget is spent) - the fact `_repair_capped_escalation` (loop.py, round-3 F6) needs to stop
+    item once the budget is spent) - the fact `_repair_capped_escalation` (loop.py) needs to stop
     recovering it, instead of inferring completion from the task's current status, which a later, unrelated
     hold or cancellation can also change."""
     if not event:
@@ -366,7 +366,7 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     found-or-created by (task, signature), so replaying an interrupted escalation changes nothing.
 
     The escalate branch's three side effects (the issue, the IN_PROGRESS->BLOCKED transition, the routing that
-    follows) are each finished on their own terms, not only when the issue is freshly opened (round-3 F6): a
+    follows) are each finished on their own terms, not only when the issue is freshly opened: a
     crash between the issue write and the status write leaves the issue found-not-created on replay, and the
     task must still leave IN_PROGRESS then, not stay stranded behind an issue that already exists. `_mark_routed`
     closes the loop for `_repair_capped_escalation`, whose recovery guard must tell "this event's own routing
@@ -406,7 +406,7 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     # owner needs to hear about it. After DIAGNOSIS_BUDGET requeues the owner decides directly.
     from . import diagnosis as diagnosis_mod
     out = {"action": "escalate", "issue": issue["id"], "signature": sig}
-    # this rule, trigger 2: a review escalation is not a worker or a process to diagnose — review rejections and
+    # A review escalation is not a worker or a process to diagnose — review rejections and
     # their fixes belong to the review lane, and a diagnosis here would only decide what the review already
     # said. Straight to the owner, as an issue already visible on the Issues page, never through a diagnosis
     # session. Keyed on `source`, not on which cause string the exhaustion happened to charge: a project whose
@@ -519,10 +519,10 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     skips the blind revision and goes straight to the exception route — used when the worker itself reported
     BLOCKED: re-sending the same brief into the same environment reproduces the same block.
 
-    this rule: `reason` is the extra classifier a caller may already have in hand (today, a verification
+    `reason` is the extra classifier a caller may already have in hand (today, a verification
     report's own reason code distinguishing a verifier-condition failure from one on the work) that
     `classify()` uses, alongside `source`, to pick which of the three counters this failure charges.
-    `immediate` is trigger 4 of the review-rounds rule: a REJECT escalates at once,
+    `immediate` marks a REJECT, which escalates at once,
     regardless of any counter — a rejection is a verdict on the approach, not a list of repairs.
 
     Returns {"action": "retry"|"escalate", ...}."""

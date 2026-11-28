@@ -141,7 +141,7 @@ def test_a_long_reason_is_not_truncated_and_stays_byte_identical_in_the_alert(la
 
 
 def test_the_idle_alert_does_not_fire_while_the_loop_is_paused_draining_or_stopped(layout):
-    """A paused/draining/stopped loop is the owner's own call, exactly like a held task (this rule's own precedent):
+    """A paused/draining/stopped loop is the owner's own call, exactly like a held task:
     never raised as idle, rather than raised with every task's reason computed as if decision were still RUN."""
     _in_status(layout, "B", "BLOCKED")
     runtime.set_decision(layout, "PAUSE")

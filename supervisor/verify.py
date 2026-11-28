@@ -623,7 +623,7 @@ def as_job(layout: Layout) -> bool:
 
 # A command result with no exit_code never ran to a verdict (not allow-listed, a bad cwd, an unparsable or
 # malformed entry, the test budget exhausted, more commands than the cap) — a verifier-condition failure,
-# this rule's `infra` cause, never one on the work itself. These two detail substrings are the same kind of
+# this module's own `infra` cause, never one on the work itself. These two detail substrings are the same kind of
 # failure outside the command path (verify()'s own pre/post snapshot).
 _INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed")
 

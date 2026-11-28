@@ -196,7 +196,7 @@ def _cached_read(p: Path) -> dict:
 
 
 # Last error per (project root, file name), so a record that keeps failing to read is logged once, not on every
-# scan (this rule; the same dedup tasks.py's `_report_unreadable` already uses for an unreadable task file).
+# scan (the same dedup tasks.py's `_report_unreadable` already uses for an unreadable task file).
 _last_job_error: dict[tuple[str, str], str] = {}
 
 
@@ -382,7 +382,7 @@ def archive_terminal(layout: Layout, task_id: str) -> list[str]:
     return moved
 
 
-# P3-R2-B: the loop's start-up guard used to read and parse every archived job
+# The loop's start-up guard used to read and parse every archived job
 # record on every process start, once the archive holds thousands of finished tasks' history that never changes
 # again. The marker below lets it skip that read once a full scan has found the archive entirely migration-
 # stamped/allocator-written -- the live top level is cheap enough (bounded by work in flight, not by history) to

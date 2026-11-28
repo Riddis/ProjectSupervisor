@@ -243,7 +243,7 @@ def test_result_kinds_empty_list_is_never_an_rf18_refusal_on_a_plan_create_task(
 
 def test_plugin_docstrings_name_the_real_gpu_serialisation_rule_not_single_job():
     """No package shipped from this repository may still document `single_job` as its GPU serialisation
-    mechanism now that this rule found no reader for it: any `__init__.py` that mentions it at all must say
+    mechanism now that nothing in this codebase reads it: any `__init__.py` that mentions it at all must say
     in the same breath that `limits.max_resource_jobs` plus the job's own `gpu` flag is the real rule."""
     hits = 0
     for init_py in (REPO_ROOT / "packages").glob("*/*/__init__.py"):

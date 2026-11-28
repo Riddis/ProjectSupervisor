@@ -265,7 +265,7 @@ class ProcessAdapter(Adapter):
         if rp.exists():
             payload = json.loads(rp.read_text(encoding="utf-8"))
             raw = dict(payload)
-            raw["job_authored"] = True    # this rule: the job decided this outcome itself - never "lost" for carrying
+            raw["job_authored"] = True    # The job decided this outcome itself - never "lost" for carrying
                                            # no adapter-observed exit code the way an unexplained crash would
             code = proc.poll() if (proc is not None and not killed) else None
             if code is not None:

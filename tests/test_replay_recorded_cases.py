@@ -137,7 +137,7 @@ def test_replay_refused_prose_in_checks_is_normalised_and_applied(layout):
 
 
 # ======================================================================= replay 2, on a task that already
-# carries a real check -- the shape the fixture above never exercised, and the one this rule crashed `propose()` on
+# carries a real check -- the shape the fixture above never exercised, and the one that used to crash `propose()`
 
 def test_replay_refused_prose_in_checks_beside_an_existing_check_keeps_the_real_check(layout):
     """The same recorded cause, on a task that already carries a real check: the `checks_to_tests` move must merge
@@ -217,7 +217,7 @@ def test_replay_agent_shaped_task_split_into_harness_process_and_report(layout):
     assert proposed["status"] == "awaiting_approval" and proposed["refusals"] == []
 
     # open_plan_review/apply_plan_review (the plan_review dispatch's own mechanics, exercised directly: nothing
-    # in this tree submits the job it mints yet -- this rule -- so `resume_plans()` itself no longer routes a class B
+    # in this tree submits the job it mints yet, so `resume_plans()` itself no longer routes a class B
     # plan here; it reaches the owner instead, and that path is covered in tests/test_plan_authority.py)
     stored = plans.open_plan_review(layout, "T1.d1")
     assert stored["status"] == "awaiting_approval", "class B is never auto-applied"

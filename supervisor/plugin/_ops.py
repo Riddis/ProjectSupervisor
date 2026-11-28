@@ -22,8 +22,8 @@ def submit_command(layout: Layout, kind: str, payload: dict, actor: str = "owner
 
     `job_id` names the job this call is part of (default: none, so the command stays interactive) -- pass the id a
     lane's own `prepare()` was given, from a `python_job` function or a plugin-provided CLI a job runs, so its
-    failure reaches an owner issue and the job's own result waits on it, exactly as every framework CLI verb has
-    since this rule (2.7.0 round 2). Never read from the environment: a job's own
+    failure reaches an owner issue and the job's own result waits on it, exactly as every framework CLI verb
+    already does. Never read from the environment: a job's own
     `SUPERVISOR_ATTEMPT` can leak into unrelated work this same process starts, so the caller must name its own
     job id explicitly."""
     if command_id is not None:

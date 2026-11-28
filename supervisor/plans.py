@@ -754,8 +754,8 @@ def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> lis
                 except (ValueError, OSError, TypeError):
                     # Anything `contained` -> `resolve` cannot resolve is itself outside the monotonicity
                     # guarantee, not a crash: validate() never raises (d4c6802's own named follow-up
-                    # for this call site). A link anywhere on `p`'s resolved chain is the `ValueError` this rule
-                    # names; a name the platform itself rejects is an `OSError`; `TypeError` is what `Path()`
+                    # for this call site). A link anywhere on `p`'s resolved chain raises a `ValueError`;
+                    # a name the platform itself rejects is an `OSError`; `TypeError` is what `Path()`
                     # gives a value that is not a path at all, which the shape check at the top of this branch
                     # already keeps away from here — guarded anyway, so this call site does not depend on a
                     # caller's screening for its own contract.
@@ -1871,7 +1871,7 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 # exactly one inbox item carrying the `apply_plan` choice and waits for the owner. Class B is meant to open one
 # `plan_review` job and wait for its typed verdict (`open_plan_review`/`apply_plan_review`, built and tested
 # below) — but nothing in this tree submits that job to an adapter yet (no packet builder, no loop ingest hook,
-# no `agents/schemas/plan_review.json`; this rule), so minting the id and stopping there leaves the plan
+# no `agents/schemas/plan_review.json`), so minting the id and stopping there leaves the plan
 # `awaiting_approval` forever with no job behind it and nothing in the inbox. Until that dispatch is built,
 # `resume_plans()` routes class B through this same owner path instead of through `open_plan_review` — not a
 # second, dead-end lane. Each of the two entry points here is idempotent on

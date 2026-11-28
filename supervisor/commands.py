@@ -207,7 +207,7 @@ def _create(layout, payload, actor):
 @handler("task.patch")
 def _task_patch(layout, payload, actor):
     """Change named contract fields of one existing task (add/remove a dependency, retitle, ...) without resending
-    the whole contract (R-07d)."""
+    the whole contract."""
     return tasks_mod.patch_task(layout, payload["task_id"], payload.get("fields") or {}, actor)
 
 

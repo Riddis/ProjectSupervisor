@@ -54,7 +54,7 @@ REMOVED_NESTED = {
 
 
 def removed_settings(layout: Layout) -> list[str]:
-    """One line per key `raw()` still carries that this rule found no reader for — a warning for `doctor`, never a
+    """One line per key `raw()` still carries that no code anywhere reads — a warning for `doctor`, never a
     refusal: the key is simply never consulted, exactly as it was unread before this function existed."""
     doc = raw(layout)
     out = [f"project.yaml: {key!r} is no longer read ({note}); safe to delete"

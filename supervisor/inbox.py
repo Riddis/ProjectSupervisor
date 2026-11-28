@@ -709,7 +709,7 @@ def resolve_choice(item: dict, choice_id: str) -> dict | None:
 
 def _reopen_after_choice_failure(layout: Layout, item: dict, out: dict) -> tuple[str | None, str | None]:
     """A choice whose effect failed to apply must leave the owner with another actionable item, not a silently
-    answered one — the exact symptom this rule names ("answering correctly changed nothing") survives on the failure
+    answered one — the exact symptom this guards against ("answering correctly changed nothing") survives on the failure
     path otherwise. Reopened with the same choices, the same rule `apply_decision` already keeps for a deferred
     decision (free text, DEFER).
 

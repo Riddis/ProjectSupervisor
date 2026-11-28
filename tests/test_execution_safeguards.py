@@ -207,7 +207,7 @@ def test_pause_holds_prepared_records_and_a_resume_launches_them(layout):
     assert len(held) == 1                                      # logged once per reason, not per iteration
     commands.submit(layout, "loop.resume", {}, actor="owner")
     sup.once()
-    rec = jobs.resolve(layout, "A.a1")                 # this rule: COMPLETE now, so this record may be archived
+    rec = jobs.resolve(layout, "A.a1")                 # COMPLETE now, so this record may be archived
     assert rec["phase"] == "DONE" and rec.get("held") is None
     assert tasks.load(layout, "A").status == TaskStatus.COMPLETE
 

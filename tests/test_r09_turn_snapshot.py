@@ -85,7 +85,7 @@ def test_idle_turn_loads_the_store_once_and_scans_jobs_a_bounded_number_of_times
     start = time.perf_counter()
     sup.once()
     elapsed = time.perf_counter() - start
-    print(f"this rule scale fixture ({N_TASKS} tasks, {N_TASKS * JOBS_PER_TASK} jobs): one idle turn took "
+    print(f"scale fixture ({N_TASKS} tasks, {N_TASKS * JOBS_PER_TASK} jobs): one idle turn took "
           f"{elapsed:.3f}s; task dir scanned {counts['tasks']}x, job dir scanned {counts['jobs']}x")
     assert counts["tasks"] == MAX_TASK_STORE_LOADS, (
         f"the task store was scanned {counts['tasks']}x in one idle turn, expected {MAX_TASK_STORE_LOADS}")

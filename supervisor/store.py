@@ -124,7 +124,7 @@ def now_iso() -> str:
 
 
 def _default_loader(yaml_module=yaml):
-    """libyaml's loader when the interpreter has it (about 10x faster on the task store, this rule; same documents —
+    """libyaml's loader when the interpreter has it (about 10x faster on the task store, same documents —
     `tests/test_store_loader.py` proves it over the fixtures) — the pure-Python one otherwise, so a machine
     without libyaml still runs, just slower."""
     return getattr(yaml_module, "CSafeLoader", yaml_module.SafeLoader)

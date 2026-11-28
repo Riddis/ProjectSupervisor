@@ -431,7 +431,7 @@ or `-` (`ValueError` otherwise). Without `command_id` every call is a new comman
 `job_id` names the job this call is part of (default `None`: the command stays interactive, as before 2.8.0) --
 pass the id a lane's own `prepare()` was given, from a `python_job` function or a plugin-provided CLI a job runs,
 so its failure reaches an owner issue and the job's own result waits on it, exactly as every framework CLI verb
-has since this rule (2.7.0 round 2). Never inferred from the calling process's own environment, since a job's
+already does. Never inferred from the calling process's own environment, since a job's
 `SUPERVISOR_ATTEMPT` can leak into unrelated work the same process starts: name it explicitly.
 
 ### `log_event`

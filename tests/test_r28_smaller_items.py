@@ -52,7 +52,7 @@ def test_start_is_not_enabled_while_that_long_turn_is_still_running(layout):
 
 
 def test_a_genuinely_dead_loop_still_reads_offline(layout):
-    """A legacy-shaped document (no {pid, create_time} recorded -- the fallback path, this rule's turn_s=2.0 pattern
+    """A legacy-shaped document (no {pid, create_time} recorded -- the fallback path, the turn_s=2.0 pattern
     pre-dates it) with an ordinary last turn and a heartbeat now far older than that must still read offline --
     the fix must not make every stall silent."""
     runtime.write(layout, status="RUNNING", pid=12345, heartbeat_epoch=time.time() - 400, turn_s=2.0)

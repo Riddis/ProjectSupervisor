@@ -39,7 +39,7 @@ TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css",
                  ".sh", ".cfg", ".ini", ""}
 SKIP_DIRS = {"__pycache__"}
 # What a G1b decode finding reports as its text, so a file that legitimately cannot be UTF-8 is excused by an
-# ordinary `[[literals.allowed]]` entry naming it and this, like every other hit of that rule.
+# ordinary `[[literals.allowed]]` entry naming this exact string, the same as any other excused finding text.
 UNDECODABLE = "<undecodable>"
 
 DRIVE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\|/)[^\s'\"`<>|*?)\]]*")
@@ -519,7 +519,7 @@ def _catalog_line_distributions(lines: list[str]) -> list[str | None]:
     "that entry's own distribution"), for every line of that entry - including
     `identity`, read before `distribution` in the schema's own key order - or None for a line outside any entry, or
     inside one that names none. A line-based approximation, not a YAML parse (G1d stays standard library only), and
-    never wider than that rule: a word belongs to one entry only, by that entry's own `distribution:` line,
+    never wider than this: a word belongs to one entry only, by that entry's own `distribution:` line,
     wherever in the entry it is read from."""
     starts = [i for i, line in enumerate(lines) if _CATALOG_ENTRY_START.match(line)]
     spans = list(zip(starts, starts[1:] + [len(lines)]))

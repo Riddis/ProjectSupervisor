@@ -189,7 +189,7 @@ def test_import_and_create_accept_an_odd_name_with_a_warning(layout):
 
 
 # ------------------------------------------------------------------ owned_paths containment (beside
-# artifact_problems's own rule above — this rule, `tasks.check_new`)
+# artifact_problems's own rule above — enforced in `tasks.check_new`)
 
 def owned(*owned_paths):
     return Task.model_validate({"id": "C", "phase": 0, "title": "c", "objective": "o", "owner_role": "engineer",
@@ -228,7 +228,7 @@ def test_the_owners_task_create_accepts_legitimate_owned_paths(layout, good):
 
 def test_a_task_already_in_the_store_with_an_unusual_owned_paths_entry_still_loads(layout):
     """check_new's new containment rule governs what may be created, not a migration: a row already on disk
-    (written before this rule existed, or by hand) must keep loading unchanged."""
+    (written before this containment rule existed, or by hand) must keep loading unchanged."""
     make_task(layout, "OLD", owned_paths=["../legacy"])
     assert tasks.load(layout, "OLD").owned_paths == ["../legacy"]
 

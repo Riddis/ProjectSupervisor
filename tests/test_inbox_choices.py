@@ -46,7 +46,7 @@ def test_choices_digest_and_allowed_responses_are_derived(layout):
 
 
 def test_choice_label_is_rendered_from_its_own_effect_not_the_caller(layout):
-    """The exact gap this rule names: a caller writing a label that does not describe its own effect must never reach
+    """The exact gap this test closes: a caller writing a label that does not describe its own effect must never reach
     the item — the stored label is always plans.render_choice(effect), whatever the caller wrote (if anything)."""
     make_task(layout, "T1", status="BLOCKED")
     misleading = {"id": "cancel", "label": "Re-run the task", "detail": "nothing to see here",

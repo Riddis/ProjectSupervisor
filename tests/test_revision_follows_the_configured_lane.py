@@ -18,7 +18,7 @@ class FakeSupervisor:
 
 def _routed_to_another_lane(layout, senior_model="opus"):
     """routing.yaml sends the engineer role to codex_cli, distinct from the claude cost category's own
-    default lane (claude_cli) — the shape this rule's probe reproduced it with."""
+    default lane (claude_cli) — the shape this test reproduces it with."""
     layout.config.mkdir(parents=True, exist_ok=True)
     (layout.config / "routing.yaml").write_text(yaml.safe_dump(
         {"roles": {"engineer": {"adapter": "codex_cli", "senior_model": senior_model}},
@@ -55,7 +55,7 @@ def test_the_senior_revision_of_a_routed_role_stays_on_its_own_lane(layout):
 
 
 def test_every_automatic_revision_records_why_it_picked_its_lane_and_model(layout):
-    """The second half of this rule: a model change (or the deliberate absence of one) used to leave no record at
+    """The other half of the same guarantee: a model change (or the deliberate absence of one) used to leave no record at
     all on the job it changed."""
     _routed_to_another_lane(layout)
     make_task(layout, "T")

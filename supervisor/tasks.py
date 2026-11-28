@@ -33,7 +33,7 @@ ADVANCEABLE = {TaskStatus.IN_PROGRESS, TaskStatus.WAITING_FOR_REVIEW, TaskStatus
 CONTRACT_FIELDS = ["phase", "title", "objective", "owner_role", "depends_on", "actions", "artifacts", "tests",
                    "checks", "owned_paths", "reviewer", "review_note", "acceptance", "escalation", "human_approval",
                    "approval_note", "cost_category", "evidence", "test_roots", "needs"]
-# A refresh is a whole-contract replace: a seed row that omits a CONTRACT_FIELDS key clears it (R-07d, by design —
+# A refresh is a whole-contract replace: a seed row that omits a CONTRACT_FIELDS key clears it, by design —
 # use patch_task for a change to one field without resending the rest). These four are the exception: once set,
 # they outlive a seed row that does not mention them. evidence/test_roots joined CONTRACT_FIELDS in this change;
 # without the exemption a refresh touching only an unrelated field would have silently reset them to their defaults.
@@ -139,7 +139,7 @@ def _write_job(layout: Layout, doc: dict, job_value: dict | None, actor: str) ->
     `create()` and the queued `task.create` reach), a seed's create and refresh branches, a patch and
     `task.set_job`. A plan's own `set_job` effect (`plans._effect_set_job`) is not routed through this: its shape
     (an adapter inherited from the existing job or the template, never the writer's own choice) is pre-vetted by
-    RF-04 at promotion time and is not the literal value this rule judges.
+    RF-04 at promotion time and is not the literal value this function judges.
 
     The block this write ends up carrying is preflighted here, once, against
     exactly what is about to be stored -- never left for the gate to discover wrong at the first launch."""
@@ -212,8 +212,8 @@ def load(layout: Layout, task_id: str) -> Task:
         raise TaskError(f"{task_id}: {exc}") from exc
 
 
-# Last error per (project root, file name), so a file that keeps failing is logged once, not on every load (this rule;
-# the same dedup render.py's _guarded already uses for a failing view).
+# Last error per (project root, file name), so a file that keeps failing is logged once, not on every load --
+# the same dedup render.py's _guarded already uses for a failing view.
 _last_task_error: dict[tuple[str, str], str] = {}
 
 
@@ -256,7 +256,7 @@ def turn_snapshot(tasks: dict[str, Task]):
 # unchanged file pays for a stat, not a re-parse; the loop's own once-per-turn scan benefits the same way.
 # Unbounded for the life of the process, same tradeoff `ui.live`'s own fingerprint cache already makes — a finished
 # task's file stops changing, so this never grows faster than the store itself. An index that forgets a task once
-# it is COMPLETE (this rule's "Step 2") is a separate, larger change.
+# it is COMPLETE is a separate, larger change.
 _PARSE_CACHE: dict[str, tuple[tuple[int, int], Task]] = {}
 _PARSE_CACHE_LOCK = threading.Lock()
 
@@ -621,7 +621,7 @@ def _document_only(doc: dict) -> bool:
     """A task whose declared `artifacts` are all documents and which adds no executable `checks`:
     the common planning/record task dispatched on a model lane, where
     the pydantic default (`evidence: auto`) demands a command the moment its own prose `tests` say anything —
-    most of this rule's "no test evidence" failures were exactly this shape."""
+    most reported "no test evidence" failures were exactly this shape."""
     artifacts = doc.get("artifacts") or []
     if doc.get("checks") or not artifacts:
         return False
@@ -708,7 +708,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
     """Create tasks that do not exist yet (unless `create` is False); refresh only the named tasks' contract fields.
     Idempotent. Runs in-process for the CLI when no supervisor is live, and as the `task.import` command otherwise.
 
-    Validates the graph exactly as it will read once this call returns (R-07a/b): a row this call does not create
+    Validates the graph exactly as it will read once this call returns: a row this call does not create
     or refresh keeps its STORED contract for validation, never the seed's version of it — a seed cannot pass only
     because of a row it will not actually write. Current contract rules (artifacts, ownership, routing warnings)
     apply only to rows this call creates or changes, so an old row that predates a rule added since it was written
@@ -796,7 +796,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
 
 def _refresh_contract(layout: Layout, doc: dict, t: dict, actor: str = "cli") -> dict:
     """Copy the seed's contract fields onto a stored task document and validate the result. Whole-contract
-    replace except REFRESH_STICKY_FIELDS (R-07d): an omitted key elsewhere is cleared, an omitted sticky one is
+    replace except REFRESH_STICKY_FIELDS: an omitted key elsewhere is cleared, an omitted sticky one is
     left at whatever the document already had. `job` is never cleared by omission either (it is not a
     CONTRACT_FIELDS key at all); when the seed row names one, the writer-authority rule of section 3.4 decides
     whether it may be applied."""
@@ -844,8 +844,8 @@ def _apply_patch(layout: Layout, doc: dict, fields: dict, actor: str = "cli") ->
 
 
 def patch_task(layout: Layout, task_id: str, fields: dict, actor: str = "cli") -> dict:
-    """Change named contract fields of one existing task without resending the whole contract (R-07d). Validated
-    exactly like a refresh (R-07a/b): the graph as it will actually be once this call returns, with current
+    """Change named contract fields of one existing task without resending the whole contract. Validated
+    exactly like a refresh: the graph as it will actually be once this call returns, with current
     contract rules applied only to this one task."""
     bad = set(fields) - PATCH_FIELDS
     if bad:
@@ -944,7 +944,7 @@ def log(layout: Layout, event: str, actor: str = "system", **fields):
               "actor": policy_mod.screen_log_identity(actor, layout),
               "event": policy_mod.screen_log_identity(event, layout),
               **policy_mod.redact_fields(fields, layout)}
-    store.rotate_log(layout.log)                                             # this rule: before, not after — bounded
+    store.rotate_log(layout.log)                                             # Before, not after — bounded
     store.append_line(layout.log, json.dumps(record, ensure_ascii=False))     # the log's own line endings
 
 
@@ -1113,14 +1113,14 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
         closed = jobs_mod.retire(layout, task_id, reason=f"task moved to {status.value}", actor=actor)
         if closed:
             log(layout, "jobs_retired", actor, task=task_id, jobs=closed, to=status.value)
-        jobs_mod.archive_terminal(layout, task_id)        # this rule: after retire, so a just-closed record moves too
+        jobs_mod.archive_terminal(layout, task_id)        # After retire, so a just-closed record moves too
     return t
 
 
 def hold(layout: Layout, task_id: str, actor: str, note: str = "") -> Task:
     """The owner's one explicit stop control (`ui/routes/tasks.py` `/hold`). Durable identity recorded on the
     task itself (`held`) rather than inferred from status, history order or an escalation event's `routed`
-    flag - none of which can tell an owner's BLOCKED apart from the cap event's own BLOCKED (round-4 F9) - so
+    flag - none of which can tell an owner's BLOCKED apart from the cap event's own BLOCKED - so
     the automatic path (`diagnosis.ingest`'s requeue, `loop._repair_capped_escalation`'s replay) can read it
     and refuse to undo it, even when the task is already BLOCKED, where `set_status()`'s same-status write
     would otherwise be a silent `_NoChange` with no history entry at all."""
@@ -1385,7 +1385,7 @@ def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "sys
             doc["paths"] = sorted({str(x) for x in paths if not volatile_state(str(x))
                                    and str(x) not in volatile})
     from . import verify as verify_mod                   # local: verify imports this module
-    volatile = verify_mod.excluded_files(layout)          # this rule: one set (built-in + plugin views), not two unioned
+    volatile = verify_mod.excluded_files(layout)          # One set (built-in + plugin views), not two unioned
     t = _update(layout, task_id, fn)
     log(layout, "delivery", actor, task=task_id, digest=digest)
     return t
@@ -1564,7 +1564,7 @@ def advance(layout: Layout, task_id: str, actor: str = "advance", attempt_id: st
         from . import escalation as escalation_mod
         from . import jobs as jobs_mod
         escalation_mod.recover_issues_for_task(layout, task_id, attempt_id, t.delivery.digest or "")
-        jobs_mod.archive_terminal(layout, task_id)        # this rule: out of the loop's own scans from here on
+        jobs_mod.archive_terminal(layout, task_id)        # Out of the loop's own scans from here on
     return t
 
 

@@ -92,23 +92,31 @@ DOC_NAME = re.compile(
 RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][\w.\-]*\.md)")
 
 # A review-finding id: a project's own review numbers a specific finding, never defined anywhere in this
-# repository. `R-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review used. A
-# refusal *code* (`RF-\d+`) never matches this pattern -- the letter before the hyphen is never bare `R` -- so it
-# needs no exclusion: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
-FINDING_ID = re.compile(r"\bR-\d+\b|\bP\d+-R\d+-\d+\b|\bP\d+-\d+\b")
+# repository. `R-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review used, each
+# sometimes carrying a trailing letter (a sub-point of the same numbered finding, `R-07d`, `R-07a/b`) or using a
+# letter instead of a digit for the finding itself (`P3-R2-B`). A refusal *code* (`RF-\d+`) never matches this
+# pattern -- the letter before the hyphen is never bare `R` -- so it needs no exclusion: it is this repository's
+# own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
+FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
 # A design-section citation: "<letter><digit> §<n>[.<n>...]" names a section of a design document that lives only
 # in a project's own planning tree -- this repository's bare "(§1.3)" self-references its *own* numbered
 # docstring sections (defined in the same file) and is not this shape.
 DESIGN_SECTION = re.compile(r"\b[A-Z]\d+\s*§\d+(?:\.\d+)*\b")
 # A phrase naming a specific past review round: a version-scoped review ("review 1.12.0 R1", "release review
-# 2.2.0", "the 2.7.0 review"), a round-scoped one with no version ("round-2 review"), or the one-off "the
-# framework review" -- each a pointer into a review document that lives only in a project's own history, never
-# in this repository.
+# 2.2.0", "the 2.7.0 review"), a round-scoped one with no version ("round-2 review"), a version and round cited
+# together with no "review" word at all ("2.7.0 round 2"), a round number pinned to a finding code or an ordinal
+# sub-point ("round-3 F6", "round 3 #1") -- a bare "round 2" with nothing pinning it to a specific past review is
+# this repository's own generic vocabulary for "the Nth review pass on one task" and is not this shape -- or the
+# one-off "the framework review" -- each a pointer into a review document or review round that lives only in a
+# project's own history, never in this repository.
 NAMED_REVIEW = re.compile(
     r"(?i:(?:release\s+)?review\s+\d+\.\d+\.\d+(?:\.\d+)?"
-    r"|\d+\.\d+\.\d+(?:\.\d+)?\s+round[- ]?\d+\s+review"
+    r"|\d+\.\d+\.\d+(?:\.\d+)?\s*,?\s*\bround[- ]?\d+\s+review"
     r"|\d+\.\d+\.\d+(?:\.\d+)?\s+review\b"
-    r"|round[- ]?\d+\s+review"
+    r"|\bround[- ]?\d+\s+review"
+    r"|\d+\.\d+\.\d+(?:\.\d+)?\s*,?\s*\bround[- ]?\d+\b"
+    r"|\bround[- ]?\d+\s+F\d+\b"
+    r"|\bround[- ]?\d+\s*#\d+\b"
     r"|the framework review)"
 )
 

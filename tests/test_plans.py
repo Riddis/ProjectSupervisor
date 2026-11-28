@@ -429,9 +429,9 @@ def test_patch_contract_owned_paths_on_an_existing_scope_is_still_rf16(layout):
                                  TypeError("argument should be a str, not NoneType")])
 def test_rf16_monotonicity_owned_paths_contained_raising_returns_a_refusal_not_an_exception(
         layout, monkeypatch, exc):
-    """`_monotonicity_refusals`'s own `contained(p, old_paths)` call (the record's own named follow-up
-    to this rule) must not let what `resolve()` can refuse out of `validate()` — `validate()`'s own contract is
-    "never raises". A link on the chain is the `ValueError` this rule names; a name the platform itself rejects is an
+    """`_monotonicity_refusals`'s own `contained(p, old_paths)` call must not let what `resolve()` can refuse
+    out of `validate()` — `validate()`'s own contract is
+    "never raises". A link on the chain raises a `ValueError`; a name the platform itself rejects is an
     `OSError`; a `TypeError` is what `Path()` gives a value that is not a path at all, which the shape screen
     above this branch already keeps away from here — guarded anyway, so this call site does not depend on it."""
     from tests.conftest import make_task
@@ -1006,7 +1006,7 @@ def _rf_table_in_docs() -> set[str]:
 
 
 def test_every_refusal_code_this_repository_can_produce_is_documented():
-    """PI-06: a refusal code used throughout the framework with no table of the codes anywhere in the repository
+    """A refusal code used throughout the framework with no table of the codes anywhere in the repository
     is a reader's dead end. `docs/TASK_CONTRACT.md`'s "Recovery plan refusal codes" table, `plans.REFUSAL_RULES`
     and every `RF-nn` the code can actually raise are held equal here, so adding a code without documenting it
     fails this test rather than a reader's later search."""

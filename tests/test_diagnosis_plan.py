@@ -254,7 +254,7 @@ def test_a_held_task_declines_the_defer_and_proposes_no_plan(layout):
 
 
 def test_a_proposer_exception_inside_defer_becomes_a_visible_owner_item_not_a_lost_result(layout, monkeypatch):
-    """this rule's second half: whatever makes `plans.propose()`/`plans.revise()` raise -- the serialisation bug this
+    """The other half of the same guarantee: whatever makes `plans.propose()`/`plans.revise()` raise -- the serialisation bug this
     release fixes, or any future one -- must not leave `ingest()` raising with the diagnosis job record already
     `DONE` (diagnosis.py's own close-before-propose, so the plan it is proposing never refuses RF-20 on itself)
     and the subject silently `BLOCKED` with no plan, no owner item and no note. The guard in `diagnosis._defer_plan`

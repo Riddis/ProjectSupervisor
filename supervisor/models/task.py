@@ -120,7 +120,7 @@ class ReviewRecord(BaseModel):
     report: Optional[str] = None
     report_sha256: Optional[str] = None    # the report's bytes when the review was recorded (1.10.0); the approval view
                                            # shows its summary/findings only while the file still hashes to this
-    findings: list[dict[str, Any]] = Field(default_factory=list)   # this rule: the reviewer's own findings (with
+    findings: list[dict[str, Any]] = Field(default_factory=list)   # the reviewer's own findings (with
                                                                      # findings[].id), kept on the task document
                                                                      # itself so a later review pass can read them
                                                                      # without ever reaching into a run directory
@@ -273,14 +273,13 @@ class Task(BaseModel):
     forced: Optional[dict[str, Any]] = None                     # set when the owner forced a status; rendered
     held: Optional[dict[str, Any]] = None                       # an owner Hold's durable identity ({by, at, note});
                                                                  # set only by tasks.hold(), cleared only by the
-                                                                 # owner's own later status change (round-4 F9) -
+                                                                 # owner's own later status change -
                                                                  # never inferred from status, history order or an
                                                                  # escalation event's `routed` flag
     needs: Optional[Needs] = None                               # a closed, framework-known declaration
     job: Optional[Job] = None                                   # typed, under a writer rule
     result: Optional[str] = None
-    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # this rule:
-                                                                               # the producer's own optional, per-
+    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # the producer's own optional, per-
                                                                                # finding reply {id, status, note?} to
                                                                                # the previous round's own findings —
                                                                                # additive beside `result`, the one

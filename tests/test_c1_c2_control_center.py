@@ -21,7 +21,7 @@ from supervisor.ui.app import create_app
 from supervisor.ui.sse import tail_file
 from tests.test_r09_turn_snapshot import _build_scale_fixture
 
-WARM_BUDGET_S = 2.0          # four pages, warm cache; generous, matching this rule's own bound style
+WARM_BUDGET_S = 2.0          # four pages, warm cache; generous, matching this suite's own bound style
 
 
 @pytest.fixture

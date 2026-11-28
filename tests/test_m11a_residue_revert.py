@@ -388,12 +388,12 @@ def test_a_concurrent_tasks_verification_is_not_charged_for_the_revert_of_a_modi
 
 
 def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """this rule's twin of round 5's created-path finding: for a path the attempt *deleted*, restoring it means writing
+    """The twin of the created-path case: for a path the attempt *deleted*, restoring it means writing
     git's content back via `write_bytes`. `mutated` used to be set AFTER that call, so an `OSError` raised by the
     write itself - a full disk after part of the content has already landed - left `mutated` False, and the
     put-back (`_restore_current_bytes`) was never even attempted: a partial fragment of `other/shared.txt` stayed
     on disk where the path had been absent, while the note still read the plain, now-dishonest, `a quarantine or
-    restore error` reason, the same wording round 5 reserved for a path genuinely left as found. `mutated` now
+    restore error` reason, the same wording reserved for a path genuinely left as found. `mutated` now
     being set before the write means the fragment is put back to absent - the path's actual state before this
     revert attempt - before that reason is used."""
     run_dir = layout.runs / "T" / "T.a1"
@@ -428,9 +428,9 @@ def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(l
 
 def test_a_modified_paths_quarantine_copy_failure_is_put_back_before_being_called_found(layout, scoped, repo,
                                                                                           monkeypatch):
-    """The same ordering bug at the other site named by this rule: for a *modified* path the quarantine step is
+    """The same ordering bug at another site: for a *modified* path the quarantine step is
     `shutil.copy2`, not a move, and `mutated` used to be set AFTER that call too. An `OSError` the copy itself
-    raises - not the post-copy mismatch round 5 already covers, where `mutated` was already True by the time of
+    raises - not the post-copy mismatch already covered elsewhere, where `mutated` was already True by the time of
     the check - left `mutated` False, so the put-back was never even attempted for this site either. The live
     path happens to be untouched by a failed copy regardless (copy2 only ever writes its destination), so the
     put-back's own write is a safe no-op here - but the mechanism must not depend on that accident: the fix makes

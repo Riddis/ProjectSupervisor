@@ -19,7 +19,7 @@ from supervisor import tasks as tasks_mod
 from supervisor.models.task import Attempt, Task, TaskStatus
 from tests.conftest import make_task
 
-# The functions this rule named as the ones with a visible effect: the Task page's Model column (ui/routes/tasks.py),
+# The functions named as the ones with a visible effect: the Task page's Model column (ui/routes/tasks.py),
 # the TASKS.md attempts line (render.py) and the diagnosis brief's recent-attempts list (diagnosis.py). Named
 # functions, not whole files or their outer callers, because `t.id`/`t.phase` (Task, not Attempt) are legitimate
 # neighbours a few lines away in the same files — a whole-file or whole-caller scan for the bare word `id` would

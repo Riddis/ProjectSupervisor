@@ -1,6 +1,6 @@
 """2.9.0: the supported upgrade floor (docs/UPDATING.md), the seven compatibility shims it makes dead (the
 framework review's "Compatibility shims that a migration already covers"), and the two handlers the same review's
-"Handlers with no producer" named -- `issue.resolve` (phase 6, this rule; confirmed here, not redone) and `lane.reset`
+"Handlers with no producer" named -- `issue.resolve` (confirmed here, not redone) and `lane.reset`
 (given one in this task). The words here are invented; none of this names a project."""
 from __future__ import annotations
 

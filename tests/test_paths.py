@@ -1,4 +1,4 @@
-"""The `Layout`/`root()` discovery contract (this rule, F21): `docs/PLUGIN_API.md` once said `NoProject` is raised when
+"""The `Layout`/`root()` discovery contract: `docs/PLUGIN_API.md` once said `NoProject` is raised when
 no `project.yaml` is found and `SUPERVISOR_ROOT` is unset, but `Layout()` itself has never raised that — it falls
 back to the current working directory, exactly as `supervisor.paths`'s own module docstring says (so that
 `supervisor init .` can bootstrap an empty folder). `NoProject` is raised only by the CLI's own `_layout()`/

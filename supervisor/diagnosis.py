@@ -91,7 +91,7 @@ def _records(layout: Layout, task_id: str) -> list[dict]:
 def already(layout: Layout, task_id: str, signature: str, level: str, grant: int = 0) -> dict | None:
     """`grant` (`escalation.current_grant`) excludes a diagnosis dispatched under an earlier grant generation (R4):
     a repeat failure after a fresh grant must reach its OWN diagnosis, not the one the spent grant already answered.
-    A declined requeue (`diag_action == "held"`, round-5 F12) is excluded the same way: the owner's Hold answered
+    A declined requeue (`diag_action == "held"`) is excluded the same way: the owner's Hold answered
     nothing for this (signature, level, grant), so the next identical escalation must reach its own diagnosis too,
     not the spent decline."""
     for r in _records(layout, task_id):
@@ -197,7 +197,7 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
             # the proposer raises (a validator bug, a store write failure, anything not already a refusal) must
             # not leave this diagnosis job DONE (it already is, by the time this runs) with no plan, no owner
             # item and no note: see "what this task did not cover" for the one named exception this also covers
-            # without yet fixing (this rule's ValueError on a symlinked path slot).
+            # without yet fixing (a `ValueError` the proposer itself raises for a symlinked path slot).
             why = f"the plan could not be proposed ({type(exc).__name__}: {str(exc)[:200]})"
             tasks_mod.log(layout, "diagnosis_plan_error", "escalation", task=task.id, role=role, error=why[:300])
             return None, why, False
@@ -330,8 +330,8 @@ def _attempt_and_parent_for_event(layout, task_id: str, event: str | None) -> tu
 def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, level: str = "manager",
              issue_id: str | None = None, grant: int = 0, event: str | None = None) -> dict | None:
     """The diagnosis job for (task, signature, level) under this grant generation (`grant`, R4): the EXISTING
-    record when one already matches (a replayed hand-off reuses a transition that is already durable — round-3
-    review F7 — never a fresh dispatch, so a second architect for the same signature and generation is still
+    record when one already matches (a replayed hand-off reuses a transition that is already durable —
+    never a fresh dispatch, so a second architect for the same signature and generation is still
     never created), a freshly dispatched one otherwise, or None when the route is disabled, the role's lane is
     unavailable, its capacity is out, or its own brief was refused by `policy.assert_packet_clean` (the escalation
     then stands as an issue + BLOCKED task, as before; a refused brief additionally routes straight to the owner —
@@ -517,11 +517,11 @@ def ingest(supervisor, rec: dict, result) -> dict | None:
             return route_to_owner(layout, task, rec, summary, str(obj.get("question") or ""),
                                    f"diagnosis budget of {DIAGNOSIS_BUDGET} requeues spent")
         if task.held:
-            # The owner's one explicit stop control, durable on the task itself (round-4 F9): a requeue this
+            # The owner's one explicit stop control, durable on the task itself: a requeue this
             # diagnosis proposes is declined, not granted and left to be undone later, so nothing here resets
             # the retry signatures or grants a fresh continuation budget - the task stays held, with a note,
             # until the owner's own action (tasks.set_status with an owner actor) releases it. The record's own
-            # diag_action is corrected to "held" (round-5 F12): a decline is not the "requeue" the manager
+            # diag_action is corrected to "held": a decline is not the "requeue" the manager
             # proposed, so it must not be counted by count_requeues or matched by already() as one.
             jobs_mod.set_phase(layout, rec["attempt_id"], rec["phase"], diag_action="held")
             held_note = f" ({task.held['note']})" if task.held.get("note") else ""

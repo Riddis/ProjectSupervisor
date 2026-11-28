@@ -77,7 +77,7 @@ def test_crash_before_submit_redispatches_same_attempt(layout):
     spec = REGISTRY["python"].prepare(layout, task, "A.a1")
     jobs.prepare(layout, "A", "A.a1", "python", spec)          # crash here: record exists, nothing launched
     Supervisor(layout, sleep_s=0).once()                       # restart
-    recs = jobs.for_task(layout, "A")       # this rule: COMPLETE now, so the record may have moved to the archive
+    recs = jobs.for_task(layout, "A")       # COMPLETE now, so the record may have moved to the archive
     assert [r["attempt_id"] for r in recs] == ["A.a1"]
     assert recs[0]["phase"] == "DONE"
     assert tasks.load(layout, "A").status == TaskStatus.COMPLETE
@@ -116,7 +116,7 @@ def test_crash_after_submit_adopts_live_child(layout):
     deadline = time.time() + 10
     while time.time() < deadline and jobs.resolve(layout, job_id)["phase"] != "DONE":
         sup2.once(); time.sleep(0.2)
-    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # this rule: COMPLETE now, maybe archived
+    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # COMPLETE now, maybe archived
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
     assert len(jobs.for_task(layout, "P")) == 1
 
@@ -129,7 +129,7 @@ def test_crash_after_result_before_done_ingests_without_rerun(layout):
     time.sleep(1.5)                                              # child finished, result.json written, record still SUBMITTED
     assert (layout.root / "P.txt").exists()
     Supervisor(layout, sleep_s=0).once()
-    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # this rule: COMPLETE now, maybe archived
+    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # COMPLETE now, maybe archived
     assert len(jobs.for_task(layout, "P")) == 1
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
 
@@ -266,7 +266,7 @@ def test_crash_between_submit_and_submitted_record_adopts_not_duplicates(layout,
     while time.time() < deadline and jobs.resolve(layout, "P.a1")["phase"] != "DONE":
         sup2.once(); time.sleep(0.2)
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
-    assert len(jobs.for_task(layout, "P")) == 1    # this rule: COMPLETE now, maybe archived; no duplicate either way
+    assert len(jobs.for_task(layout, "P")) == 1    # COMPLETE now, maybe archived; no duplicate either way
 
 
 def test_command_not_reapplied_after_crash_between_handler_and_ack(layout, monkeypatch):
@@ -528,8 +528,8 @@ def test_malformed_command_file_is_quarantined_and_later_commands_still_apply(la
     ("list_kind", '{"kind":["loop.pause"]}'),
 ])
 def test_command_envelope_with_wrong_typed_kind_or_payload_is_quarantined_and_later_commands_still_apply(layout, name, raw):
-    """F2 (an earlier review of 2.6.1, finding F2): a command file that *is* a JSON object but whose `kind` or
-    `payload` has the wrong type raises past the per-file guard this rule added (`isinstance(cmd, dict)` only) -
+    """A command file that *is* a JSON object but whose `kind` or
+    `payload` has the wrong type raises past the per-file guard (`isinstance(cmd, dict)` only) -
     `payload="x"` and `payload=["a","b"]` raise `ValueError` in `dict(payload, ...)`, `kind=["loop.pause"]` raises
     `TypeError` in `HANDLERS.get([...])` - so the file is never quarantined and a `loop.pause` queued behind it
     never applies."""
@@ -703,7 +703,7 @@ def test_cancel_terminates_a_running_job_and_its_late_result_changes_nothing(lay
     commands.submit(layout, "task.set_status", {"task_id": "P", "status": "CANCELLED", "note": "owner cancel"},
                     actor="owner")
     commands.apply_all(layout)
-    closed = jobs.resolve(layout, rec["attempt_id"])   # this rule: CANCELLED is terminal, so this may be archived
+    closed = jobs.resolve(layout, rec["attempt_id"])   # CANCELLED is terminal, so this may be archived
     assert closed["phase"] == "DONE"
     assert closed["result"] == "CANCELLED"
     time.sleep(0.5)
@@ -749,7 +749,7 @@ def test_cancel_then_reopen_then_dispatch_gives_the_new_job_its_own_id(layout):
     assert tasks.load(layout, "A").status == TaskStatus.NOT_STARTED
     new = sup.dispatch(tasks.load(layout, "A"), "python")["attempt_id"]
     assert new != old
-    old_rec = jobs.resolve(layout, old)   # this rule: belonged to the now-closed CANCELLED episode, may be archived
+    old_rec = jobs.resolve(layout, old)   # belonged to the now-closed CANCELLED episode, may be archived
     assert old_rec["phase"] == "DONE"
     assert old_rec["result"] == "CANCELLED"
 

@@ -57,7 +57,7 @@ class UnmigratedJobsError(RuntimeError):
 def _bad_job_files(paths: list[Path]) -> tuple[list[str], bool]:
     """Returns the unmigrated names in `paths`, and whether every one of `paths` was actually read: a file this
     could not parse is skipped either way (not this guard's concern), but the caller must know it happened
-    -- a clean-looking scan that quietly skipped a file is not a scan anything should be trusted on (P3-R2-B)."""
+    -- a clean-looking scan that quietly skipped a file is not a scan anything should be trusted on."""
     bad = []
     all_read = True
     for p in paths:
@@ -77,7 +77,7 @@ def _bad_job_files(paths: list[Path]) -> tuple[list[str], bool]:
 
 
 def _unmigrated_job_files(layout: Layout) -> list[str]:
-    """P3-R2-B: the live top level is bounded by work in flight, not by the
+    """The live top level is bounded by work in flight, not by the
     project's whole history, so it is scanned every start-up regardless. The archive only grows, one finished
     task at a time, and a record in it never changes once written — once a full scan has found it entirely
     migration-stamped/allocator-written, `jobs.mark_archive_migrated` fingerprints that listing so every later
@@ -161,7 +161,7 @@ def worker_report(result, run_dir: str | None, limit: int = 2500, lane_adapter: 
     record, owner item) carries the reason, not just "status BLOCKED". The output-tail fallback is scoped to a
     plain-process lane (`lane_adapter in gate.PLAIN_PROCESS_LANES`: `process`/`python`), not merely "not a model
     lane" — a plugin model lane or `human` is neither, and leaking its own raw transcript (e.g. an
-    incidental "run /login" line) is exactly what this rule's own finding was never about."""
+    incidental "run /login" line) is exactly the leak this scoping exists to prevent."""
     parts = []
     if getattr(result, "notes", None):
         parts.append(str(result.notes).strip())
@@ -356,7 +356,7 @@ class Supervisor:
             # the STORED contract, re-read after allocate_job's own write — a
             # revision's prompt or a fallback's model override decorates the SAME attempt, never changes what a
             # `task.patch`/`task.set_job` could. `contract_rev` names the generation this job's brief was built
-            # from, on every kind that has a task; `job_fingerprint` stays delivery-only (this rule's own narrower use).
+            # from, on every kind that has a task; `job_fingerprint` stays delivery-only (a narrower use than `contract_rev`).
             stored = tasks_mod.load(self.layout, task.id)
             job_extra["contract_rev"] = stored.contract_rev
             if kind == "delivery":
@@ -1301,7 +1301,7 @@ class Supervisor:
         delivering_rec = rec if delivering_attempt == rec["attempt_id"] else (jobs_mod.resolve(self.layout, delivering_attempt) or rec)
         lane = delivering_rec.get("adapter", "")
         if substantive:
-            # the agent believed it was done and deterministic verification disagreed; this rule's `reason` tells
+            # the agent believed it was done and deterministic verification disagreed; `reason` tells
             # a verifier-condition failure (interpreter, cwd, allow-list, basetemp, a timed-out budget) apart
             # from one on the work itself, so it charges its own counter instead of the review budget.
             # A deterministic lane's own output cannot change on an unchanged brief: relaunching it
@@ -1324,7 +1324,7 @@ class Supervisor:
             escalation_mod.record_failure(self, task_id, "worker_failed", outcome.detail, event=delivering_attempt)
         else:
             # A deterministic lane (process/python/plugin adapters) that FAILED is left to sweep_stalled(): its
-            # grace period is the back-off. this rule: classified now, while the worker's own report is still in
+            # grace period is the back-off. Classified now, while the worker's own report is still in
             # hand, so the sweep's later retry never repeats a run that cannot pass twice — a timeout, a lost
             # process (no exit code ever came back) or an exit code the job's own `retry_on` names is transient
             # and gets the one retry as before; any other reported exit goes straight to the exception route.
@@ -1598,13 +1598,13 @@ class Supervisor:
         IN_PROGRESS->BLOCKED transition, and the diagnosis or owner routing that follows — do not all land in one
         write (escalation.py's `_apply`), so leaving IN_PROGRESS is not proof the event is finished: a crash
         between the issue write and the status write leaves the task IN_PROGRESS with the issue already open, and
-        a crash between the status write and the routing leaves it BLOCKED with nothing routing it (round-3 F6).
+        a crash between the status write and the routing leaves it BLOCKED with nothing routing it.
         `escalation.event_outcome` reads the event's own durable record instead of the task's current status, so
         a BLOCKED task whose routing already landed is told apart from one still owed its routing: only the
         latter — pending, and still sitting in the one status (IN_PROGRESS) or two statuses (IN_PROGRESS,
         BLOCKED) this event itself can leave it in — is replayed here. A deliberate later cancellation is told
         apart the same way CANCELLED always is: it is outside `allowed` below. A deliberate later Hold is a
-        separate, durable record on the task itself (`held`, round-4 F9) - `event_outcome`'s pending/routed
+        separate, durable record on the task itself (`held`) - `event_outcome`'s pending/routed
         carries no such information, and BLOCKED is this event's own intermediate state as much as it is a stop
         for any other reason, so `held` is checked directly rather than inferred from the event's outcome or the
         task's status. record_failure() replays its own durable decision instead of repeating it, so calling it
@@ -1784,7 +1784,7 @@ class Supervisor:
         create() can fail for want of room in the owner's inbox, and this sweep's guarantee must not depend on it
         succeeding. A diagnosis `defer` is not a hold either: it either releases the task to READY behind
         the dependencies it named or goes to the owner (supervisor.diagnosis), so a task still stopped after one —
-        a defer recorded before that rule, parked on prose that nothing acts on — is a stall like any other.
+        a defer recorded before that handling existed, parked on prose that nothing acts on — is a stall like any other.
         Returns the task ids acted on."""
         now = time.time() if now is None else now
         grace = self._stall_grace()
@@ -1885,8 +1885,8 @@ class Supervisor:
         tasks = tasks_mod.load_all(self.layout)
         remaining = [t for t in tasks.values() if t.status not in TERMINAL]
         waiting = [t for t in remaining if not t.held]
-        # A paused, draining or stopped loop is the owner's own call, exactly as a held task is (this rule's own
-        # precedent): never raised as "idle" while it holds, so no task is ever classified by why_not_runnable
+        # A paused, draining or stopped loop is the owner's own call, exactly as a held task is: never raised
+        # as "idle" while it holds, so no task is ever classified by why_not_runnable
         # while gate.check's own decision != RUN refusal would apply identically to every one of them.
         # A record the launch gate itself is holding (`held` set) is not in flight either -- if it were, nothing
         # could ever tell the owner the whole pipeline stopped behind a gate that will never reopen itself.
@@ -2028,7 +2028,7 @@ class Supervisor:
         tasks_snapshot = tasks_mod.load_all(self.layout)
         jobs_snapshot = jobs_mod.open_records(self.layout)
         with tasks_mod.turn_snapshot(tasks_snapshot), jobs_mod.turn_snapshot(jobs_snapshot):
-            self.supersede_changed_attempts()  # this rule: before reconcile ever launches or collects a now-stale attempt
+            self.supersede_changed_attempts()  # Before reconcile ever launches or collects a now-stale attempt
             self.reconcile()             # collects finished work under every decision; launches only when the gate allows
             tasks_mod.reconcile_advance(self.layout, tasks_snapshot, {r["task_id"] for r in jobs_snapshot})
             # evidence-complete tasks never wait on a replay; a task with an open attempt stays put

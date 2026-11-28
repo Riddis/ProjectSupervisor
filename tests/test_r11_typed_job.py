@@ -120,7 +120,7 @@ def test_the_owner_may_write_a_literal_argv_the_plan_may_not(layout):
 
 def test_the_control_centers_owner_ui_identity_may_write_a_job(layout):
     """The owner is `gates.is_owner_actor` (the CLI's `owner`, the Control Center's `owner-ui`, any
-    `owner-<channel>`) — not a second, narrower copy of that rule."""
+    `owner-<channel>`) — not a second, narrower copy of that check."""
     make_task(layout, "A", cost_category="deterministic")
     tasks.patch_task(layout, "A", {"job": {"adapter": "process", "argv": ["ok"]}}, actor="owner-ui")
     assert tasks.load(layout, "A").job.argv == ["ok"]

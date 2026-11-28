@@ -371,7 +371,7 @@ class ClaudeCliAdapter(ProcessAdapter):
                 "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"]]
         allow = [t for t in spec["tools"] if t != "Bash" and not (spec.get("write_confined") and t in WRITE_TOOLS)]
         if spec.get("write_confined") and spec.get("write_scope"):      # review lane: writes only inside the scope
-            # write_scope() has returned a list since chief_architect round 3 #1, but a job record prepared before
+            # write_scope() has returned a list since an earlier fix, but a job record prepared before
             # that fix and relaunched after it (a crash-recovery continuation) still carries the old single string
             # on disk; iterating a string yields one rule per character, silently stripping all write capability
             # (fails closed, no security impact, but an undetected capability loss nonetheless).
