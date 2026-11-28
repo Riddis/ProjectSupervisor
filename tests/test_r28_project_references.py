@@ -7,6 +7,23 @@ and docstrings -- a decision id (`D-0NN`), an inbox or issue id (`H-0NN`/`OT-0NN
 `docs/plan/<DOCUMENT>.md`). None of those records live in this repository: the framework repository never holds
 another project's files or information, including a pointer into them.
 
+The bare-filename shape is held by the question it actually asks -- "does this repository track that file?" --
+not by an enumerated list of names: `MD_TOKEN` finds every `<name>.md` token (bare or path-qualified) in a line,
+and `_scan` refuses it unless its basename is in `git ls-files`' own output (`TRACKED_BASENAMES`) or is one of
+the small, closed set of names this framework's own code writes as a run's output and never commits
+(`ALLOWED_RUNTIME_MD_NAMES`: `HANDOFF.md`, `OWNER_NOTE.md`, `STATE.md`, `TASKS.md`, `ISSUES.md`, `DECISIONS.md`,
+`HUMAN_INBOX.md`, `OWNER_TASKS.md`, `prompt.md`, `followup_prompt.md`, `summary.md` -- each a literal path
+component a module under `supervisor/` writes, checked by `test_runtime_md_names_are_still_the_ones_the_package_writes`
+below), or a small, named set of invented, illustrative filenames this repository's own documentation and code
+already agree on for a legal-artifact-path or projection-path example (`ALLOWED_MD_PLACEHOLDERS`: `x.md`,
+`Report.md`/`report.md`, `WEEKLY.md`, `D-001-project-setup.md`). A list of refused names can always miss the
+next spelling by not being on it; a list of *trusted* ones, checked against what the repository actually
+tracks, cannot. This check does not run over `tests/` (anywhere in the path, including a plugin package's own
+`tests/`): a test invents and consumes its own throwaway fixture filename constantly (`D-1.md`, `zorblax_notes.md`,
+`out.md`, dozens more, one test apiece) and none of them is a citation, so holding "untracked implies a pointer"
+there would be the enumerated-list mistake in reverse -- an allow-list that could only ever grow. The other five
+shapes above carry no such noise and are held in `tests/` exactly as everywhere else.
+
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
 review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
 `§8.2's migration` the same documents are cited by), and a phrase naming a specific past review round
@@ -38,10 +55,12 @@ position is one project's own vocabulary, and the note attributed to it is a poi
 records. G1d catches a name only when the local word list happens to carry it, which is the owner's choice and
 not this repository's to rely on; this test holds the structure instead.
 
-The id, filename and path shapes are the ones a word list cannot hold at all: a decision id, an inbox/issue id,
-a task id, a plan/review filename and a record's path are generic patterns every project using this framework's
-planning convention produces, not one project's distinctive vocabulary, so G1d catches them only for the few ids
-a particular local list happens to name.
+The id and path shapes are the ones a word list cannot hold at all: a decision id, an inbox/issue id, a task id
+and a record's path are generic patterns every project using this framework's planning convention produces, not
+one project's distinctive vocabulary, so G1d catches them only for the few ids a particular local list happens
+to name. A plan/review filename is the one of these a word list is not even the right tool for, since it is not
+this framework's own vocabulary at all but a fact about one other repository's working tree -- `git ls-files`
+already answers it exactly.
 
 Scope: every tracked file in the repository, excluding `supervisor/template/agents/schemas/` -- the placeholder
 and sample data a *new* project fills in with records of its own (a `task_ref` pattern example, sample ids in
@@ -88,12 +107,13 @@ TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css",
 TASK_ID = re.compile(r"\bT[1-9]-\d\d\d?(\.[a-z]\d+)*\b")
 DECISION_ID = re.compile(r"\bD-0\d\d\b")
 INBOX_ISSUE_ID = re.compile(r"\bH-0\d\d\b|\bOT-0\d\d\b|\bI-0\d\d\b")
-DOC_NAME = re.compile(
-    r"\bRECOVERY_PLAN\.md\b|docs/plan/LONG_WORK\.md|\bATTEMPT_MODEL\.md\b|\bCONTRIBUTOR_RULING\.md\b|"
-    r"\bRELEASE_REVIEW_[\w.\-]*\.md\b|\bREVIEW_PROMPT_[\w.\-]*\.md\b|\bFRAMEWORK_REVIEW_[\w.\-]*\.md\b|"
-    r"\bRELEASE_RECORD[\w.\-]*\.md\b|docs/plan/PHASE\d+\.md|\bCONTRIBUTION_DRYRUN\.md\b|\bTESTING_GAPS\.md\b|"
-    r"\bFRAMEWORK_SURFACE\.md\b|\bBOUNDARY_RULING\.md\b|\bVERIFY_RULING\.md\b|\bCANDIDATE_HEAD\.md\b"
-)
+# A plan or review document's bare filename: held by the shape (any `<name>.md` token this repository does not
+# track), not by a list of the names a past review happened to use -- an enumerated list only ever catches the
+# names it was written against; the next one escapes by not being on it (exactly what happened to
+# `step9-writers-switch.md`, found cited at `supervisor/conversations.py` while naming no file this worktree's
+# own `git ls-files` lists). `MD_TOKEN` finds the token; `TRACKED_BASENAMES` (every tracked file's own basename)
+# and `ALLOWED_RUNTIME_MD_NAMES` (below) are the only two ways one is let through.
+MD_TOKEN = re.compile(r"\b(?:[\w.\-]+/)*[\w.\-]+\.md\b")
 # A record's path, not only its bare filename: this repository tracks no `docs/releases/<release>/...` and no
 # `docs/plan/<DOCUMENT>.md` of its own (`git ls-files` has neither), so such a path is a pointer into the
 # planning records of the project that commissions this framework's development. `docs/plan/PROJECT_PLAN.md` is
@@ -191,6 +211,15 @@ RELEASE_FINDING_CODE = re.compile(r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*[A-Z
 # or a step genuinely defined by a document this repository holds (a skill's own numbered list, a sibling skill's
 # matching section and step, `tools/ci_package.py`'s own `_step(n, ...)`) -- so a bare number is fixed by
 # inspection, never matched here; every site this release found, held or not, is listed in the record.
+#
+# The inspection sweep that finds those bare sites must itself look past this regex's own spelling: a hyphen or
+# underscore joins the word to the number as tightly as a space does ("a pre-step-15 writer", "the phase-2
+# facade"), and the pointer is found in a path or an identifier exactly as often as in prose (a test file named
+# `test_step15_...py`, a test function named `..._phase_4_...`). None of those four positions is a shape this
+# module can hold mechanically without reopening the same false-positive hole the bare-number carve-out above
+# already refuses (a filename or identifier containing a small integer is this repository's own vocabulary far
+# more often than a citation), so each is swept and classified by hand; the full list, fixed or carved out, is in
+# the release record rather than left for the next round to find by hand again.
 STEP_PHASE_PLAN = re.compile(
     r"(?i:" + _V + r"(?:'s)?\s+steps?\s+\d+"
     r"|\bsteps?\s+\d+(?:-\d+)?\s+of\s+" + _V + r"\b"
@@ -218,6 +247,24 @@ ALLOWED_DECISION_IDS = {"D-001"}
 # documented plan path (the setup skill, the interview doc and the template all name it) and one fixture's
 # stand-in document name, written and read inside that test alone.
 ALLOWED_RECORD_PATHS = {"PROJECT_PLAN.md", "NOTE.md"}
+# The bare filenames this framework's own code writes as a run's output -- a literal path component under
+# `supervisor/handoff.py`, `loop.py`, `conversations.py`, `render.py` or an adapter -- and so never a citation of
+# another project's document even though no such file is ever committed here (it lives only in a project's own
+# `state/`/`runs/` tree). Held equal to what the package actually writes by
+# `test_runtime_md_names_are_still_the_ones_the_package_writes`, so a name added here without a matching write
+# site (or removed from the package without being removed here) fails.
+ALLOWED_RUNTIME_MD_NAMES = {"HANDOFF.md", "OWNER_NOTE.md", "STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md",
+                            "HUMAN_INBOX.md", "OWNER_TASKS.md", "prompt.md", "followup_prompt.md", "summary.md"}
+# An invented, illustrative filename a docstring or a documentation table uses to show a legal artifact path or
+# a plugin-declared projection path -- never a citation, the same reasoning `NAMED_REVIEW`'s invented versions
+# and `DOC_PHRASE`'s invented document name already rest on. Each is the *one* name this repository's own
+# documentation and code agree on for that illustration (`supervisor/plans.py` and `docs/TASK_CONTRACT.md` both
+# use "Final Report.md"; `docs/FRAMEWORK_VS_PLUGIN.md` and `docs/TASK_CONTRACT.md`'s `projection` row both use
+# "WEEKLY.md"; `docs/SETUP_INTERVIEW.md` and the setup skill both use "D-001-project-setup.md" for a *new*
+# project's own first decision record, the filename form of `ALLOWED_DECISION_IDS`'s "D-001"), not a private,
+# per-site invention -- a test file's own one-off fixture name (`D-1.md`, `zorblax_notes.md`, ...) is a different
+# thing entirely and is why this check does not run over `tests/` at all (see `is_test_file` below).
+ALLOWED_MD_PLACEHOLDERS = {"x.md", "Report.md", "report.md", "WEEKLY.md", "D-001-project-setup.md"}
 
 # Who may own a record here: a role, or the generic noun of the thing that produced it. A review finding this
 # repository's own history recorded is written as a bare number (`F5`, `G7`, `R-16`), an ordinal (`1`, `4`) or a
@@ -262,6 +309,16 @@ def _repo_files() -> list[Path]:
     return files
 
 
+def _tracked_basenames() -> set[str]:
+    """Every tracked file's own basename, regardless of suffix or location -- the fact `MD_TOKEN` checks an
+    `<name>.md` citation against, instead of an enumerated list of the names a past review happened to use."""
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
+    return {Path(rel).name for rel in out.stdout.splitlines() if rel}
+
+
+TRACKED_BASENAMES = _tracked_basenames()
+
+
 def _own_section_numbers(path: Path, text: str) -> set[str]:
     """The section numbers this file itself defines: a prose document's own numbered headings. Empty for code --
     a module defines no numbered sections, so nothing in it can be a self-reference."""
@@ -303,6 +360,7 @@ def _scan() -> list[str]:
         except (UnicodeDecodeError, OSError):
             continue
         is_changelog = p.resolve() == CHANGELOG
+        is_test_file = "tests" in p.parts
         own_sections = _own_section_numbers(p, text)
         for no, line in enumerate(text.splitlines(), 1):
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
@@ -325,6 +383,13 @@ def _scan() -> list[str]:
                 for m in STEP_PHASE_PLAN.finditer(line):
                     hits.append(f"{rel}:{no}: a numbered step or phase of a project-only plan, {m.group(0)!r}: "
                                 f"{line.strip()!r}")
+                if not is_test_file:
+                    for m in MD_TOKEN.finditer(line):
+                        name = m.group(0).rsplit("/", 1)[-1]
+                        if (name not in TRACKED_BASENAMES and name not in ALLOWED_RUNTIME_MD_NAMES
+                                and name not in ALLOWED_MD_PLACEHOLDERS):
+                            hits.append(f"{rel}:{no}: a document this repository does not track, "
+                                        f"{m.group(0)!r}: {line.strip()!r}")
             for m in TASK_ID.finditer(line):
                 if not _is_allowed_task_id(m.group(0)):
                     hits.append(f"{rel}:{no}: task id {m.group(0)!r}: {line.strip()!r}")
@@ -334,8 +399,6 @@ def _scan() -> list[str]:
             for m in INBOX_ISSUE_ID.finditer(line):
                 if m.group(0) not in ALLOWED_INBOX_ISSUE_IDS:
                     hits.append(f"{rel}:{no}: inbox/issue id {m.group(0)!r}: {line.strip()!r}")
-            for m in DOC_NAME.finditer(line):
-                hits.append(f"{rel}:{no}: review/plan filename {m.group(0)!r}: {line.strip()!r}")
             for m in RECORD_PATH.finditer(line):
                 if m.group(1) not in ALLOWED_RECORD_PATHS:
                     hits.append(f"{rel}:{no}: a record's path {m.group(0)!r}: {line.strip()!r}")
@@ -367,6 +430,20 @@ def test_the_framework_repository_cites_no_other_project_history():
     module docstring)."""
     hits = _scan()
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)
+
+
+def test_runtime_md_names_are_still_the_ones_the_package_writes():
+    """`ALLOWED_RUNTIME_MD_NAMES` is let through because the package really does write a file by that exact
+    name, not because the set says so: every name in it must be a quoted string literal somewhere under
+    `supervisor/` (outside `tests/`), and none of them is already a document this repository tracks -- a
+    tracked name needs no exception, since `TRACKED_BASENAMES` already lets it through. A name kept here after
+    the line that wrote it is gone, or a name added here that nothing ever writes, fails."""
+    blob = "\n".join(p.read_text(encoding="utf-8") for p in (REPO_ROOT / "supervisor").rglob("*.py")
+                     if "__pycache__" not in p.parts and "tests" not in p.parts)
+    missing = [name for name in ALLOWED_RUNTIME_MD_NAMES if f'"{name}"' not in blob and f"'{name}'" not in blob]
+    assert not missing, f"no literal write site found under supervisor/ for: {missing}"
+    already_tracked = ALLOWED_RUNTIME_MD_NAMES & TRACKED_BASENAMES
+    assert not already_tracked, f"already tracked, so no exception is needed: {already_tracked}"
 
 
 def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
