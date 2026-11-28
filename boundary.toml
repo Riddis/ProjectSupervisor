@@ -81,7 +81,6 @@ files = [
   "supervisor/template/CLAUDE.md",
   "supervisor/template/_dot_claude/skills/supervisor-setup/SKILL.md",
   "supervisor/template/agents/schemas/delivery.json",
-  "supervisor/template/config/policy.yaml",
   "supervisor/template/config/routing.yaml",
   "supervisor/template/docs/runbooks/README.md",
   "supervisor/template/secrets/README.md",

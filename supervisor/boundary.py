@@ -216,6 +216,8 @@ def check_imports(root: Path, files: list[Path], cfg: dict) -> list[Finding]:
         except SyntaxError as exc:
             out.append(Finding("G1a", rel, exc.lineno or 0, "", f"cannot be parsed ({exc.msg})"))
             continue
+        except UnicodeDecodeError:
+            continue   # G1b reports this file (every rule reading file contents hits the same decode failure)
         for line, module, how in _import_targets(tree, rel in loaders):
             if not module:
                 out.append(Finding("G1a", rel, line, "", how))
