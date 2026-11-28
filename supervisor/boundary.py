@@ -38,6 +38,9 @@ TEMPLATE = "supervisor/template/"
 TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json", ".bat", ".ps1",
                  ".sh", ".cfg", ".ini", ""}
 SKIP_DIRS = {"__pycache__"}
+# What a G1b decode finding reports as its text, so a file that legitimately cannot be UTF-8 is excused by an
+# ordinary `[[literals.allowed]]` entry naming it and this, like every other hit of that rule.
+UNDECODABLE = "<undecodable>"
 
 DRIVE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\|/)[^\s'\"`<>|*?)\]]*")
 HOME_PATH = re.compile(r"(?:/home/|/Users/|[\\/]Users[\\/]+)([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -273,8 +276,11 @@ def check_literals(root: Path, files: list[Path], cfg: dict, user_names: list[st
             # A file in an unexpected encoding (UTF-16, a stray Latin-1 byte, …) used to pass unseen: the one
             # place left that could carry a drive path or a real host and never be read. It cannot be
             # line-scanned, so it is flagged once here rather than silently skipped by every rule that reads
-            # file contents.
-            out.append(Finding("G1b", rel, 0, "", "cannot be decoded as UTF-8 (wrong or mixed encoding)"))
+            # file contents — and excused the same explicit way as any other G1b hit, since the suffix list
+            # takes extensionless names and the package may one day ship a file that is genuinely not text.
+            if not _allowed_literal(cfg, rel, UNDECODABLE):
+                out.append(Finding("G1b", rel, 0, UNDECODABLE,
+                                   "cannot be decoded as UTF-8 (wrong or mixed encoding)"))
             continue
         for no, line in enumerate(text.splitlines(), 1):
             hits: list[tuple[str, str]] = []

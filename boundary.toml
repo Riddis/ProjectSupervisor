@@ -28,6 +28,10 @@ allowed_mail_domains = []
 user_names = []
 not_user_names = []
 
+# A [[literals.allowed]] entry excuses one exact text in one named file (or "*" for any). A file the check cannot
+# decode as UTF-8 is one such hit, reported with the text "<undecodable>": a packaged file that is genuinely not
+# text is allowed by naming it here, never by widening the rule.
+#
 # Placeholder paths in the template's examples: not anyone's real folder.
 [[literals.allowed]]
 file = "supervisor/template/agents/schemas/samples/delivery.invalid.json"
