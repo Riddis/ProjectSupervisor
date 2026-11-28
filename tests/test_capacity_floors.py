@@ -1,4 +1,4 @@
-"""Capacity floors that take effect (1.11.0, owner request 2026-10-27). routing.yaml has two floors per engine:
+"""Capacity floors that take effect from 1.11.0 on. routing.yaml has two floors per engine:
 `capacity.<engine>.reserve_percent` (the 5-hour window) and `capacity.<engine>.weekly_gate_percent` (the 7-day
 window). A floor changed in Settings, or by hand in the file, applies to the next dispatch of a running supervisor,
 without a restart."""

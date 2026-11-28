@@ -1,5 +1,5 @@
-"""Gate G1d (supervisor.boundary): no project information anywhere in the framework repository. The owner's rule
-(2026-10-28): the framework repo never contains any project's files or information. A project's words are listed in
+"""Gate G1d (supervisor.boundary): no project information anywhere in the framework repository -- the framework
+repo never contains any project's files or information. A project's words are listed in
 a local file outside the repository (`SUPERVISOR_PROJECT_TERMS`, else ~/.config/supervisor/project-terms.toml),
 never in boundary.toml, so the list itself is not project information in the repo. Every tracked text file is
 scanned, not only supervisor/, and a hit is a violation. Without the local file (CI) the rule reports that it did not

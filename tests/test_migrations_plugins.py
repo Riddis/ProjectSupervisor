@@ -1,4 +1,4 @@
-"""2.0.0: "extension" is renamed "plugin", a clean break (owner decision 2026-10-29). `supervisor migrate` moves a
+"""2.0.0: "extension" is renamed "plugin", a clean break. `supervisor migrate` moves a
 project from the 1.13.0 names to the new ones, and nothing else:
 
 - project.yaml `extensions:` -> `plugins:`, config/routing.yaml `extensions:` -> `plugins:` (the key line only;

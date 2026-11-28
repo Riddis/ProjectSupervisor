@@ -1,4 +1,4 @@
-"""Gates enforce what they declare: owner_ack_required and evidence_required (2026-10-23 review finding). A gate that
+"""Gates enforce what they declare: owner_ack_required and evidence_required. A gate that
 declares neither keeps the legacy "PASSED is enough" behaviour so existing state files keep working."""
 import pytest
 import yaml

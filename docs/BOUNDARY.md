@@ -2,8 +2,8 @@
 
 The framework stays generic only if the boundary is checked by code, not by memory. `FRAMEWORK_VS_PLUGIN.md`
 says where a change goes; this document says how that is enforced: the layers, the rules that decide hard cases,
-and the gates every change passes. The full plan, with its review record, is the owner's "Framework boundary and
-plugin standard plan" (2026-10-25); its rollout runs as framework releases 1.9.0 onward.
+and the gates every change passes. This document states that plan's own rules directly, so nothing here depends
+on a record kept elsewhere; its rollout ran across framework releases 1.9.0 onward.
 
 ## Layers
 
