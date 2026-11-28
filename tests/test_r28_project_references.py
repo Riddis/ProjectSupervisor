@@ -10,8 +10,9 @@ another project's files or information, including a pointer into them.
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
 review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
 `§8.2's migration` the same documents are cited by), and a phrase naming a specific past review round
-(`review 1.12.0 R1`, `the 2.8.0 round-2 review`, `review of 1.9.0`, `2.6.1's review`, `the framework review`).
-Each of these was a citation like "(R-10)" or "(review 1.12.0 R1)" beside a plain-English statement of the same
+(`review 0.1.0 R1`, `the 0.1.0 round-2 review`, `review of 0.2.0`, `0.3.0's review`, `the framework review`;
+every version in this file is invented, since a real one would be the citation it is here to refuse).
+Each of these was a citation like "(R-10)" beside a plain-English statement of the same
 rule; the fix removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
 defines and documents itself (`RF-nn`, `F9`, a gate name) is not one of these -- it is this repository's own,
 versioned vocabulary, not a pointer into another project's private review history; `supervisor.plans.REFUSAL_RULES`
@@ -125,24 +126,29 @@ PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJE
 PROSE_SUFFIXES = {".md"}
 OWN_SECTION_HEADING = re.compile(r"^\s{0,6}#{0,4}\s*(\d+)\.\s", re.M)
 FLAT_SECTION = re.compile(r"(?i:\bsections?\s+(\d+)(?:\s*-\s*(\d+))?)(?!\.\d)")
-# A project-only planning document named in prose rather than by filename: "the attempt-identity design", "the
-# design"/"the ruling" used as a definite reference to one, "boundary plan phase 3". `docs/BOUNDARY.md` states
-# where this framework's boundary sits, but it numbers no phases and records no decisions, so a phase or
-# decision number "of the boundary plan" resolves nowhere here either. Ordinary English about this codebase is
-# not this shape: "by design", "a design question", "a design error", and a role's own act of judgement
-# ("their ruling is binding") name no document at all.
+# A project-only planning document named in prose rather than by filename: a hyphenated feature name plus
+# "design" ("the <feature>-<aspect> design"), "the design"/"the ruling" used as a definite reference to one, and
+# a numbered phase or decision of a named plan ("<name> plan phase 3", "phase 3 of the <name> plan"). A
+# document this repository holds says where something stands, not in what order it was built: it numbers no
+# phases and records no decisions, so a phase or decision number of a plan resolves nowhere here even when the
+# plan's own subject has a document in `docs/`. Ordinary English about this codebase is not this shape: "by
+# design", "a design question", "a design error", and a role's own act of judgement ("their ruling is binding")
+# name no document at all. What this cannot hold is a *bare* "<name> plan" with no phase or decision number
+# after it: "recovery plan", "project plan" and "the plan" are this framework's own vocabulary, so the noun
+# alone says nothing about where the document is, and it is the number hanging off it that makes one a pointer.
 DOC_PHRASE = re.compile(r"(?i:\bthe\s+(?:\w+\s+)?(?:design|ruling)(?:'s)?\b"
                         r"|\b[a-z]+-[a-z]+\s+design\b"
-                        r"|\bboundary\s+plan\b"
+                        r"|\b[\w-]+\s+plan(?:'s)?\s+phase\s+\d+"
+                        r"|\bphase\s+\d+\s+of\s+the\s+[\w-]+\s+plan\b"
                         r"|(?:\"\"\"|#\s*)rulings?\b)")
 # A phrase naming a specific past review round. A release version is how such a review is named, and the shape is
-# the version *tied to the review as its subject* -- by a preposition ("review of 1.9.0", "finding on 1.8.1"), by
-# a possessive ("2.6.1's review"), or by apposition ("review 1.12.0 R1", "the 2.7.0 review", "2.7.0 round 2",
-# "1.13.0, a skill-trial finding", "1.8.4, second round"). The same words tied to a version as a *time* instead
-# ("a review recorded before 1.10.0", "a review from before 1.10.0") are this framework's own behaviour, stated
+# the version *tied to the review as its subject* -- by a preposition ("review of 0.2.0", "finding on 0.2.0"), by
+# a possessive ("0.3.0's review"), or by apposition ("review 0.1.0 R1", "the 0.1.0 review", "0.1.0 round 2",
+# "0.2.0, a trial finding", "0.2.0, second round"). The same words tied to a version as a *time* instead
+# ("a review recorded before 0.1.0", "a review from before 0.1.0") are this framework's own behaviour, stated
 # against the release that introduced it, and are not this shape. Also held: a round-scoped phrase with no version
 # ("round-2 review"), a round pinned to a finding code or an ordinal sub-point ("round-3 F6", "round 3 #1"), a
-# numbered probe of a past pass ("probe i5"), and the one-off "the framework review" -- while a bare "round 2"
+# numbered probe of a past pass ("probe p1"), and the one-off "the framework review" -- while a bare "round 2"
 # with nothing pinning it to a specific past review is this repository's own generic vocabulary for "the Nth
 # review pass on one task" and is not this shape.
 _V = r"\d+\.\d+\.\d+(?:\.\d+)?"
@@ -160,7 +166,7 @@ NAMED_REVIEW = re.compile(
     + r"|\bprobes?\s+[a-z]\d+\b"
     + r"|the framework review)"
 )
-# A finding code pinned to a release ("2.4.0 G1", "1.8.4, F4", "2.0.0 R1", "2.5.0's M2"): the review of that
+# A finding code pinned to a release ("0.1.0 G1", "0.2.0, F4", "0.3.0 R1", "0.3.0's M2"): the review of that
 # release is what numbered the finding, so the code can only be resolved inside a review document that lives in a
 # project's own history. A *bare* code with no release attached (`F9`, `G1d`, `R4`, and the `test_r28_*.py`
 # file-naming convention `tests/test_file_naming.py` allows) is this repository's own shorthand for "the Nth item
@@ -327,7 +333,7 @@ def test_the_framework_repository_cites_no_other_project_history():
     and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
     only in that other project's own state -- never something this repository may cite as its own evidence.
     Every one of these was once a citation like "(RECOVERY_PLAN.md section 3.3, decision 9)" or "<Name>'s probe"
-    or "(review 1.12.0 R1)" beside a plain-English statement of the same rule; the fix removes the citation and
+    or "(review 0.1.0 R1)" beside a plain-English statement of the same rule; the fix removes the citation and
     keeps the rule. A name this test cannot name is still held here by the position it is used in: gate G1d's
     word list is the owner's local file, and catches a name only if that list happens to carry it (see the
     module docstring)."""
