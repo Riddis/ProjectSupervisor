@@ -176,6 +176,18 @@ def test_g1b_a_file_that_cannot_be_decoded_is_a_violation_not_a_skip(tmp_path):
     assert any(f.rule == "G1b" and "decoded" in f.detail for f in report.violations), report.violations
 
 
+def test_g1b_an_undecodable_py_file_is_flagged_not_a_crash(tmp_path):
+    """G1a's own `ast.parse(p.read_text(...))` used to let `UnicodeDecodeError` propagate out of `check()`
+    uncaught (it only catches `SyntaxError`), aborting the whole gate before G1b's own undecodable-file finding
+    ever ran - on a `.py` file, the most common kind under the package."""
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"})
+    payload = "RENDER = 'https://render.mycompany.io/api'\n"
+    (root / "supervisor" / "other.py").write_bytes(payload.encode("utf-16"))
+    _, report = rules(root)                                   # must not raise
+    assert any(f.rule == "G1b" and f.path == "supervisor/other.py" and "decoded" in f.detail
+              for f in report.violations), report.violations
+
+
 # ---------------------------------------------------------------- G1c
 
 def test_g1c_refuses_vendor_names_outside_the_listed_files(tmp_path):
