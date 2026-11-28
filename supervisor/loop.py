@@ -1875,7 +1875,7 @@ class Supervisor:
         computed as if the loop's decision were still RUN.
 
         The reason named for each task is `why_not_runnable`'s own
-        — a computed sentence from the closed nine-code set, the same one the Overview and the task page read,
+        — a computed sentence from its own closed code set, the same one the Overview and the task page read,
         never a quoted note an agent wrote about something else. The item's own buttons are the choices that
         reason admits (`why_not_runnable.choices_for`), never the four legacy keywords: none of ACCEPT/REJECT/
         MODIFY/REDO does anything for "nothing can run"."""

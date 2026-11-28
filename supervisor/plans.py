@@ -630,11 +630,17 @@ def _patched_contract_refusals(i: int, t: Task, fields: dict, layout: Layout) ->
     deconfigured, a check a human wrote is outside the allow-list) is not made unpatchable by it.
 
     The patched contract is built by validating it, which is also how `tasks.patch_task` would see it (§2.2), so a
-    patch whose value is of the wrong type is RF-02 here rather than a failure at apply time."""
+    patch whose value is of the wrong type is RF-02 here rather than a failure at apply time. A patched `artifacts`
+    entry that escapes the project root is refused the same way, with `artifact_problems`' own message — the check
+    `create_task` already runs on the create side — rather than passing here and only failing once the applier's
+    own write-time check sees it, after the owner has approved the plan."""
     try:
         patched = Task.model_validate({**t.model_dump(mode="json"), **fields})
     except ValidationError as exc:
         return [_rf("RF-02", "I3 §1.2", i, "fields", _shape_message("patch_contract.fields", exc, layout))]
+    art_errors, _ = tasks_mod.artifact_problems([patched], root=layout.root)
+    if art_errors:
+        return [_rf("RF-02", "I3 §1.2", i, "fields.artifacts", _safe(art_errors[0], layout))]
     before = set(tasks_mod.contract_warnings([t], layout))
     return [_rf("RF-18", "I2 §1.2", i, "fields", _safe(w, layout))
             for w in tasks_mod.contract_warnings([patched], layout) if w not in before]
@@ -677,7 +683,14 @@ def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> lis
                            "patch_contract.fields.owned_paths must be a list of paths relative to the project "
                            "root"))
             return out
-        if EXCLUSIVE in new_paths and EXCLUSIVE not in old_paths:
+        if old_paths and not new_paths:
+            # Clearing a scope a task already has is a loosening whichever lane the task is on: a model-lane
+            # task would stall at apply once nothing bounds its dispatched write scope, and a non-writing lane
+            # would have its scope silently dropped. Checked ahead of the exclusive case below so an existing
+            # exclusive scope (`old_paths == [EXCLUSIVE]`) cleared to `[]`/`null` is caught here too, not only a
+            # bounded one.
+            out.append(_rf("RF-16", "I2 §1.2", i, "fields.owned_paths", "patch_contract clears an existing owned_paths"))
+        elif EXCLUSIVE in new_paths and EXCLUSIVE not in old_paths:
             out.append(_rf("RF-16", "I2 §1.2", i, "fields.owned_paths", "patch_contract widens owned_paths to exclusive"))
         elif old_paths and EXCLUSIVE not in old_paths:
             from ._vendor.contract import contained
@@ -851,9 +864,10 @@ def _param_refusals(op_index: int, name: str, value: Any, slot: dict, layout: La
         roots = slot.get("roots") or []
         try:
             inside = isinstance(value, str) and roots and contained(value, roots, layout.root)
-        except ValueError:
-            # A link anywhere in the path (`contained` -> `resolve`) is itself outside the contract's
-            # containment guarantee, not a crash: `validate()` never raises.
+        except (ValueError, OSError, TypeError):
+            # A link anywhere on the resolved chain (`contained` -> `resolve`) is the `ValueError` case; a name
+            # the platform itself rejects is an `OSError`; a value that is not a path at all is the `TypeError`
+            # `Path()` gives it. None of the three is a crash: `validate()` never raises.
             inside = False
         if not inside:
             out.append(_rf("RF-07", "I1 §1.2", op_index, field_path, f"{field_path!r} does not resolve inside its declared roots"))
