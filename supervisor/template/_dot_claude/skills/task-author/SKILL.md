@@ -52,6 +52,11 @@ Find the framework with the project's own environment, from the project folder a
   - **`{adapter: python, fn: <name>, params: {...}}`:** `<name>` is a function a project plugin registers in its
     `setup()` with `registry.python_job("<name>", fn)`. The function takes `(root, run_dir, **params)` and returns
     the same dict.
+  - **`{adapter: process|python, template: <id>, params: {...}}`:** `<id>` names an entry in the project's own
+    `config/job_templates.yaml` (never shipped by the framework; a fresh project's copy is a commented, empty
+    skeleton) instead of a literal `argv`/`fn`. Every such block is checked once, the moment it is written, against
+    the template's declared parameters; the result is stored as `job.preflight` and the task will not launch while
+    it is absent or failed (it shows as `preflight_failed`).
 - **`depends_on` and `phase`:** only what the task truly waits for. A phase whose gate is closed holds it.
 - **`human_approval`:** `required` only when the owner must look at this delivery. The owner answers APPROVE (or
   REJECT, MODIFY) in the inbox.

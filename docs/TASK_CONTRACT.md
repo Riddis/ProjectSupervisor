@@ -34,6 +34,48 @@ The **contract** fields (what the setup skill and the Senior PM write; `supervis
 | `needs` | optional: `{duration_min, network, resource, resumable}` (2.9.0, R-20) — what the work's delivery requires, matched against the dispatched lane's own declared capability data (`registry.capabilities`); an unknown key, or a value of the wrong type, is refused (RF-27). The owner may write it anywhere a contract is written (create, import, patch); a plan may declare it only on the task it creates (`create_task`'s own optional fields), never add it to one that already exists. Sticky like `owned_paths`: a refresh that omits it leaves it as it was; an explicit empty block clears it, reported as `needs_cleared` rather than refused |
 | `job` | optional: `{adapter, ...}` overrides the lane — `{adapter: python, fn, params}`, `{adapter: process, argv, timeout_s}` (it runs in the project root and ends by writing `result.json`, `{status, artifacts, notes}`, into the folder `$SUPERVISOR_RUN_DIR` names; a python `fn` is one a plugin registers with `registry.python_job(name, fn)` in its `setup()`), `{adapter: claude_cli, model?, effort?, tools?, prompt?/prompt_file?, write_scope?, timeout_s?, idle_timeout_s?}` (`timeout_s` = hard cap, `idle_timeout_s` = stop after this long quiet, 0 = never; defaults from routing.yaml `timeouts`), `{adapter: human, subject, summary, allowed_responses?, free_text?}` (ACCEPT, APPROVE or free text completes it; any other answer fails it with the answer as the note), `{adapter: claude_api, role?, api_credits?, max_tokens?}` (metered Messages API; `api_credits: true` opts this one task into the unattended switch's metered lane — see `docs/runbooks/claude_api.md`), or a plugin lane. **Writer rule, not a rule on the field** (2.9.0, R-11): the owner — any actor `gates.is_owner_actor` recognises (the CLI's `owner`, the Control Center's `owner-ui`, or any `owner-<channel>`) — may write any job block this way, including a literal `argv`, through a create, a seed import, a patch or `task.set_job`; a plan may write only `job.template` and typed `job.params` (never a literal command, never a first job on a task it did not create); nothing else may write one at all. `job` stays outside the contract fields above and never moves `contract_rev`: it names what the task runs, not the bar a delivery is judged against |
 
+### Job templates (`config/job_templates.yaml`)
+
+A project's own file (never shipped by the framework — a fresh project's copy is a commented, empty skeleton) that
+declares the executable line a `process`/`python` job may run by reference: `{adapter: process, template: <id>,
+params: {...}}` or `{adapter: python, template: <id>, params: {...}}` in place of a literal `argv`/`fn`. The file is
+`{version: 1, templates: {<id>: {adapter, argv|fn, may_be_set_by: [owner|plan, ...], params: {<name>: {type:
+path|enum|int|str|port, ...}}, probe?, timeout_s?, needs?, resumable?}}}`; a template whose `argv[0]` is a shell
+(`sh`, `bash`, `cmd`, `powershell`, `pwsh`, `zsh`) is refused unless it is owner-only (`may_be_set_by: [owner]`). A
+plan's `set_job` may only *reference* a template already in the file, and only one whose `may_be_set_by` includes
+`plan` — a plan never authors a template or a literal command.
+
+Every `process`/`python` job block is checked at the moment it is written — a seed import, a patch, `task.set_job`,
+or a plan — never at dispatch: an unknown template, an undeclared or wrongly-typed parameter, a path outside its
+declared roots, a port not on the allowed list, an unregistered python `fn`, or a secret-shaped parameter value is
+refused once, with its own code, instead of discovered by running it. The result is stored on the task as
+`job.preflight: {ok, at, template, probe_digest, detail}`, and the launch gate refuses to launch a `process`/`python`
+job whose stored preflight is absent, failed, or was recorded against a different job block (or a template whose own
+body has since changed) than the one now on disk — a task held this way reports `preflight_failed` as its
+`why_not_runnable` reason (below). A pre-release job block with no stored preflight is backfilled by a one-time
+sweep the first time the upgraded loop runs, so an older project is not stopped outright on upgrade day.
+
+### Resource claims (`needs.resource`)
+
+A named, exclusive resource a project declares under `config/routing.yaml`'s `resources:` section (the same section
+a machine-wide lease already lives under), each with its own `may_be_claimed_by` list (default `["owner"]`) saying
+who may write a `needs.resource` naming it — the owner may claim any declared resource; a plan may claim one only
+when its name's `may_be_claimed_by` includes `"plan"`, checked on the **effective** need (the task's own `needs`
+merged with its job template's), so a plan cannot reach an owner-only resource merely by selecting a template that
+declares it. Naming a resource `config/routing.yaml` does not declare is refused outright, for owner and plan alike.
+While a task holding a claim is running, another task declaring the same resource is held at the launch gate — not
+dispatched and not spent — reported as `resource_claimed`, naming the resource and its current holder.
+
+### Typed choices (inbox)
+
+An inbox item may carry `choices`: typed buttons, each `{id, effect, preconditions?}`, checked when the item is
+created against the exact operation(s) this release can apply (one or several plan operations as a single
+journalled plan, or one owner-only effect) — never prose a caller writes beside it. Each choice's shown `label` and
+`detail` are always derived from its own effect, never from whatever text the caller passed; `answer()` refuses a
+choice the item does not offer, or one whose `choices_digest` is stale (the item's own operand changed underneath
+it), on the typed-button path exactly as on the plain keyword path, since both name the same choice. Free text typed
+alongside a choice is kept as a comment and never becomes an effect on its own.
+
 Since 1.13.0 `task import` (and its `--dry-run`), `task create` and `supervisor check` also **warn** about a
 contract the project cannot serve: an `owner_role` or `reviewer` routing does not configure or has made inactive, a
 check outside `verification.allowed_test_commands`, and a `job` whose adapter or python `fn` neither the framework

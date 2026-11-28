@@ -1,0 +1,28 @@
+# Job templates: the executable lines a `process`/`python` job may run by reference instead of a literal `argv`/
+# `fn`. This file is project data the framework never ships filled in: no command, no resource name and no release
+# step belongs here, only the shape a project fills in for its own work. Commented out below is that shape; nothing
+# here is active until the project uncomments and completes it, and `supervisor.preflight` checks every job block
+# written against whichever templates this file then declares.
+#
+# version: 1
+# templates:
+#   <template id>:                    # referenced from a task's job block as {template: <template id>, params: {...}}
+#     adapter: process                # or: python
+#     may_be_set_by: [owner]          # list of "owner"/"plan"; a plan may select only a template that names "plan"
+#     # argv: ["<interpreter or executable>", "<fixed arg>", "{<param name>}"]   # process only; one slot per element
+#     # fn: "<registered python job name>"                                       # python only
+#     # probe: ["<executable>", "--check"]           # process only; optional: run once, in a scratch directory,
+#     #                                               # before the job's own preflight passes
+#     # timeout_s: 300                                # optional ceiling this template's own jobs may not exceed
+#     # resumable: false                               # optional: whether this recipe's own job can resume a crash
+#     # needs: {duration_min: 5, network: false, resource: null}   # optional: what the work needs, matched against
+#     #                                                            # the dispatched lane's own declared capability data
+#     params:
+#       <param name>:
+#         type: str                   # one of: path, enum, int, str, port
+#         # roots: ["."]              # path only: the parameter must resolve inside one of these roots
+#         # must_exist: true          # path only: false for a parameter naming something a later job writes
+#         # values: ["a", "b"]        # enum only: the only values accepted
+#         # min: 0                    # int only
+#         # max: 100                  # int only
+#         # allowed: [8080]           # port only: the only ports accepted
