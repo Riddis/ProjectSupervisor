@@ -379,8 +379,17 @@ def permitted(command: str, allowed: list[str]) -> bool:
     whichever of `python -m ruff check` / `ruff check` each one spells (R-13). A command carrying any token in
     `NO_EVIDENCE_TOKENS` is refused outright, before the allow-list is even consulted: it would only report a
     version, print help, list what it would run, rewrite files instead of checking them, or (ruff's
-    `--exit-zero`/`-e`) exit 0 regardless of what it finds, whichever allow-listed tool it otherwise names."""
-    argv = test_argv(command)
+    `--exit-zero`/`-e`) exit 0 regardless of what it finds, whichever allow-listed tool it otherwise names.
+    Total, never raising: `test_argv`'s `shlex.split` chokes on an unclosed quote, and an apostrophe inside
+    ordinary prose (`"the team's own..."`) is exactly that — one quote character with no partner later in the
+    string — so an unparsable `command` is simply not permitted, the same answer a parsable one outside the
+    allow-list gets. `run_declared_tests` asks `test_argv` itself, in its own try/except, before it ever reaches
+    this call, so its "unparsable command" message is unaffected; the two callers with no such guard of their
+    own (`plans._resolves`, `tasks.py`'s contract lint) get a plain False instead of an exception."""
+    try:
+        argv = test_argv(command)
+    except ValueError:
+        return False
     if not argv or any(re.search(r"[;&|<>`$]", a) for a in argv):   # no shell operators, even though no shell runs it
         return False
     if _no_evidence_token(argv) is not None:
@@ -493,13 +502,13 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             ok = False
             continue
         try:
-            allowed_here = permitted(command, allowed)
-        except ValueError as exc:               # shlex chokes on an unclosed quote: a failed observation, not a crash
+            argv = test_argv(command)            # shlex chokes on an unclosed quote: a failed observation, not a crash
+        except ValueError as exc:
             results.append({"command": command, "exit_code": None, "error": f"unparsable command: {exc}"[:300]})
             ok = False
             continue
-        if not allowed_here:
-            token = _no_evidence_token(test_argv(command))
+        if not permitted(command, allowed):
+            token = _no_evidence_token(argv)
             if token is not None:
                 results.append({"command": command, "exit_code": None,
                                 "error": f"command carries the no-evidence flag {token!r}, refused before the "

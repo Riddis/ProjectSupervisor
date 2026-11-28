@@ -33,7 +33,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -371,18 +370,19 @@ def _redacted_reason(reason: Any, layout: Layout) -> Any:
 
 # ----------------------------------------------------------------------- normalisation (§1.3), closed
 
-def _resolves(first_token: str) -> bool:
-    if not first_token:
-        return False
-    if Path(first_token).is_file():
-        return True
-    return shutil.which(first_token) is not None
+def _resolves(command: str, layout: Layout) -> bool:
+    """Whether `command` is a real command rather than prose: the sole test is the project's own allow-list
+    (`supervisor.verify`, resolved from `layout`, never the process's own PATH or its own working directory) —
+    the same allow-list verification itself runs a declared command against, so a `checks` entry is read as
+    executable here exactly when it would also be accepted there."""
+    from . import verify
+    return verify.permitted(command, verify.allowed_test_commands(layout))
 
 
-def _normalise_fields(fields: dict, op_index: int, normalised: list[dict],
+def _normalise_fields(fields: dict, op_index: int, normalised: list[dict], layout: Layout,
                       existing_tests: list[str] | None = None,
                       existing_checks: list[Check] | None = None) -> dict:
-    """`checks_to_tests`: a `checks` entry whose first token resolves to nothing executable moves to `tests`.
+    """`checks_to_tests`: a `checks` entry that is not an allow-listed command moves to `tests`.
     `existing_tests` (the task's current contract, for `patch_contract` only) is the base the moved entries join
     when the operation's own `fields` does not already state `tests` — so the move itself never trips RF-16 by
     discarding what the contract already carries.
@@ -397,8 +397,7 @@ def _normalise_fields(fields: dict, op_index: int, normalised: list[dict],
     kept, moved = [], []
     for c in checks:
         command = c.get("command") if isinstance(c, dict) else c
-        first = str(command or "").split()[0] if str(command or "").strip() else ""
-        (moved if not _resolves(first) else kept).append(c)
+        (moved if not _resolves(str(command or ""), layout) else kept).append(c)
     if not moved:
         return fields
     seen = {_check_tuple(c) for c in kept}
@@ -452,7 +451,7 @@ def _normalise_dependency_op(op: dict, op_index: int, tasks: dict[str, Task], no
     return op
 
 
-def normalise(doc: dict, tasks: dict[str, Task]) -> tuple[dict, list[dict]]:
+def normalise(doc: dict, tasks: dict[str, Task], layout: Layout) -> tuple[dict, list[dict]]:
     """(the normalised document, the normalisations applied) — the closed list of §1.3, reported and never counted
     as a refusal. Called once, before any refusal is computed, so every refusal check sees the normalised form."""
     normalised: list[dict] = []
@@ -467,11 +466,11 @@ def normalise(doc: dict, tasks: dict[str, Task]) -> tuple[dict, list[dict]]:
             op = _normalise_dependency_op(op, i, tasks, normalised)
         if op.get("op") == "patch_contract" and isinstance(op.get("fields"), dict):
             target = tasks.get(op.get("task"))
-            op["fields"] = _normalise_fields(op["fields"], i, normalised,
+            op["fields"] = _normalise_fields(op["fields"], i, normalised, layout,
                                              existing_tests=list(target.tests) if target is not None else None,
                                              existing_checks=list(target.checks) if target is not None else None)
         if op.get("op") == "create_task" and isinstance(op.get("task"), dict):
-            op["task"] = _normalise_fields(op["task"], i, normalised)
+            op["task"] = _normalise_fields(op["task"], i, normalised, layout)
         out_ops.append(op)
     doc = dict(doc)
     doc["operations"] = out_ops
@@ -963,7 +962,7 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
     if refusals:
         return PlanReport(), [r.as_dict() for r in refusals]
 
-    normalised_doc, normalised = normalise(doc, tasks)
+    normalised_doc, normalised = normalise(doc, tasks, layout)
     ops = normalised_doc.get("operations") or []
     templates = _load_templates(layout)
     subject_id = normalised_doc["subject"]["task"]
@@ -1405,7 +1404,7 @@ def propose(layout: Layout, doc: dict, by: str = "diagnosis", proposer_role: str
     if existing is not None:
         return existing
     tasks_now = tasks_mod.load_all(layout)
-    normalised_doc, _ = normalise(doc, tasks_now)
+    normalised_doc, _ = normalise(doc, tasks_now, layout)
     report, refusals = validate(doc, layout, tasks=tasks_now)
     base = {"plan_schema": doc.get("plan_schema"), "id": plan_id, "subject": doc.get("subject"),
             "reason": _redacted_reason(doc.get("reason"), layout), "expected_rev": doc.get("expected_rev"),
@@ -1440,7 +1439,7 @@ def revise(layout: Layout, plan_id: str, doc: dict, by: str) -> dict:
     if existing.get("status") != "refused":
         raise PlanError(f"plan {plan_id!r} is {existing.get('status')!r}, not refused; nothing to revise")
     tasks_now = tasks_mod.load_all(layout)
-    normalised_doc, _ = normalise(doc, tasks_now)
+    normalised_doc, _ = normalise(doc, tasks_now, layout)
     report, refusals = validate(doc, layout, tasks=tasks_now)
     revision_entry = {"at": store.now_iso(), "session": by, "operations": existing.get("operations"),
                       "refusals": existing.get("refusals"),
