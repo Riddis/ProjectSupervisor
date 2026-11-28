@@ -1,11 +1,23 @@
-"""R-28 (last bullet): the framework repository cited another project's own records as evidence inside comments
+"""The framework repository cited another project's own records as evidence inside comments
 and docstrings -- a decision id (`D-0NN`), an inbox or issue id (`H-0NN`/`OT-0NN`/`I-0NN`), a task or attempt id
 (`T<phase>-<nn>`, two or three digits, phase 1 and up), a plan or review document's bare filename
 (`RECOVERY_PLAN.md`, `docs/plan/LONG_WORK.md`, `ATTEMPT_MODEL.md`, `CONTRIBUTOR_RULING.md`,
 `RELEASE_REVIEW_*.md`, `REVIEW_PROMPT_*.md`, `FRAMEWORK_REVIEW_*.md`, `RELEASE_RECORD*.md`,
 `docs/plan/PHASE<n>.md`, and similar), or a record's own path (`docs/releases/<release>/<finding>.md`,
-`docs/plan/<DOCUMENT>.md`). None of those records live in this repository (D-005): the framework repository
-never holds another project's files or information, including a pointer into them.
+`docs/plan/<DOCUMENT>.md`). None of those records live in this repository: the framework repository never holds
+another project's files or information, including a pointer into them.
+
+Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
+review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`), and a phrase naming a
+specific past review round (`review 1.12.0 R1`, `the 2.8.0 round-2 review`, `the framework review`). Each of these
+was a citation like "(R-10)" or "(review 1.12.0 R1)" beside a plain-English statement of the same rule; the fix
+removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
+defines and documents itself (`RF-nn`, `F9`, a gate name) is not one of these -- it is this repository's own,
+versioned vocabulary, not a pointer into another project's private review history; `supervisor.plans.REFUSAL_RULES`
+and `docs/TASK_CONTRACT.md`'s own table (held equal by a test in `tests/test_plans.py`) are what make it safe to
+keep. A shipped `CHANGELOG.md` entry for a released version is never rewritten for these three shapes (rewriting
+published history is its own, separate decision); only the `## Unreleased` section is scanned for them, the one
+part of the file this release still owns.
 
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
@@ -60,6 +72,7 @@ import supervisor
 REPO_ROOT = Path(supervisor.__file__).resolve().parent.parent
 TEMPLATE_SAMPLES = REPO_ROOT / "supervisor" / "template" / "agents" / "schemas"
 THIS_FILE = Path(__file__).resolve()
+CHANGELOG = (REPO_ROOT / "CHANGELOG.md").resolve()
 
 TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json"}
 
@@ -77,6 +90,27 @@ DOC_NAME = re.compile(
 # planning records of the project that commissions this framework's development. `docs/plan/PROJECT_PLAN.md` is
 # the one exception and is allow-listed below: it is the documented path a *new* project writes its own plan to.
 RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][\w.\-]*\.md)")
+
+# A review-finding id: a project's own review numbers a specific finding, never defined anywhere in this
+# repository. `R-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review used. A
+# refusal *code* (`RF-\d+`) never matches this pattern -- the letter before the hyphen is never bare `R` -- so it
+# needs no exclusion: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
+FINDING_ID = re.compile(r"\bR-\d+\b|\bP\d+-R\d+-\d+\b|\bP\d+-\d+\b")
+# A design-section citation: "<letter><digit> §<n>[.<n>...]" names a section of a design document that lives only
+# in a project's own planning tree -- this repository's bare "(§1.3)" self-references its *own* numbered
+# docstring sections (defined in the same file) and is not this shape.
+DESIGN_SECTION = re.compile(r"\b[A-Z]\d+\s*§\d+(?:\.\d+)*\b")
+# A phrase naming a specific past review round: a version-scoped review ("review 1.12.0 R1", "release review
+# 2.2.0", "the 2.7.0 review"), a round-scoped one with no version ("round-2 review"), or the one-off "the
+# framework review" -- each a pointer into a review document that lives only in a project's own history, never
+# in this repository.
+NAMED_REVIEW = re.compile(
+    r"(?i:(?:release\s+)?review\s+\d+\.\d+\.\d+(?:\.\d+)?"
+    r"|\d+\.\d+\.\d+(?:\.\d+)?\s+round[- ]?\d+\s+review"
+    r"|\d+\.\d+\.\d+(?:\.\d+)?\s+review\b"
+    r"|round[- ]?\d+\s+review"
+    r"|the framework review)"
+)
 
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
 # used in, each read as "whoever owns this must be a role or a thing this repository names, never a nickname".
@@ -142,15 +176,35 @@ def _repo_files() -> list[Path]:
     return files
 
 
+def _changelog_unreleased_end_line() -> int:
+    """The line number of the first version header after `## Unreleased` -- everything from there on is a
+    shipped release's own history, never rewritten for a citation inside it (see the module docstring)."""
+    lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines, 1):
+        if line.startswith("## ") and "Unreleased" not in line:
+            return i
+    return len(lines) + 1
+
+
 def _scan() -> list[str]:
     hits = []
+    changelog_cutoff = _changelog_unreleased_end_line()
     for p in _repo_files():
         rel = p.relative_to(REPO_ROOT).as_posix()
         try:
             text = p.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        is_changelog = p.resolve() == CHANGELOG
         for no, line in enumerate(text.splitlines(), 1):
+            shipped_changelog_history = is_changelog and no >= changelog_cutoff
+            if not shipped_changelog_history:
+                for m in FINDING_ID.finditer(line):
+                    hits.append(f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
+                for m in DESIGN_SECTION.finditer(line):
+                    hits.append(f"{rel}:{no}: a design-section citation {m.group(0)!r}: {line.strip()!r}")
+                for m in NAMED_REVIEW.finditer(line):
+                    hits.append(f"{rel}:{no}: a phrase naming a review, {m.group(0)!r}: {line.strip()!r}")
             for m in TASK_ID.finditer(line):
                 if not _is_allowed_task_id(m.group(0)):
                     hits.append(f"{rel}:{no}: task id {m.group(0)!r}: {line.strip()!r}")
@@ -179,14 +233,16 @@ def _scan() -> list[str]:
 
 
 def test_the_framework_repository_cites_no_other_project_history():
-    """D-005: the framework repository never holds another project's files or information. A task id, a
-    decision id, an inbox or issue id, a plan/review document's filename or path, or a named identity credited
-    with a record, found anywhere in this repository (excluding the sample data under
-    `supervisor/template/agents/schemas/` and this test's own file), is a pointer into a record that lives only
-    in that other project's own state -- never something this repository may cite as its own evidence. Every one
-    of these was once a citation like "(RECOVERY_PLAN.md section 3.3, D-027 decision 9)" or "<Name>'s probe"
-    beside a plain-English statement of the same rule; the fix removes the citation and keeps the rule. A name
-    this test cannot name is still held here by the position it is used in: gate G1d's word list is the owner's
-    local file, and catches a name only if that list happens to carry it (see the module docstring)."""
+    """The framework repository never holds another project's files or information. A task id, a decision id, an
+    inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
+    a phrase naming a specific past review round, or a named identity credited with a record, found anywhere in
+    this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
+    and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
+    only in that other project's own state -- never something this repository may cite as its own evidence.
+    Every one of these was once a citation like "(RECOVERY_PLAN.md section 3.3, decision 9)" or "<Name>'s probe"
+    or "(review 1.12.0 R1)" beside a plain-English statement of the same rule; the fix removes the citation and
+    keeps the rule. A name this test cannot name is still held here by the position it is used in: gate G1d's
+    word list is the owner's local file, and catches a name only if that list happens to carry it (see the
+    module docstring)."""
     hits = _scan()
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)

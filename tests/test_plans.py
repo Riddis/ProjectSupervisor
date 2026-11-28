@@ -297,8 +297,8 @@ def test_rf18_contract_refused(layout):
     assert_only(refusals, "RF-18")
 
 
-# ------------------------------------------------------------------ P2-2: a created task's owned_paths stays inside
-# the project root (P2-2) — `tasks.check_new` has no containment rule for `owned_paths`,
+# ------------------------------------------------------------------ a created task's owned_paths stays inside
+# the project root — `tasks.check_new` has no containment rule for `owned_paths`,
 # only for `artifacts`, so a plan's create_task could declare a write scope above the root.
 
 @pytest.mark.parametrize("bad", ["../sibling", "C:/Windows", "/etc", "..\\x"])
@@ -324,7 +324,7 @@ def test_create_task_owned_paths_inside_the_root_is_accepted(layout, good):
     assert refusals == [], refusals
 
 
-# ------------------------------------------------------------------ P2-R2-1: a patch is checked against the
+# ------------------------------------------------------------------ a patch is checked against the
 # project root too, not only a created task's own (round 2, §4.1): `_monotonicity_refusals`'s `owned_paths`
 # branch checked a patched value for containment only when the task's *old* scope was already non-empty and
 # non-exclusive — a task the same plan creates has `owned_paths == []` (the default), so neither branch ran and
@@ -339,7 +339,7 @@ _P2_R2_1_GOOD = ["x", "x/y.txt", "a/b/c", "not/yet/created", "..x", "x..", "x/..
                  "dir.with.dots/file", "a b/c d.txt"]
 
 
-# ------------------------------------------------------------------ P3-R2-6: a plan's create_task gives a
+# ------------------------------------------------------------------ a plan's create_task gives a
 # created task's `artifacts` the same traversal check `owned_paths` already has — `artifact_problems`
 # (supervisor/tasks.py:394) still read `".." in Path(a).parts`, invisible to a `\`-joined traversal on a POSIX
 # worker, so a plan could declare one where `owned_paths`'s own `..\x` is already refused (`020d6a1`). `Path`
@@ -429,9 +429,9 @@ def test_patch_contract_owned_paths_on_an_existing_scope_is_still_rf16(layout):
                                  TypeError("argument should be a str, not NoneType")])
 def test_rf16_monotonicity_owned_paths_contained_raising_returns_a_refusal_not_an_exception(
         layout, monkeypatch, exc):
-    """P3-R2-2: `_monotonicity_refusals`'s own `contained(p, old_paths)` call (the record's own named follow-up
-    to P2-3) must not let what `resolve()` can refuse out of `validate()` — `validate()`'s own contract is
-    "never raises". A link on the chain is the `ValueError` P2-3 names; a name the platform itself rejects is an
+    """`_monotonicity_refusals`'s own `contained(p, old_paths)` call (the record's own named follow-up
+    to this rule) must not let what `resolve()` can refuse out of `validate()` — `validate()`'s own contract is
+    "never raises". A link on the chain is the `ValueError` this rule names; a name the platform itself rejects is an
     `OSError`; a `TypeError` is what `Path()` gives a value that is not a path at all, which the shape screen
     above this branch already keeps away from here — guarded anyway, so this call site does not depend on it."""
     from tests.conftest import make_task
@@ -883,7 +883,7 @@ def test_owner_only_effect_does_not_truncate_the_refusal_list(layout):
     assert "RF-22" in codes(refusals), "the held subject is reported too, not suppressed by the owner-only effect"
 
 
-# ------------------------------------------------------------------ P2-1: `reason` is screened like an
+# ------------------------------------------------------------------ `reason` is screened like an
 # operation's own values — RF-21 scans `operations` only (`_secret_shaped_refusals`); `reason` is free prose
 # outside them, and `propose()`/`revise()` used to write it to disk, into a replayed read, and into the owner's
 # inbox summary unscreened.
@@ -953,7 +953,7 @@ def test_a_secret_shaped_reason_is_screened_out_of_the_owner_approval_summary(la
 
 
 def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_string_one(layout):
-    """P3-R2-1: `_redacted_reason` passed any non-`str` value through unchanged and `_envelope_refusals` does not
+    """`_redacted_reason` passed any non-`str` value through unchanged and `_envelope_refusals` does not
     type `reason`, so a list-shaped `reason` carrying the same secret-shaped text was stored, replayed and quoted
     verbatim — the non-string lookalike of the shape the cases above close for a string `reason`. The ruling
     above is redact, not refuse, so a non-string `reason` is screened the same way, not a new refusal."""
@@ -962,7 +962,7 @@ def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_str
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"actions": ["a2"]}}])
     doc["reason"] = [f"token {SECRET} leaked"]
-    assert plans.propose(layout, doc)["status"] == "awaiting_approval", "redact, not refuse — the P2-1 ruling"
+    assert plans.propose(layout, doc)["status"] == "awaiting_approval", "redact, not refuse — the same ruling as above"
     on_disk = (layout.state / "plans" / "T1.d1.yaml").read_text(encoding="utf-8")
     assert SECRET not in on_disk, "a list-shaped reason reached state/plans/<id>.yaml with its secret"
     reloaded = plans.load_plan(layout, "T1.d1")
@@ -971,3 +971,49 @@ def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_str
     item = inbox_mod.load(layout, out["owner_item"])
     text = item["summary"] + (item.get("detail") or "")
     assert SECRET not in text, "a list-shaped reason reached the owner's inbox item"
+
+
+# ------------------------------------------------------------------ the refusal-code table: every code this
+# repository can produce is documented, and the two tables agree
+
+def _rf_codes_in_repo() -> set[str]:
+    """Every `RF-nn` the framework's own code or tests can actually produce -- a plain text scan, not only
+    `plans.REFUSAL_RULES`, so a code `needs.py`/`timeouts.py`/`commands.py`/`models/task.py` raises without going
+    through `plans._rf` is still counted."""
+    import re
+    code = re.compile(r"\bRF-\d+\b")
+    found: set[str] = set()
+    from pathlib import Path
+    pkg_root = Path(store.__file__).resolve().parent  # supervisor/
+    for py in pkg_root.rglob("*.py"):
+        if "template" in py.parts:
+            continue
+        try:
+            text = py.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        found |= set(code.findall(text))
+    return found
+
+
+def _rf_table_in_docs() -> set[str]:
+    """The `RF-nn` column of docs/TASK_CONTRACT.md's own "Recovery plan refusal codes" table."""
+    import re
+    from pathlib import Path
+    doc = Path(store.__file__).resolve().parent.parent / "docs" / "TASK_CONTRACT.md"
+    text = doc.read_text(encoding="utf-8")
+    return set(re.findall(r"^\|\s*(RF-\d+)\s*\|", text, re.MULTILINE))
+
+
+def test_every_refusal_code_this_repository_can_produce_is_documented():
+    """PI-06: a refusal code used throughout the framework with no table of the codes anywhere in the repository
+    is a reader's dead end. `docs/TASK_CONTRACT.md`'s "Recovery plan refusal codes" table, `plans.REFUSAL_RULES`
+    and every `RF-nn` the code can actually raise are held equal here, so adding a code without documenting it
+    fails this test rather than a reader's later search."""
+    in_repo = _rf_codes_in_repo()
+    documented = _rf_table_in_docs()
+    assert in_repo <= documented, f"RF codes raised but not documented: {sorted(in_repo - documented)}"
+    assert set(plans.REFUSAL_RULES) <= documented, \
+        f"plans.REFUSAL_RULES codes missing from the docs table: {sorted(set(plans.REFUSAL_RULES) - documented)}"
+    assert documented <= in_repo, \
+        f"documented codes nothing in the repository actually raises: {sorted(documented - in_repo)}"
