@@ -265,7 +265,14 @@ def check_literals(root: Path, files: list[Path], cfg: dict, user_names: list[st
         rel = _rel(root, p)
         try:
             text = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+        except OSError:
+            continue
+        except UnicodeDecodeError:
+            # A file in an unexpected encoding (UTF-16, a stray Latin-1 byte, …) used to pass unseen: the one
+            # place left that could carry a drive path or a real host and never be read. It cannot be
+            # line-scanned, so it is flagged once here rather than silently skipped by every rule that reads
+            # file contents.
+            out.append(Finding("G1b", rel, 0, "", "cannot be decoded as UTF-8 (wrong or mixed encoding)"))
             continue
         for no, line in enumerate(text.splitlines(), 1):
             hits: list[tuple[str, str]] = []

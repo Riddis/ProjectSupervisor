@@ -51,8 +51,8 @@ text = 'D:\path\to\Supervisor'
 # review cross-vendor rule, cost categories), the Control Center's lane styling and the template config and docs.
 # A new file on the list is a reviewed change; a listed file that stops naming any is reported for removal.
 terms = [
-  "anthropic", "openai", "claude", "codex", "chatgpt", "gpt", "sonnet", "opus", "haiku",
-  "gemini", "llama", "ollama", "mistral", "qwen", "deepseek",
+  "anthropic", "openai", "claude", "codex", "chatgpt", "gpt", "sonnet", "opus", "haiku", "fable",
+  "gemini", "llama", "ollama", "mistral", "qwen", "deepseek", "grok", "gemma", "phi", "kimi", "glm",
 ]
 files = [
   "supervisor/_vendor/contract.py",

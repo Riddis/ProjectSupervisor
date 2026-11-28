@@ -527,7 +527,7 @@ def test_a_configured_pattern_under_a_builtin_name_with_a_different_regex_is_fla
     assert "anthropic_api_key" in shadowed[0] and "not-the-builtin-shape" in shadowed[0]
     builtin_regex = next(s["regex"] for s in policy.DEFAULTS["secrets"]["patterns"]
                          if s["name"] == "anthropic_api_key")
-    assert builtin_regex in shadowed[0]
+    assert repr(builtin_regex) in shadowed[0]
 
 
 def test_a_configured_pattern_under_a_builtin_name_with_the_same_regex_is_silent(layout):

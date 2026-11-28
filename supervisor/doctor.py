@@ -256,14 +256,18 @@ def check_plugin_imports(layout: Layout) -> Check:
 
 def check_policy(layout: Layout) -> Check:
     """config/policy.yaml entries the floor rejected (supervisor.policy.config_problems): each one is a value the
-    owner wrote that is NOT in effect."""
+    owner wrote that is NOT in effect. WARN when a configured secret pattern shares a built-in's name with a
+    different regex (supervisor.policy.shadowed_pattern_names): both are active, which is rarely what was meant."""
     from . import policy
     try:
         problems = policy.config_problems(layout)
+        shadowed = policy.shadowed_pattern_names(layout)
     except Exception as exc:                                # noqa: BLE001 - report, never crash doctor
         return Check("policy", False, f"policy unreadable: {exc}"[:300])
     if problems:
         return Check("policy", False, "; ".join(problems)[:300])
+    if shadowed:
+        return Check("policy", True, "; ".join(shadowed)[:300], warn=True)
     return Check("policy", True, f"{policy.CONFIG_NAME} ok (built-in floor" + (" + project values)" if (layout.config / policy.CONFIG_NAME).exists() else " only)"))
 
 
