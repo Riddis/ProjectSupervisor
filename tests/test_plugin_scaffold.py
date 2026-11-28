@@ -120,6 +120,19 @@ def test_the_generated_package_passes_g5_and_its_own_suite(tmp_path, monkeypatch
     assert " passed" in suite.stdout and "test_conformance" in (dist / "tests" / "test_conformance.py").name
 
 
+def test_a_freshly_generated_package_passes_its_own_conformance_test_unaided(tmp_path, monkeypatch):
+    """The generated `tests/test_conformance.py` runs `supervisor plugin check` in a subprocess of its own,
+    against a fresh temporary project that never heard of this package. With nothing simulating an install (no
+    site-packages copy, no PYTHONPATH naming the generated package's own folder), that subprocess cannot import
+    it unless the test sets the import path itself."""
+    dist = scaffold_package(tmp_path, monkeypatch)
+    env = {**os.environ, "PYTHONPATH": str(FRAMEWORK)}
+    suite = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                            str(dist / "tests" / "test_conformance.py")],
+                           cwd=str(dist), env=env, capture_output=True, text=True, timeout=300, check=False)
+    assert suite.returncode == 0, suite.stdout[-3000:] + suite.stderr[-2000:]
+
+
 @pytest.mark.parametrize("name", ["Bad-Name", "1st", "with space"])
 def test_an_invalid_identity_is_refused(tmp_path, monkeypatch, name):
     monkeypatch.chdir(tmp_path)

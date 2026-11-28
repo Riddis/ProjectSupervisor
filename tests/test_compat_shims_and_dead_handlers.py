@@ -194,3 +194,16 @@ def test_the_generic_command_path_still_works_for_both_handlers(stamped):
     out2 = commands.submit_or_apply(stamped, "issue.resolve",
                                     {"issue_id": issue["id"], "resolution": "fixed by hand"}, actor="owner")
     assert out2.get("ok") and out2["result"]["status"] == "resolved"
+
+
+def test_checkpoint_retry_now_has_a_cli_entry_point(stamped):
+    """A third queued command of the same shape as the two above: a retry exists only as a handler, with no CLI
+    verb of its own."""
+    make_task(stamped, "T", status="IN_PROGRESS", owned_paths=["x"], artifacts=["x"])
+    tasks.record_delivery(stamped, "T", "a" * 64, actor="loop", paths=["x"])
+    tasks.set_status(stamped, "T", "COMPLETE", actor="owner", note="force", force=True)
+    r = runner.invoke(app, ["checkpoint", "retry", "T"])
+    assert r.exit_code == 0, r.output
+
+    out = commands.submit_or_apply(stamped, "checkpoint.retry", {"task_id": "T"}, actor="owner")
+    assert out.get("ok"), out

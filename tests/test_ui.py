@@ -542,6 +542,22 @@ def test_settings_validated_edit(layout, auth_client, tmp_path):
     assert "flash=error" in r3.headers["location"]
 
 
+def test_settings_page_has_a_lane_reset_control(auth_client):
+    """`lane.reset` has a CLI verb; this is the Control Center route beside it, for an owner who is not at a
+    terminal."""
+    r = auth_client.get("/settings")
+    assert r.status_code == 200
+    assert "/settings/lane-reset" in r.text
+
+    r2 = post(auth_client, "/settings/lane-reset", lane="claude_cli")
+    assert r2.status_code == 303
+    assert "flash=applied" in r2.headers["location"], r2.headers["location"]
+
+    r3 = post(auth_client, "/settings/lane-reset", lane="not-a-real-lane")
+    assert r3.status_code == 303
+    assert "flash=error" in r3.headers["location"], r3.headers["location"]
+
+
 # --------------------------------------------------------------------- chat
 
 
