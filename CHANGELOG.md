@@ -173,6 +173,19 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   call that fails or times out while reading HEAD is told apart from "no such path there" instead of being read
   as the same thing — a checkpoint-created path is no longer deleted when git itself cannot be asked.
 
+- **Fixed: `gate.set` no longer creates an undefined gate, and a gate already PASSED can no longer be silently
+  re-stamped.** Setting a gate id the record did not already declare used to write one on the spot, PASSED, for
+  any actor — opening any phase that named it with none of that gate's own requirement flags ever in force.
+  `gate.set` now refuses a gate id the record does not define, with nothing written. Separately, passing a gate
+  that is already PASSED used to overwrite its recorded `passed_at`/`passed_by` with the new call's, discarding
+  the first pass with no trace; `gate.set` now refuses a second PASSED on a gate already PASSED, leaving its
+  recorded time and actor untouched — every other status transition, into or out of PASSED, still moves exactly
+  as before, and an operator who genuinely needs to re-pass a gate moves it to OPEN or FAILED first, then passes
+  it again. Last, an evidence entry that does not resolve to a real path under the project root used to go
+  unexamined; it is still accepted as recorded (evidence is free text and a URL is a legal entry), but the gate
+  record now carries a warning naming which entry could not be found and why. The owner-acknowledgement rules
+  (`owner_ack_required`, `is_owner_actor`) are unchanged.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a
