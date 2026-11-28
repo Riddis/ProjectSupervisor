@@ -74,7 +74,7 @@ def diag_records(layout, tid):
 
 def test_exhausted_retries_dispatch_one_manager_diagnosis_not_an_owner_item(layout, fake_claude, monkeypatch, tmp_path):
     """The fake manager is held while the stopped task is checked: without the hold it could answer, and the same
-    loop iteration ingest its requeue (the task READY again), before the assertions ran (review 1.10.1 F4)."""
+    loop iteration ingest its requeue (the task READY again), before the assertions ran."""
     release = tmp_path / "release-diagnosis"
     monkeypatch.setenv("FAKE_DIAGNOSIS_HOLD", str(release))
     failing_task(layout, "T")
@@ -88,7 +88,7 @@ def test_exhausted_retries_dispatch_one_manager_diagnosis_not_an_owner_item(layo
         # the diagnosis job reads only: review lane confinement, no ownership, no snapshot
         assert gate.owned_for(tasks.load(layout, "T"), "claude_cli", "diagnosis") == []
         # a replayed escalation (same signature, same level) spends no second diagnosis: dispatch() reuses the
-        # existing record (round-3 review F7 — the caller must be able to tell "already dispatched" apart from
+        # existing record (the caller must be able to tell "already dispatched" apart from
         # "lane unavailable"), it never returns None for one that is in fact already running.
         reused = diagnosis.dispatch(sup, tasks.load(layout, "T"), "verification", "x", recs[0]["diag_signature"], "manager", "I-001")
         assert reused is not None and reused["attempt_id"] == recs[0]["attempt_id"]

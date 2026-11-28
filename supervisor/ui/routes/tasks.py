@@ -205,7 +205,7 @@ def requeue(task_id: str, request: Request, csrf_token: str = Form(...), layout:
 def approve(task_id: str, request: Request, digest: str = Form(...), response: str = Form("ACCEPT"),
             note: str = Form(""), csrf_token: str = Form(...), layout: Layout = Depends(require_auth)):
     """Owner approval of the digest the form was rendered for, not whatever is current when it arrives: the page
-    carries its own digest back (R-05), and task.approve refuses when that no longer matches the task's current
+    carries its own digest back, and task.approve refuses when that no longer matches the task's current
     delivery, so a page left open through a newer delivery cannot approve bytes nobody looked at."""
     require_csrf(request, csrf_token)
     t = _get_task(layout, task_id)

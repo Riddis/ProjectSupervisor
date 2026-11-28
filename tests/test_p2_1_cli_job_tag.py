@@ -1,9 +1,9 @@
-"""P2-1 (round 1 of the 2.7.0 release review): R-19's job tag must reach every CLI verb that queues a command, not
-only `supervisor cmd`. With `SUPERVISOR_ATTEMPT` set and the state lock held (as a running loop holds it), each of
+"""A job tag must reach every CLI verb that queues a command, not only `supervisor cmd`. With
+`SUPERVISOR_ATTEMPT` set and the state lock held (as a running loop holds it), each of
 `task note`, `task set-status`, `task import`, `task deliver`, `task approve`, `task advance`, `issue resolve` and
 `cmd` (the control, already covered before this fix) must queue its command tagged `{"kind": "job", "id": ...}`;
 the one of them that fails must open exactly one deduped owner issue and be the record `outcome_for_job` returns.
-With the variable unset the same verbs must stay interactive and open nothing — this is R-19's own guarantee,
+With the variable unset the same verbs must stay interactive and open nothing — this is the same guarantee,
 unchanged."""
 from __future__ import annotations
 

@@ -87,7 +87,7 @@ class LocalLlmAdapter(plugin.ProcessAdapter):
         return super().submit(spec)
 
     def env(self, spec: dict) -> dict:
-        """The declared base (R-24): `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
+        """The declared base: `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
         never from its own environment, so this lane needs nothing beyond `ProcessAdapter`'s default. A project
         whose Ollama needs something unusual (a proxy, a non-default `OLLAMA_MODELS`) names it under
         `env.lanes.local_llm.add`/`.secrets` in `config/routing.yaml`, keyed by this adapter's own `name` -

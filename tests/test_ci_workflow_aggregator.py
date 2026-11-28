@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
 REQUIRED_CONTEXT_NAME = "all gates"  # the exact string branch protection must require
 
-# P3-6: a `bash` on PATH is not necessarily a shell (the WSL launcher without a distro exits 1 for every script,
+# a `bash` on PATH is not necessarily a shell (the WSL launcher without a distro exits 1 for every script,
 # printing a UTF-16 "WSL is not installed" message - exactly the failure mode hit when
 # System32 came before Git for Windows on the verifying host's PATH). These are Git for Windows' own well-known
 # install locations, tried only as a fallback when the first `bash` PATH offers cannot run one.

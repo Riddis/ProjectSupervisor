@@ -125,7 +125,7 @@ codex:                              # executable auto-discovered (PATH, %LOCALAP
   model: gpt-5-codex                # verify with the app-server model/list; the setup skill records what the account accepts
   sandbox: workspace-write          # default for builder roles; review roles get read-only
 
-env:                                 # the declared job environment (supervisor/envconfig.py, R-24): a process job's
+env:                                 # the declared job environment (supervisor/envconfig.py): a process job's
                                      # subprocess starts from this allow-list plus its own lane's additions, never
                                      # from the loop's whole environment - name a variable here once rather than let
                                      # every new vendor variable leak into every lane until someone notices
@@ -151,7 +151,7 @@ escalation:                         # supervisor/diagnosis.py: when automatic re
   stall_grace_s: 600                # a FAILED/BLOCKED task nothing is routing is escalated after this long (also the
                                     # back-off before a failed deterministic job is retried); idle alert after 2x
   budget:                           # supervisor/escalation.py record_failure(): retries by cause, never one shared
-                                    # counter (R-14) - a project retunes these without a release
+                                    # counter - a project retunes these without a release
     limits:
       substance: 2                 # a verification that failed on the work, or a worker that ended FAILED or
                                     # BLOCKED on the work

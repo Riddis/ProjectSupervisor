@@ -109,7 +109,7 @@ def test_replay_ignores_a_sibling_review_attempt_when_checking_whether_the_revis
 
 def test_escalate_on_a_failed_task_adds_a_note_instead_of_an_illegal_transition(layout):
     """verification failures leave the task FAILED (tasks.advance()); `_apply`'s escalate branch only moves a
-    task off IN_PROGRESS, never a FAILED one (that is for the owner's own Hold to do, R-18) — a note is enough,
+    task off IN_PROGRESS, never a FAILED one (that is for the owner's own Hold to do) — a note is enough,
     since FAILED already stops automatic work."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
@@ -140,7 +140,7 @@ def _budget_routing(layout, limits=None, causes=None):
 
 
 def test_four_infrastructure_failures_do_not_spend_the_content_review_budget(layout):
-    """The recorded defect (R-14): a task's first content review arrived after four verifier-condition
+    """The recorded defect: a task's first content review arrived after four verifier-condition
     failures had already spent the one shared budget. With the budget split by cause, four `infra`
     failures leave the `substance` counter untouched, so the first content review still gets its own,
     full budget."""

@@ -32,7 +32,7 @@ def test_a_review_result_without_findings_id_still_gets_one_deterministically():
 
 
 def test_a_review_result_with_an_explicit_id_keeps_it():
-    assert review_result(_review_text("m", finding_id="R-7"))["findings"][0]["id"] == "R-7"
+    assert review_result(_review_text("m", finding_id="F-7"))["findings"][0]["id"] == "F-7"
 
 
 def test_round_one_brief_asks_for_every_blocking_finding(layout):
@@ -57,12 +57,12 @@ def _set_up_round_one(layout):
                         "spec": {"kind": "review"}, "handle": None, "kind": "review", "attempt": 1,
                         "review_role": "code_review", "review_digest": DIGEST_1,
                         "review_frozen": manifest, "review_text_snapshot": {"out.py": "value = 1\n"}})
-    finding = {"id": "R-1", "category": "correctness", "blocking": True,
+    finding = {"id": "F-1", "category": "correctness", "blocking": True,
               "message": "the default is wrong", "evidence": "out.py:1"}
     tasks.record_review(layout, "T", DIGEST_1, "code_review", "REVISE", vendor="claude", findings=[finding])
 
     def fn(doc):
-        doc["result"] = "addressed R-1 by fixing the default; nothing else changed"
+        doc["result"] = "addressed F-1 by fixing the default; nothing else changed"
     tasks._update(layout, "T", fn)
     return finding
 
@@ -77,7 +77,7 @@ def test_round_two_packet_carries_round_one_and_the_diff_entirely_from_the_store
 
     brief = packets.review_brief(layout, task, DIGEST_2, ["out.py"], "code_review")
     assert finding["id"] in brief and finding["message"] in brief and "REVISE" in brief
-    assert "addressed R-1 by fixing the default" in brief            # the producer's own claim
+    assert "addressed F-1 by fixing the default" in brief            # the producer's own claim
     assert "watch the edge cases" in brief                           # review_note reaches the packet
     assert "out.py: changed" in brief                                # artifact-level change list
     assert "-value = 1" in brief and "+value = 2" in brief            # unified diff content
@@ -85,9 +85,9 @@ def test_round_two_packet_carries_round_one_and_the_diff_entirely_from_the_store
 
     ctx = packets.prior_round_context(layout, task, DIGEST_2, ["out.py"])
     assert ctx["rounds"][0]["attempt"] == 1
-    assert ctx["rounds"][0]["reviews"][0]["findings"][0]["id"] == "R-1"
+    assert ctx["rounds"][0]["reviews"][0]["findings"][0]["id"] == "F-1"
     assert ctx["rounds"][0]["reviews"][0]["verdict"] == "REVISE"
-    assert ctx["claim"] == "addressed R-1 by fixing the default; nothing else changed"
+    assert ctx["claim"] == "addressed F-1 by fixing the default; nothing else changed"
     assert {"path": "out.py", "change": "changed"} in ctx["change_list"]
     assert "-value = 1" in ctx["diff_text"] and "+value = 2" in ctx["diff_text"]
 

@@ -193,11 +193,11 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
     if existing is None:
         try:
             plan = plans_mod.propose(layout, doc, by=role, proposer_role=role)
-        except Exception as exc:                                # noqa: BLE001 - I3 §1.2: never silently. Whatever
+        except Exception as exc:                                # noqa: BLE001 - never silently. Whatever
             # the proposer raises (a validator bug, a store write failure, anything not already a refusal) must
             # not leave this diagnosis job DONE (it already is, by the time this runs) with no plan, no owner
             # item and no note: see "what this task did not cover" for the one named exception this also covers
-            # without yet fixing (P2-3's ValueError on a symlinked path slot).
+            # without yet fixing (this rule's ValueError on a symlinked path slot).
             why = f"the plan could not be proposed ({type(exc).__name__}: {str(exc)[:200]})"
             tasks_mod.log(layout, "diagnosis_plan_error", "escalation", task=task.id, role=role, error=why[:300])
             return None, why, False
@@ -431,7 +431,7 @@ def _without_fake_options(question: str) -> str:
     """A diagnosis's own question is model prose, not a contract, and it sometimes invents its own letter or word
     choices ("Allowed responses: A, B") that only it would honour. This item accepts REQUEUE/CANCEL/DEFER (or a
     free-text comment) and nothing else, so printing the diagnosis's invented options invites an answer the item
-    cannot act on (R-06: the owner answered exactly what was asked and the task still parked silently)."""
+    cannot act on (the owner answered exactly what was asked and the task still parked silently)."""
     return _FAKE_OPTIONS_RE.sub("", question or "").strip()
 
 

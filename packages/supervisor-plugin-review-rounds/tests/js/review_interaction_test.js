@@ -23,7 +23,7 @@ function buildReviewPage(dom) {
 
   var grid = required("review-grid");
   grid.classList.add("review-grid");
-  grid.dataset.itemId = "R-1";
+  grid.dataset.itemId = "round-1";
   grid.dataset.csrf = "test-csrf";
   grid.dataset.hasTags = "";
 

@@ -15,7 +15,7 @@ from . import policy, routing_config, verify
 from ._vendor.contract import manifest
 from .models.task import Task
 from .paths import Layout
-from .verify import normalise_command  # the one normaliser the allow-list and this brief both decide with (R-13)
+from .verify import normalise_command  # the one normaliser the allow-list and this brief both decide with
 
 
 def result_contract_delivery(layout: Layout, task: Task, model_lane: bool = True) -> str:
@@ -339,7 +339,7 @@ def prior_round_context(layout: Layout, task: Task, digest: str, artifacts: list
               "reviews": [{"role": r.role, "verdict": r.verdict.value, "findings": list(r.findings)} for r in records]}
              for n, (past_digest, records) in enumerate(_prior_rounds(task, digest), start=1)]
     # The producer's own account of THIS delivery is the response to the round immediately before it; an earlier
-    # round's own notes do not survive being superseded (task.result is overwritten on every delivery, R-15) — so
+    # round's own notes do not survive being superseded (task.result is overwritten on every delivery) — so
     # only the latest previous round ever has one, and it is said plainly rather than invented for the rest.
     claim = task.result if rounds else None
     # `responses`: the producer's own optional, per-finding reply (point 3), keyed by the finding id it answers —

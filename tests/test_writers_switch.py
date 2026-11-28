@@ -418,7 +418,7 @@ def test_a_corrupt_or_misplaced_archived_file_behaves_exactly_as_before_the_mark
     from supervisor.loop import _check_writer_guard
     archive = jobs_mod.archive_dir(layout, "T-ARCCORRUPT")
     archive.mkdir(parents=True, exist_ok=True)
-    (archive / "T-ARCCORRUPT.a1.json").write_text("not json", encoding="utf-8")       # corrupt: skipped (R-03)
+    (archive / "T-ARCCORRUPT.a1.json").write_text("not json", encoding="utf-8")       # corrupt: skipped
     (archive / "notes.txt").write_text("not a record", encoding="utf-8")              # not .json: skipped
     (layout.jobs / "archive" / "T-ARCCORRUPT-ONE-LEVEL.json").write_text(
         json.dumps({"attempt_id": "bad", "task_id": "bad"}), encoding="utf-8")        # misplaced one level up

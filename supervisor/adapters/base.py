@@ -13,9 +13,9 @@ class Result:
                                      # this (deprecated, removal announced for the next major version)
     artifacts: list[str] = field(default_factory=list)
     notes: str = ""
-    model: Optional[str] = None      # reserved: no built-in lane sets this any more (R-25, 2.9.0) -- nothing reads it
-    session_id: Optional[str] = None # reserved: no built-in lane sets this any more (R-25, 2.9.0) -- nothing reads it
-    usage: dict[str, Any] = field(default_factory=dict)  # reserved: no built-in lane sets this any more (R-25, 2.9.0)
+    model: Optional[str] = None      # reserved: no built-in lane sets this any more (2.9.0) -- nothing reads it
+    session_id: Optional[str] = None # reserved: no built-in lane sets this any more (2.9.0) -- nothing reads it
+    usage: dict[str, Any] = field(default_factory=dict)  # reserved: no built-in lane sets this any more (2.9.0)
     error: Optional[str] = None
     raw: dict[str, Any] = field(default_factory=dict)
     reset_epoch: Optional[float] = None   # DEFERRED only: earliest re-dispatch time

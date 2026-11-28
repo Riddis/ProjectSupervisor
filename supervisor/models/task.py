@@ -33,7 +33,7 @@ ALLOWED = {
                                    TaskStatus.COMPLETE, TaskStatus.FAILED},
     TaskStatus.BLOCKED: {TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED, TaskStatus.FAILED},
     # BLOCKED is here so hold() can stop a queued retry at the moment it is most needed - just after a failure,
-    # before the automatic retry races the owner's own repair (R-18).
+    # before the automatic retry races the owner's own repair.
     TaskStatus.FAILED: {TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED, TaskStatus.BLOCKED},
     TaskStatus.COMPLETE: set(),
     TaskStatus.CANCELLED: {TaskStatus.NOT_STARTED},
@@ -120,7 +120,7 @@ class ReviewRecord(BaseModel):
     report: Optional[str] = None
     report_sha256: Optional[str] = None    # the report's bytes when the review was recorded (1.10.0); the approval view
                                            # shows its summary/findings only while the file still hashes to this
-    findings: list[dict[str, Any]] = Field(default_factory=list)   # R-15: the reviewer's own findings (with
+    findings: list[dict[str, Any]] = Field(default_factory=list)   # this rule: the reviewer's own findings (with
                                                                      # findings[].id), kept on the task document
                                                                      # itself so a later review pass can read them
                                                                      # without ever reaching into a run directory
@@ -263,7 +263,7 @@ class Task(BaseModel):
     cost_category: CostCategory = CostCategory.claude
     status: TaskStatus = TaskStatus.NOT_STARTED
     attempts: list[Attempt] = Field(default_factory=list)      # dispatch attempts only (retry budgets, §2.6)
-    job_seq: int = 0                                           # highest job number allocated (R-03); 0 on a task
+    job_seq: int = 0                                           # highest job number allocated; 0 on a task
                                                                  # written before this field existed
     counters: dict[str, Any] = Field(default_factory=dict)     # §2.3: {attempt, jobs: {<n>: {s,v,r,d}},
                                                                  # task_jobs: {<k>: n}} — tasks.allocate_job's own
@@ -279,7 +279,7 @@ class Task(BaseModel):
     needs: Optional[Needs] = None                               # a closed, framework-known declaration
     job: Optional[Job] = None                                   # typed, under a writer rule
     result: Optional[str] = None
-    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # R-15:
+    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # this rule:
                                                                                # the producer's own optional, per-
                                                                                # finding reply {id, status, note?} to
                                                                                # the previous round's own findings —

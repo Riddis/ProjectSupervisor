@@ -1,4 +1,4 @@
-"""R-05: approving must bind to the delivery the owner's page actually showed, not to whatever is current on disk
+"""approving must bind to the delivery the owner's page actually showed, not to whatever is current on disk
 when the form arrives. A delivery that changes while the page is open must make the old form refuse, not approve
 the new bytes unseen — from the task page and from the inbox's approval card."""
 from __future__ import annotations
@@ -95,7 +95,7 @@ def _agent_written_question(layout, digest):
     """F3 (round 1's finding, deferred through 2.6.1/2.7.0): a task WAITING_FOR_HUMAN with no attempt behind
     it (an agent asked the owner the question the loop would otherwise have asked) is itself an approval
     target (inbox.approval_target's second shape) but the item this leaves open carries no `approval_digest`
-    field at all - R-05's fix only ever gave a hidden digest field to the first shape."""
+    field at all - this rule's fix only ever gave a hidden digest field to the first shape."""
     _ready(layout, digest)
     return inbox_mod.create(layout, for_role="owner", subject="A needs a decision",
                             summary="the task is waiting on you; can I proceed with it as delivered?",

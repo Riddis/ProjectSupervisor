@@ -129,7 +129,7 @@ def test_a_terminal_tasks_failing_backfill_is_stored_but_opens_no_owner_item(lay
     environment that no longer exists (a worktree torn down since, a drive unmounted) -- `pending_backfill`
     does not filter by status, so this is still swept and its failure still stored, but `ALLOWED[COMPLETE]`
     (models/task.py) is empty: the task can never launch again to act on an owner item, so the sweep opens
-    none. `gate.check` refuses it on status alone (R-04), never reaching the preflight at all."""
+    none. `gate.check` refuses it on status alone, never reaching the preflight at all."""
     dead_interpreter = "/no/such/worktree/anymore/.venv/bin/python"
     job = {"adapter": "process", "argv": [dead_interpreter], "preflight": None}
     make_task(layout, "T1", status="COMPLETE", job=job, created="2026-05-10T00:00:00Z")

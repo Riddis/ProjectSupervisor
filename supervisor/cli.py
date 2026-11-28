@@ -84,9 +84,9 @@ def _reader() -> Layout:
 
 
 def _job_id() -> str | None:
-    """`SUPERVISOR_ATTEMPT`, read once, here, at the CLI boundary (R-19/P2-1): every `submit`/`submit_or_apply`
+    """`SUPERVISOR_ATTEMPT`, read once, here, at the CLI boundary: every `submit`/`submit_or_apply`
     call below passes its result on explicitly as `job_id`, so `commands.py` never reads the environment itself
-    (R-24 - a job's own `SUPERVISOR_ATTEMPT` leaks into this same process tree, so a read any deeper would
+    (a job's own `SUPERVISOR_ATTEMPT` leaks into this same process tree, so a read any deeper would
     mislabel a direct, interactive `commands.submit_or_apply(...)` call, the Control Center's `act()` among
     them, the moment it happened to run under one)."""
     return os.environ.get("SUPERVISOR_ATTEMPT") or None
@@ -253,7 +253,7 @@ def status():
 @app.command("render")
 def render_cmd():
     """Render every markdown projection from the store."""
-    for p in render.render_all(_layout(), force=True):          # an explicit ask always does the full pass (R-22)
+    for p in render.render_all(_layout(), force=True):          # an explicit ask always does the full pass
         typer.echo(f"rendered {p.name}")
 
 
@@ -270,7 +270,7 @@ def doctor():
 def check():
     """Validate the task store (fields, enums, dependencies, cycles); warn about open tasks naming a role routing does
     not configure or has made inactive, about checks off the allowed list, and about jobs no lane or python job runs.
-    Reads only: no plugin is set up and nothing is created (review 1.13.0)."""
+    Reads only: no plugin is set up and nothing is created."""
     layout = _reader()
     tasks = tasks_mod.load_all(layout)
     errors = tasks_mod.validate_graph(tasks)
@@ -307,7 +307,7 @@ def task_import(seed: str = "state/tasks_seed.yaml", update_contracts: str = "",
     Goes through the command queue, so it also works while a supervisor is running (it applies it next iteration)."""
     ids = [s for s in update_contracts.split(",") if s]
     if dry_run:
-        layout = _reader()                         # reads only: no plugin set up, nothing created (review 1.13.0)
+        layout = _reader()                         # reads only: no plugin set up, nothing created
         try:
             res = tasks_mod.import_seed(layout, commands_mod.seed_path(layout, seed), ids, dry_run=True, actor="owner")
         except (ValueError, tasks_mod.TaskError) as exc:
@@ -425,7 +425,7 @@ def inbox_answer(item_id: str, response: str, note: str = "", by: str = "owner")
 
 @issue_app.command("resolve")
 def issue_resolve(issue_id: str, resolution: str = "", resolving_task: str = "", by: str = "owner"):
-    """Close an issue record (R-21): the only CLI verb that writes state/issues/, queued like every other command."""
+    """Close an issue record: the only CLI verb that writes state/issues/, queued like every other command."""
     _echo_cmd(commands_mod.submit_or_apply(_layout(), "issue.resolve",
                                            {"issue_id": issue_id, "resolution": resolution,
                                             "resolving_task": resolving_task or None}, by, job_id=_job_id()), issue_id)
@@ -730,15 +730,15 @@ def drain(shutdown: bool = False, actor: str = "owner"):
 @app.command()
 def cmd(kind: str, payload: str = "{}", actor: str = "owner"):
     """Submit any command (JSON payload) — applied by the running supervisor, or directly if none runs. Run from
-    inside a job's own argv (its process inherits `SUPERVISOR_ATTEMPT`), the command is tagged as that job's own
-    (R-19): the job's result then waits on it, and a failure with no interactive submitter opens an owner item.
-    Every other verb below is tagged the same way (P2-1) — `cmd` was only ever the first of them."""
+    inside a job's own argv (its process inherits `SUPERVISOR_ATTEMPT`), the command is tagged as that job's own:
+    the job's result then waits on it, and a failure with no interactive submitter opens an owner item.
+    Every other verb below is tagged the same way — `cmd` was only ever the first of them."""
     typer.echo(json.dumps(commands_mod.submit_or_apply(_layout(), kind, json.loads(payload), actor, job_id=_job_id())))
 
 
 @app.command()
 def supervisor():
-    """Show runtime state. Reads only: no plugin set up (review 1.13.0)."""
+    """Show runtime state. Reads only: no plugin set up."""
     typer.echo(json.dumps(runtime.read(_reader()), indent=2))
 
 

@@ -229,7 +229,7 @@ def _incompatible(old: list[dict], new: list[dict]) -> list[str]:
         if any(p["kind"] == kind for p in old) and not any(p["kind"] == kind for p in new):
             out.append(f"{label} removed")
     # A name only counts as an old parameter when callers could bind it; `*args` / `**kwargs` collect, they impose
-    # nothing (review 1.11.0 F3: `f(*args)` -> `f(args, *rest)` adds a requirement).
+    # nothing (`f(*args)` -> `f(args, *rest)` adds a requirement).
     old_names = {p["name"] for p in old if p["kind"] not in ("var_positional", "var_keyword")}
     for i, q in enumerate(new_pos):
         if i >= len(old_pos) and "default" not in q and q["name"] not in old_names:
@@ -242,7 +242,7 @@ def _incompatible(old: list[dict], new: list[dict]) -> list[str]:
                        f"collected collides with a positional argument")
         # A keyword-only parameter now also filled by position, where an old call could already put a positional
         # argument (old `*args`, or an old positional-only slot): `f(1, a=2)` against `f(*args, a)` -> `f(a, *args)`
-        # now gets two values for `a` (review 1.11.0 R2-2).
+        # now gets two values for `a`.
         if q["kind"] == "positional_or_keyword" and reachable and q["name"] in old_keyword_only:
             out.append(f"keyword-only parameter {q['name']} can now be filled by position, so a call passing it by "
                        f"name with a positional argument at position {i + 1} gives it two values")
@@ -451,7 +451,7 @@ def check(current: dict, recorded: dict | None, baseline: dict | None, *, versio
 def _documented_changes(r: Result, baseline: dict, current: dict, baseline_doc: str | None, sections: dict,
                         changelog_section: str, baseline_version: str | None, version: str, cur: tuple,
                         base: tuple) -> list[str]:
-    """Compare each name's documented section with the tag's (review 1.11.0 F5) and hold each change to its
+    """Compare each name's documented section with the tag's and hold each change to its
     CHANGELOG classification. Returns the names whose documented contract changed."""
     if baseline_doc is None:
         r.problems.append(f"{baseline_version} carries {CONTRACT_FILE} but no {DOC_FILE}: the documented half of its "

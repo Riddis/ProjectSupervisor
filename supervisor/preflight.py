@@ -414,7 +414,7 @@ class LaunchResolutionError(RuntimeError):
     was recorded against, or the template resolves to a different command than the one its stored preflight
     recorded (`detail['template_digest']`) -- the template's body was edited after the block's preflight passed,
     with the block itself left byte-identical. The two built-in adapters let this propagate out of `prepare()`;
-    the loop's own `except Exception` around that call (R-12) turns it into a failed attempt, never a launch."""
+    the loop's own `except Exception` around that call turns it into a failed attempt, never a launch."""
 
 
 def resolve_for_launch(layout: Layout, task) -> dict:

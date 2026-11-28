@@ -37,7 +37,7 @@ DEFAULTS: dict[str, Any] = {
     "ui": {"port": 8790},
 }
 
-# R-26: keys a project.yaml may still carry from before this release, that no version of the framework has ever
+# keys a project.yaml may still carry from before this release, that no version of the framework has ever
 # read. `description`, `repo.path`/`repo.remote`/`repo.default_branch` and `owner.name` were free text or always
 # equal to their own default (the git root is the project root; every inbox/human gate addresses the literal role
 # id "owner", never a configured name) and `ui.title` was never substituted for the pages' own fixed titles.
@@ -54,7 +54,7 @@ REMOVED_NESTED = {
 
 
 def removed_settings(layout: Layout) -> list[str]:
-    """One line per key `raw()` still carries that R-26 found no reader for — a warning for `doctor`, never a
+    """One line per key `raw()` still carries that this rule found no reader for — a warning for `doctor`, never a
     refusal: the key is simply never consulted, exactly as it was unread before this function existed."""
     doc = raw(layout)
     out = [f"project.yaml: {key!r} is no longer read ({note}); safe to delete"

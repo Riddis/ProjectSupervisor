@@ -56,7 +56,7 @@ class UnmigratedJobsError(RuntimeError):
 
 def _bad_job_files(paths: list[Path]) -> tuple[list[str], bool]:
     """Returns the unmigrated names in `paths`, and whether every one of `paths` was actually read: a file this
-    could not parse is skipped either way (R-03, not this guard's concern), but the caller must know it happened
+    could not parse is skipped either way (not this guard's concern), but the caller must know it happened
     -- a clean-looking scan that quietly skipped a file is not a scan anything should be trusted on (P3-R2-B)."""
     bad = []
     all_read = True
@@ -65,7 +65,7 @@ def _bad_job_files(paths: list[Path]) -> tuple[list[str], bool]:
             rec = read_json(p)
         except (OSError, ValueError):
             all_read = False
-            continue           # an unreadable record is jobs.py's own concern (R-03), not this guard's
+            continue           # an unreadable record is jobs.py's own concern, not this guard's
         if jobs_mod.kind_of(rec) == "conversation":
             continue           # backs no Task document; stays outside this model entirely (§2.2), always has
         if (rec.get("migrated") or {}).get("attempts"):
@@ -132,7 +132,7 @@ def _check_launch_environment_guard() -> None:
 
 
 def _job_fingerprint(task: Task) -> str:
-    """A stable fingerprint of the one contract a delivery attempt actually runs under (R-12): its own job block
+    """A stable fingerprint of the one contract a delivery attempt actually runs under: its own job block
     and its dependencies. `dispatch()` stamps it on the attempt from the task's STORED document, never a caller's
     decorated view (a revision's prompt, a fallback's model/effort override): those change what the SAME attempt
     carries, not the contract a later `task.patch`/`task.set_job` could change out from under it. Compared again
@@ -142,7 +142,7 @@ def _job_fingerprint(task: Task) -> str:
 
 
 def _output_tail(run_dir: Path, lines: int = 40) -> str:
-    """The tail of a process job's own stdout/stderr (R-12): what a plain subprocess leaves behind when it never
+    """The tail of a process job's own stdout/stderr: what a plain subprocess leaves behind when it never
     wrote a HANDOFF.md or self-reported notes of its own — the only account of why it failed that exists."""
     parts = []
     for name in ("stderr.txt", "stdout.jsonl"):
@@ -156,12 +156,12 @@ def _output_tail(run_dir: Path, lines: int = 40) -> str:
 
 
 def worker_report(result, run_dir: str | None, limit: int = 2500, lane_adapter: str | None = None) -> str:
-    """What the worker said about why it stopped — its notes, the head of its HANDOFF.md, or (R-12) the tail of
+    """What the worker said about why it stopped — its notes, the head of its HANDOFF.md, or the tail of
     its own stdout/stderr when it left neither — so the failure detail (revision brief, diagnosis brief, task
     record, owner item) carries the reason, not just "status BLOCKED". The output-tail fallback is scoped to a
     plain-process lane (`lane_adapter in gate.PLAIN_PROCESS_LANES`: `process`/`python`), not merely "not a model
-    lane" (P3-1) — a plugin model lane or `human` is neither, and leaking its own raw transcript (e.g. an
-    incidental "run /login" line) is exactly what R-12's own finding was never about."""
+    lane" — a plugin model lane or `human` is neither, and leaking its own raw transcript (e.g. an
+    incidental "run /login" line) is exactly what this rule's own finding was never about."""
     parts = []
     if getattr(result, "notes", None):
         parts.append(str(result.notes).strip())
@@ -231,7 +231,7 @@ def _restore_current_bytes(path: Path, current: bytes | None) -> bool:
 
 
 def scheduler_routing(layout: Layout) -> dict:
-    """config/routing.yaml as a mapping; delegates to `routing_config.load` (R-28: one routing loader)."""
+    """config/routing.yaml as a mapping; delegates to `routing_config.load` (one routing loader)."""
     return routing_config.load(layout)
 
 
@@ -329,13 +329,13 @@ class Supervisor:
         one that has none to give (an ordinary scheduled delivery, a conversation turn) leaves them unset."""
         self._require_plugins()
         ad = REGISTRY[adapter_name]
-        # `reason` (scheduler.resolve_lane, R-16) is the one line naming why this lane and model: durable on the
+        # `reason` (scheduler.resolve_lane) is the one line naming why this lane and model: durable on the
         # job record and the task's own attempt entry alike, so a model change (a senior revision, the return to
         # the base model, a fallback) is never silent again. Omitted, not written as a null, when a caller (a
         # review, a verify, a diagnosis, a conversation) has none to give — those records stay exactly as narrow
         # as before this.
         job_extra = {**(extra or {}), "reason": reason} if reason else dict(extra or {})
-        # prior_round/digest_diff (R-15) are this dispatch's own audit output, written beside
+        # prior_round/digest_diff are this dispatch's own audit output, written beside
         # the run below; review_text_snapshot is the one of the three a LATER round still needs, so it alone stays
         # on the durable job record.
         run_dir_payload = {k: job_extra.pop(k) for k in ("prior_round", "digest_diff") if k in job_extra}
@@ -346,17 +346,17 @@ class Supervisor:
         else:
             # The id comes from the task's own `counters` block, allocated and recorded in one locked update
             # that also appends the attempt/job entry (`tasks.allocate_job`, §2.3), so the job record and the
-            # task's own attempt list can never disagree (R-03) — the id itself is monotonic, so a lost record
+            # task's own attempt list can never disagree — the id itself is monotonic, so a lost record
             # between two allocations can never cause the next one to reuse it.
             new_attempt = kind == "delivery" and attempt is None
             job_id = tasks_mod.allocate_job(self.layout, task.id, kind, attempt=attempt, cause=cause,
                                             new_attempt=new_attempt, resource=adapter_name, parent=parent, note=note)
             attempt_id = job_id.id
             job_attempt, job_seq, job_scope = job_id.attempt, job_id.seq, job_id.scope
-            # R-12: the STORED contract, re-read after allocate_job's own write — a
+            # the STORED contract, re-read after allocate_job's own write — a
             # revision's prompt or a fallback's model override decorates the SAME attempt, never changes what a
             # `task.patch`/`task.set_job` could. `contract_rev` names the generation this job's brief was built
-            # from, on every kind that has a task; `job_fingerprint` stays delivery-only (R-12's own narrower use).
+            # from, on every kind that has a task; `job_fingerprint` stays delivery-only (this rule's own narrower use).
             stored = tasks_mod.load(self.layout, task.id)
             job_extra["contract_rev"] = stored.contract_rev
             if kind == "delivery":
@@ -364,7 +364,7 @@ class Supervisor:
         claim = needs_mod.claim_for(self.layout, task, kind)
         run_dir = self.layout.runs / task.id / attempt_id
         try:
-            if run_dir.exists():            # never launch a second job into a directory one left behind (R-03)
+            if run_dir.exists():            # never launch a second job into a directory one left behind
                 raise FileExistsError(f"run directory already exists: {run_dir}")
             spec = ad.prepare(self.layout, task, attempt_id)
         except Exception as exc:                              # noqa: BLE001 - the attempt fails, the loop goes on
@@ -407,7 +407,7 @@ class Supervisor:
         applies. Re-derive the fallback's model/effort overrides the same way plan() picked `name`, so a role's
         own task runs with the fallback's own keys whatever `flag: same_vendor` says on the block - the flag
         decides only the attempt note and the `same_vendor` extra on the record (review.dispatch() and
-        _lane_login_failed()'s reroute already work this way; release review 2.2.0 F2). An ordinary pick with no
+        _lane_login_failed()'s reroute already work this way; an earlier review). An ordinary pick with no
         overrides at all (e.g. the unattended claude_api switch, which is a different kind of lane change)
         dispatches with no job override.
 
@@ -416,7 +416,7 @@ class Supervisor:
         check at all): the overrides and the same-vendor flag are only ever this job's own if the lane they
         were resolved for is the lane it is actually dispatching on.
 
-        `scheduler.resolve_lane` (R-16) is the one answer this, an automatic revision, a continuation and a
+        `scheduler.resolve_lane` is the one answer this, an automatic revision, a continuation and a
         fallback all ask the same way; its `reason` is stored on the job record and shown where the job is
         listed."""
         role = scheduler.job_spec(task).get("role") or task.owner_role
@@ -1144,7 +1144,7 @@ class Supervisor:
         except tasks_mod.TaskError:
             terminal = False
         if terminal:
-            # R-04: the task was cancelled (or owner-force-completed) after this job was dispatched - tasks.set_status
+            # the task was cancelled (or owner-force-completed) after this job was dispatched - tasks.set_status
             # already tried to retire it; reaching a result here means the race window between that write and this
             # one. Record the result on the job alone: no delivery, verification, review or diagnosis for a task
             # that is already done.
@@ -1157,7 +1157,7 @@ class Supervisor:
         if job_outcome == "pending":
             # The job itself finished, but a command it queued (SUPERVISOR_ATTEMPT at submit time) has not been
             # applied yet: declaring this result done now would complete the task before its own queued work is
-            # known to have worked (R-19). Leave the record open; collect() is idempotent and tries again next turn.
+            # known to have worked. Leave the record open; collect() is idempotent and tries again next turn.
             return
         if isinstance(job_outcome, dict):
             # One of the job's own queued commands failed after the job itself returned; nothing else saw that
@@ -1208,7 +1208,7 @@ class Supervisor:
             # a worker may add deliverables, never narrow the list.
             patterns = list(dict.fromkeys(list(task.artifacts) + list(result.artifacts or [])))
             files, missing = self._expand_artifacts(patterns)
-            rendered = verify_mod.excluded_files(self.layout)      # built-in and plugin views (R-28: one set, not two unioned)
+            rendered = verify_mod.excluded_files(self.layout)      # built-in and plugin views (one set, not two unioned)
             volatile = [f for f in files if tasks_mod.volatile_state(f) or f in rendered]
             if volatile:                                           # the store/projections change on every tick: never an
                 files = [f for f in files if f not in volatile]    # artifact, never a frozen review input
@@ -1259,7 +1259,7 @@ class Supervisor:
         # REVISE and REJECT alike to PARTIAL, so the log line told neither apart from the other, or from any
         # other PARTIAL worker report, once it simply reused the same collapsed value here.
         logged_result = (result.raw or {}).get("verdict") if kind == "review" else None
-        # A job-authored result.json (process.ProcessAdapter.parse_result, R-12) carries the adapter's own
+        # A job-authored result.json (process.ProcessAdapter.parse_result) carries the adapter's own
         # captured exit code only in memory otherwise - the one place `_process_failure_retryable` never reads
         # it (it returns on `job_authored` first). Logged here so a human auditing a deterministic failure can
         # see the exit code the adapter actually observed, not just that the job decided its own outcome.
@@ -1301,10 +1301,10 @@ class Supervisor:
         delivering_rec = rec if delivering_attempt == rec["attempt_id"] else (jobs_mod.resolve(self.layout, delivering_attempt) or rec)
         lane = delivering_rec.get("adapter", "")
         if substantive:
-            # the agent believed it was done and deterministic verification disagreed; R-14's `reason` tells
+            # the agent believed it was done and deterministic verification disagreed; this rule's `reason` tells
             # a verifier-condition failure (interpreter, cwd, allow-list, basetemp, a timed-out budget) apart
             # from one on the work itself, so it charges its own counter instead of the review budget.
-            # A deterministic lane's own output cannot change on an unchanged brief (R-12): relaunching it
+            # A deterministic lane's own output cannot change on an unchanged brief: relaunching it
             # would relaunch the identical job, not try anything different, so it skips the blind retry and
             # goes straight to the exception route — a model lane may still land differently on a retry.
             escalation_mod.record_failure(self, task_id, "verification", outcome.detail, event=delivering_attempt,
@@ -1324,7 +1324,7 @@ class Supervisor:
             escalation_mod.record_failure(self, task_id, "worker_failed", outcome.detail, event=delivering_attempt)
         else:
             # A deterministic lane (process/python/plugin adapters) that FAILED is left to sweep_stalled(): its
-            # grace period is the back-off. R-12: classified now, while the worker's own report is still in
+            # grace period is the back-off. this rule: classified now, while the worker's own report is still in
             # hand, so the sweep's later retry never repeats a run that cannot pass twice — a timeout, a lost
             # process (no exit code ever came back) or an exit code the job's own `retry_on` names is transient
             # and gets the one retry as before; any other reported exit goes straight to the exception route.
@@ -1333,7 +1333,7 @@ class Supervisor:
 
     @staticmethod
     def _process_failure_retryable(rec: dict, raw: dict | None) -> bool:
-        """Whether a deterministic lane's FAILED result (R-12) is worth the stall sweep's one automatic retry: a
+        """Whether a deterministic lane's FAILED result is worth the stall sweep's one automatic retry: a
         timeout, an exit the adapter never captured (lost — a crash, an adopted handle after a restart, the loop's
         own termination), or an exit code the job's own `retry_on` names. Any other captured exit is assumed to
         repeat itself. A job that wrote its own `result.json` (`raw["job_authored"]`) decided this outcome
@@ -1397,7 +1397,7 @@ class Supervisor:
         """A task's job or dependencies changed (`task.patch`, `task.set_job`) while one of its delivery attempts,
         dispatched under the OLD contract, was still open: close it as SUPERSEDED before it does more work on
         inputs that no longer apply — a queued one simply never launches, a running one is terminated first — and
-        spend no retry budget on it (R-12). Called before `reconcile()` so a now-stale PREPARED record is never
+        spend no retry budget on it. Called before `reconcile()` so a now-stale PREPARED record is never
         launched and a RUNNING one is stopped before this turn collects it. Every other open record (no
         `job_fingerprint`: a review, a verify, a diagnosis, a conversation, or a delivery from before this fix)
         is left alone.
@@ -1546,7 +1546,7 @@ class Supervisor:
         tasks), so _repair_capped_escalation() finishes it here: the task being stuck IN_PROGRESS behind its own
         last, capped record is exactly the symptom of that missing call, whichever cap branch left it, and
         record_failure() is itself replay-safe, so finishing it again when it already succeeded is a no-op."""
-        # One pass over the job directory, grouped by task (R-09): this used to call jobs_mod.for_task() once per
+        # One pass over the job directory, grouped by task: this used to call jobs_mod.for_task() once per
         # task seen, each call re-globbing the whole directory — 352 globs of 1,380 files on a store this task's
         # own evidence sized, for work this one grouped scan already did.
         for task_id, recs in jobs_mod.all_grouped(self.layout).items():
@@ -1782,7 +1782,7 @@ class Supervisor:
         the opposite: it is recorded as a comment and the task does not move, so it is never treated as a resolved
         stop here, whether or not the fresh decision item that answer tries to open could itself be opened — that
         create() can fail for want of room in the owner's inbox, and this sweep's guarantee must not depend on it
-        succeeding (R-06). A diagnosis `defer` is not a hold either: it either releases the task to READY behind
+        succeeding. A diagnosis `defer` is not a hold either: it either releases the task to READY behind
         the dependencies it named or goes to the owner (supervisor.diagnosis), so a task still stopped after one —
         a defer recorded before that rule, parked on prose that nothing acts on — is a stall like any other.
         Returns the task ids acted on."""
@@ -1829,7 +1829,7 @@ class Supervisor:
                       f"Last status note: {last_note or '(none)'}" + (f"\n\nLatest run report:\n{report}" if report else ""))
             if key not in state["events"] and escalation_mod.last_decision_at(self.layout, task.id) < at:
                 tasks_mod.log(self.layout, "stall_detected", "loop", task=task.id, status=task.status.value, since=at)
-                # R-12: a FAILED task's own deterministic failure was already classified (loop.record_outcome) —
+                # a FAILED task's own deterministic failure was already classified (loop.record_outcome) —
                 # a timeout, a lost process or a declared retryable exit still gets the one retry here; anything
                 # else goes straight to the exception route instead of relaunching a run that cannot pass twice.
                 # No delivery record at all (a path that routes nothing - an adapter that vanished, a crash
@@ -1866,7 +1866,7 @@ class Supervisor:
     def alert_if_idle(self, now: float | None = None) -> dict | None:
         """The whole pipeline stopped: nothing running or queued, nothing eligible, nothing waiting on the owner, yet
         work remains. One owner item per distinct stuck set (fingerprint), raised after twice the stall grace so the
-        per-task sweep gets its chance first. It lists every non-terminal task that is not an owner hold (R-17: the
+        per-task sweep gets its chance first. It lists every non-terminal task that is not an owner hold (the
         pre-1.7.0 version counted only FAILED/BLOCKED/WAITING_FOR_HUMAN, so an IN_PROGRESS or WAITING_FOR_REVIEW task
         with nothing actually running for it never appeared; and a task the owner is deliberately holding is the
         owner's own call, not the pipeline's problem, so it is excluded from both the idle test and the list). A
@@ -1885,7 +1885,7 @@ class Supervisor:
         tasks = tasks_mod.load_all(self.layout)
         remaining = [t for t in tasks.values() if t.status not in TERMINAL]
         waiting = [t for t in remaining if not t.held]
-        # A paused, draining or stopped loop is the owner's own call, exactly as a held task is (R-17's own
+        # A paused, draining or stopped loop is the owner's own call, exactly as a held task is (this rule's own
         # precedent): never raised as "idle" while it holds, so no task is ever classified by why_not_runnable
         # while gate.check's own decision != RUN refusal would apply identically to every one of them.
         # A record the launch gate itself is holding (`held` set) is not in flight either -- if it were, nothing
@@ -2021,17 +2021,17 @@ class Supervisor:
             runtime.heartbeat(self.layout, "STOPPED" if decision == "STOP" else "RUNNING", iteration=self.iteration,
                               turn_s=turn_s())
             return decision
-        # One real load of the store and one real scan of the open jobs for the whole turn (R-09): every step
+        # One real load of the store and one real scan of the open jobs for the whole turn: every step
         # below that used to call tasks_mod.load_all()/jobs_mod.open_records() on its own now works from this
         # same snapshot, and a write any step makes is visible to every step after it (tasks._update(),
         # jobs.write()) — never a second parse of 365 task files or a second scan of 1,380 job files per turn.
         tasks_snapshot = tasks_mod.load_all(self.layout)
         jobs_snapshot = jobs_mod.open_records(self.layout)
         with tasks_mod.turn_snapshot(tasks_snapshot), jobs_mod.turn_snapshot(jobs_snapshot):
-            self.supersede_changed_attempts()  # R-12: before reconcile ever launches or collects a now-stale attempt
+            self.supersede_changed_attempts()  # this rule: before reconcile ever launches or collects a now-stale attempt
             self.reconcile()             # collects finished work under every decision; launches only when the gate allows
             tasks_mod.reconcile_advance(self.layout, tasks_snapshot, {r["task_id"] for r in jobs_snapshot})
-            # evidence-complete tasks never wait on a replay (R-08); a task with an open attempt stays put (P1-1)
+            # evidence-complete tasks never wait on a replay; a task with an open attempt stays put
             self.poll_capacity()
             if decision in ("PAUSE", "DRAIN"):
                 if decision == "PAUSE":

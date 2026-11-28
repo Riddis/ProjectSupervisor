@@ -10,7 +10,7 @@ no longer has a reachable input to answer for. What is left below tests the fiel
 settles on; `jobs.open_records` is also covered here: it is already read-only (an earlier release's fix), and
 this is the regression that keeps it that way.
 
-Two further cases, carried over from the prior release's round-2 review as observations rather than findings, each
+Two further cases, carried over from an earlier review as observations rather than findings, each
 get a test that states what the tree does today: a caller of `reconcile_advance` that passes an explicit job set
 omitting a task with an open attempt restores the flip the function exists to prevent (nothing in the tree does
 this); and evidence complete beside a stale open record of the same task defers the safety net until that record

@@ -81,7 +81,7 @@ def test_role_inactive_offers_no_choices_and_names_the_configuration_line(layout
 
 
 def test_a_held_task_is_still_not_listed_by_the_idle_alert(layout):
-    """The 2.7.0 behaviour (R-06/R-17) this step must not re-close: a task the owner holds is the owner's own
+    """The 2.7.0 behaviour this step must not re-close: a task the owner holds is the owner's own
     call, never the pipeline's problem."""
     _in_status(layout, "B", "BLOCKED")
     tasks.hold(layout, "B", actor="owner", note="held for now")
@@ -141,7 +141,7 @@ def test_a_long_reason_is_not_truncated_and_stays_byte_identical_in_the_alert(la
 
 
 def test_the_idle_alert_does_not_fire_while_the_loop_is_paused_draining_or_stopped(layout):
-    """A paused/draining/stopped loop is the owner's own call, exactly like a held task (R-17's own precedent):
+    """A paused/draining/stopped loop is the owner's own call, exactly like a held task (this rule's own precedent):
     never raised as idle, rather than raised with every task's reason computed as if decision were still RUN."""
     _in_status(layout, "B", "BLOCKED")
     runtime.set_decision(layout, "PAUSE")

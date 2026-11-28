@@ -101,7 +101,7 @@ class ProcessAdapter(Adapter):
     name = "process"
 
     def __init__(self):
-        # This session's own children (R-12): a real exit code, when the child reported none of its own, is
+        # This session's own children: a real exit code, when the child reported none of its own, is
         # trustworthy only while the Popen that spawned it is still in hand (gone across a loop restart, same as
         # a handle with no result.json at all) and only when the loop itself did not kill it — a timeout or an
         # explicit terminate() (`_killed_pids`, by pid: `terminate()` gets only the handle, never the attempt id)
@@ -224,7 +224,7 @@ class ProcessAdapter(Adapter):
         return None
 
     def env(self, spec):
-        """The declared base plus this lane's own additions (`envconfig.build`, R-24) — never `os.environ`:
+        """The declared base plus this lane's own additions (`envconfig.build`) — never `os.environ`:
         a vendor variable the project did not name in `config/routing.yaml` does not reach this child, however
         many new ones the loop's own launching environment picks up. `job_identity_env` (lets recover() find an
         untracked child) and the run-directory/progress markers are the framework's own, added after."""
@@ -265,14 +265,14 @@ class ProcessAdapter(Adapter):
         if rp.exists():
             payload = json.loads(rp.read_text(encoding="utf-8"))
             raw = dict(payload)
-            raw["job_authored"] = True    # R-12: the job decided this outcome itself - never "lost" for carrying
+            raw["job_authored"] = True    # this rule: the job decided this outcome itself - never "lost" for carrying
                                            # no adapter-observed exit code the way an unexplained crash would
             code = proc.poll() if (proc is not None and not killed) else None
             if code is not None:
                 raw.setdefault("exit_code", code)
             return Result(status=payload.get("status", "FAILED"), artifacts=payload.get("artifacts", []),
                           notes=payload.get("notes", ""), error=payload.get("error"), raw=raw)
-        # R-12: a child that exited on its own, with no result.json of its own, still reports a real exit code -
+        # a child that exited on its own, with no result.json of its own, still reports a real exit code -
         # this session's own Popen, never the loop's own termination (killed, or adopted after a restart, where
         # `proc` is None): those stay the generic "lost" message, exactly as before, because nothing here can
         # tell whether they would have exited this way on their own.

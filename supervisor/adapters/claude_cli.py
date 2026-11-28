@@ -228,7 +228,7 @@ GIT_DENY = ["Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)", "Ba
 
 
 def routing(layout: Layout) -> dict:
-    """config/routing.yaml as a mapping; delegates to `routing_config.load` (R-28: one routing loader)."""
+    """config/routing.yaml as a mapping; delegates to `routing_config.load` (one routing loader)."""
     return routing_config.load(layout)
 
 

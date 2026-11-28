@@ -188,8 +188,8 @@ def test_import_and_create_accept_an_odd_name_with_a_warning(layout):
     assert r["id"] == "NEW2" and "round_N_results.txt" in r["warnings"][0]
 
 
-# ------------------------------------------------------------------ P2-2: owned_paths containment (beside
-# artifact_problems's own rule above — P2-2, `tasks.check_new`)
+# ------------------------------------------------------------------ owned_paths containment (beside
+# artifact_problems's own rule above — this rule, `tasks.check_new`)
 
 def owned(*owned_paths):
     return Task.model_validate({"id": "C", "phase": 0, "title": "c", "objective": "o", "owner_role": "engineer",
@@ -233,7 +233,7 @@ def test_a_task_already_in_the_store_with_an_unusual_owned_paths_entry_still_loa
     assert tasks.load(layout, "OLD").owned_paths == ["../legacy"]
 
 
-# ------------------------------------------------------------------ P2-R2-1: round 2's full shape table (the
+# ------------------------------------------------------------------ round 2's full shape table (the
 # four round-1 shapes plus the seven cross-platform ones `020d6a1` added) against `owned_path_problems` itself,
 # beside the four-shape tests above.
 
@@ -261,7 +261,7 @@ def test_import_and_create_still_refuse_an_unsatisfiable_artifact(layout):
         tasks.create(layout, doc)
 
 
-# ------------------------------------------------------------------ P3-R2-6: artifact_problems's own traversal
+# ------------------------------------------------------------------ artifact_problems's own traversal
 # check read `".." in Path(a).parts` (supervisor/tasks.py:394) — the same form `020d6a1` replaced for
 # owned_path_problems, invisible to a `\`-joined traversal on a POSIX worker, where
 # `PurePosixPath("..\\x").parts == ("..\\x",)` is one literal component; `pathlib.Path` already splits on `\` on

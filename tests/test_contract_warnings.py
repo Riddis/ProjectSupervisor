@@ -176,7 +176,7 @@ def snapshot(root) -> dict:
 
 
 def test_dry_run_and_check_write_nothing_even_when_a_plugin_fails(tmp_path, monkeypatch):
-    """Review 1.13.0 round 2 (P2): task-author and runtime-diagnose promise that `task import --dry-run` writes nothing
+    """task-author and runtime-diagnose promise that `task import --dry-run` writes nothing
     and that `check` only reads, but both set the project's plugins up: a failed optional plugin appended
     `plugin_error` to state/log.jsonl, and setup is project code that may write anything. Both now read the
     project as it is: no plugin set up, no folder created, every byte unchanged, and the warnings still shown."""

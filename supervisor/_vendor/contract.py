@@ -172,7 +172,7 @@ def _windows_make_private(path):
 def _discard(temporary, private=False):
     """Remove a temporary file that will not replace anything; False when it could not be removed. With `private` (a
     Windows keep=True file, which may carry the old file's DACL by now) a refused delete is retried after making it
-    owner-only again, which the copied DACL can also refuse (review 1.10.1 F9): then the file stays, with the old
+    owner-only again, which the copied DACL can also refuse: then the file stays, with the old
     file's access and the new content, and the caller names it."""
     try:
         temporary.unlink()
@@ -256,7 +256,7 @@ def atomic_write_text(path, text, newline=None, keep=False):
     # mkstemp: the OS guarantees a fresh name (O_EXCL). A PID + clock name is not unique on Windows, where the clock
     # ticks coarsely enough for two threads to pick the same name and one to hit the other's open handle.
     # With keep=True on Windows the temporary file is private from creation instead (mkstemp's 0600 is a POSIX mode,
-    # not a DACL there): it holds the new content before the old file's access is carried over (review 1.10.1 F5).
+    # not a DACL there): it holds the new content before the old file's access is carried over.
     try:
         if keep and os.name == "nt":
             fd, name = _windows_private_temporary(path)
@@ -507,7 +507,7 @@ def review_result(text):
                              + json.dumps(f, ensure_ascii=False)[:300])
         if f["category"] == "advisory" and f["blocking"] and value["verdict"] != "BLOCKED":
             raise ValueError("Advisory findings cannot block")
-        # findings[].id (R-15/R-25): a result that already names one keeps it; one that omits it is still
+        # findings[].id: a result that already names one keeps it; one that omits it is still
         # accepted, and gets the derived fallback instead of a refusal — no existing role card breaks.
         fid = str(f.get("id") or "").strip()
         f["id"] = fid or finding_id(f["message"])

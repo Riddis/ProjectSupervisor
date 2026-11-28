@@ -1,4 +1,4 @@
-"""Review 1.12.0 round 3, R3-1 (P2): a refusal in one project does not hide an editable install's manifest from
+"""a refusal in one project does not hide an editable install's manifest from
 another. For an editable install the distribution's file list does not show the manifest, so discovery asks the
 import system for the package's spec (no import). That lookup reached the refusal guard: after project A refused
 the package, project B could not even read its manifest to decide that it accepts it, and was refused with "no

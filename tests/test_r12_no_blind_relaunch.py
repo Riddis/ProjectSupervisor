@@ -1,4 +1,4 @@
-"""R-12: a failed deterministic job is not relaunched unchanged, and a contract change stops a running attempt.
+"""a failed deterministic job is not relaunched unchanged, and a contract change stops a running attempt.
 
 Reproduces, at the head this fix lands on top of:
   - a process job that exits non-zero, with unchanged inputs, gets a second, identical launch from the stall
@@ -110,7 +110,7 @@ _WRITE_OWN_FAILURE_AND_EXIT = ("import json, os, pathlib, sys; "
 
 
 def test_a_job_authored_failure_s_captured_exit_code_is_logged_for_a_human_to_audit(layout):
-    """`parse_result` captures `proc.poll()`'s exit code onto a job-authored result (R-12), but
+    """`parse_result` captures `proc.poll()`'s exit code onto a job-authored result, but
     `_process_failure_retryable` returns at its `job_authored` check before ever reading it - a write nothing
     read. The `job_done` log line is where an operator already reads a finished attempt's outcome; it now
     carries the captured exit code too, instead of leaving it only in memory."""

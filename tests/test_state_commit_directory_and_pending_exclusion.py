@@ -1,4 +1,4 @@
-"""Review 1.12.1, round 1. Two state-commit defects the reviewer reproduced:
+"""an earlier review. Two state-commit defects the reviewer reproduced:
 
 R1 (P1): a task may deliver a directory (the delivery manifest walks it), and the "not yet accepted" exclusion compared
 exact path strings, so a file inside a delivered directory was committed before the task's acceptance. The exclusion

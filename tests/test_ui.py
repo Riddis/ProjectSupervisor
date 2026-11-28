@@ -215,7 +215,7 @@ def test_task_detail_renders_a_fixture_task_with_attempts(layout, auth_client):
 
 
 def test_task_detail_greys_out_actions_the_status_refuses(layout, auth_client):
-    """R-18: the page must not offer Hold/Cancel/Re-queue where the command itself would refuse them."""
+    """the page must not offer Hold/Cancel/Re-queue where the command itself would refuse them."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "T0-03")
     tasks_mod.set_status(layout, "T0-03", "COMPLETE", actor="owner", note="done", force=True)
@@ -232,7 +232,7 @@ def test_task_detail_greys_out_actions_the_status_refuses(layout, auth_client):
     tasks_mod.set_status(layout, "T0-04", "FAILED")
     text2 = auth_client.get("/tasks/T0-04").text
     hold_button2 = re.search(r'<button type="submit"[^>]*>Hold</button>', text2).group()
-    assert "disabled" not in hold_button2       # Hold is legal from FAILED (R-18)
+    assert "disabled" not in hold_button2       # Hold is legal from FAILED
 
 
 def test_no_route_accepts_a_filesystem_path_from_the_client(layout, auth_client):

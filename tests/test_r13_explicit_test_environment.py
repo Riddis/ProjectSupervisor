@@ -39,7 +39,7 @@ def test_shared_normaliser_used_by_both_the_allow_list_and_the_brief():
 def test_uppercase_and_dotted_interpreter_spellings_are_decided_the_same_way_by_both():
     """`permitted()` is the allow-list's own decision; a caller with no access to it (the brief, or anything else
     that wants to know whether a spelling would be admitted) can reproduce the identical verdict from nothing but
-    the public, shared `normalise_command` — proved here for the two spellings the 2.7.0 review named (P3-2)."""
+    the public, shared `normalise_command` — proved here for the two spellings an earlier review named."""
     allowed = ["pytest"]
     cases = {"PYTHON -M PYTEST tests": True, "python3.11 -m pytest tests": False}
     normalised_allowed = [verify.normalise_command(a) for a in allowed if verify.normalise_command(a)]

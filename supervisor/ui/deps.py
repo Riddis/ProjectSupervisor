@@ -127,7 +127,7 @@ def act(request: Request, layout: Layout, kind: str, payload: dict, redirect_to:
     elif not outcome.get("ok", True):
         level, message = "error", outcome.get("error", "failed")
     elif applied_choice is not None and not applied_choice.get("ok"):
-        # A command can succeed (the answer was recorded) while the choice it named failed to apply — R-17's own
+        # A command can succeed (the answer was recorded) while the choice it named failed to apply — this rule's own
         # symptom, "answering correctly changed nothing" — so that failure must flash as an error, not "applied".
         level = "error"
         message = f"choice {applied_choice.get('choice')!r} did not apply: {applied_choice.get('error')}"

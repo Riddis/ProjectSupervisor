@@ -1,6 +1,6 @@
-"""R-27/F21: the suite "names its tests after review rounds" -- a test file called after the review pass that
+"""The suite "names its tests after review rounds" -- a test file called after the review pass that
 found the defect (`test_review_1_12_0_r2_...py`) or the release that wrote it (`test_..._2_9_0.py`) rather than
-what it tests. A finding's own identifier (`R-18`, `F9`, gate names `G1`-`G6`) is a stable, permanent label used
+what it tests. A finding's own identifier (`F9`, gate names `G1`-`G6`) is a stable, permanent label used
 throughout this project's own documentation and is not what this guards against; a *round* or *release* number
 baked into a file name is, because the next round or release makes the name wrong forever."""
 from __future__ import annotations

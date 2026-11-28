@@ -1,4 +1,4 @@
-"""Review 1.12.0 R4 (P2): G5 runs a plugin's setup() with its declared dependencies' context. When `client`
+"""G5 runs a plugin's setup() with its declared dependencies' context. When `client`
 requires `dep` (decision D6) and its setup() calls a public function of `dep` that reads dep's own configuration
 or resources, normal loading succeeds, since dep loads first. G5 used to replace the project's registry with one
 knowing only `client`, so dep's read failed as undeclared. G5's staging registry now also holds each declared

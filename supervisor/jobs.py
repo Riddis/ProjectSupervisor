@@ -23,7 +23,7 @@ def path(layout: Layout, attempt_id: str) -> Path:
     return layout.jobs / f"{attempt_id}.json"
 
 
-# The current loop turn's own in-memory copy of the open-job list (R-09): while active, open_records() returns a
+# The current loop turn's own in-memory copy of the open-job list: while active, open_records() returns a
 # copy of this list instead of re-scanning state/runtime/jobs/, and write() keeps it in step with every job record
 # this turn writes (a launch, a settle, a retire, ...), so a step that reads job state an earlier step of the SAME
 # turn changed sees the change. None outside a turn: every other caller still gets a real, fresh scan.
@@ -60,7 +60,7 @@ def _sync_turn_snapshot(record: dict) -> None:
 
 def _current_path(layout: Layout, attempt_id: str) -> Path:
     """Where this id's record is right now: the main dir, unless only the archive has it. The one place a write
-    must land (R-23) — without this, updating an already-archived record (set_phase called on it again, say a
+    must land — without this, updating an already-archived record (set_phase called on it again, say a
     reroute's second call) would write a fresh duplicate at the top level while the archived copy sat there
     stale, instead of there being exactly one file per id."""
     p = path(layout, attempt_id)
@@ -78,7 +78,7 @@ def write(layout: Layout, record: dict) -> dict:
 
 
 def read(layout: Layout, attempt_id: str) -> dict:
-    """The record this id names: the main dir, falling back to the archive on a miss there (R-23) — the one
+    """The record this id names: the main dir, falling back to the archive on a miss there — the one
     resolver a by-id lookup goes through, so production code (loop.dispatch/reroute/launch all read a record
     straight back after a set_phase that can itself have just archived it, once its task went terminal in the
     meantime) never has to choose between raising on an id that in fact still exists and a second, archive-blind
@@ -126,7 +126,7 @@ def archive_path(layout: Layout, job_id: str) -> Path:
 
 def resolve(layout: Layout, job_id: str) -> dict | None:
     """The job record named `job_id`, or `None` when it does not exist, instead of raising. `read()`'s own
-    archive fallback (R-23, §4.5) is what makes a terminal task's old id or URL still resolve — this is that,
+    archive fallback (§4.5) is what makes a terminal task's old id or URL still resolve — this is that,
     with a miss turned into `None` for a caller (a URL, a past digest) that expects one instead of a raise."""
     try:
         return read(layout, job_id)
@@ -154,7 +154,7 @@ def set_phase(layout: Layout, attempt_id: str, phase: str, *, release_reason: st
         tasks_mod.log(layout, "claim_released", "loop", claim=claim, task=rec.get("task_id"),
                       attempt=attempt_id, reason=release_reason or "closed")
     if phase in ("DONE", "FAILED"):
-        # R-23: the job that is itself completing a task's final transition is still PREPARED/SUBMITTED/RUNNING
+        # the job that is itself completing a task's final transition is still PREPARED/SUBMITTED/RUNNING
         # at the moment advance()/set_status() archives everything else of this task (archive_terminal only
         # moves already-terminal records, on purpose — see there); once IT reaches DONE/FAILED too, sweep it
         # into the archive if its task has in the meantime gone terminal, so nothing is left behind forever.
@@ -196,7 +196,7 @@ def _cached_read(p: Path) -> dict:
 
 
 # Last error per (project root, file name), so a record that keeps failing to read is logged once, not on every
-# scan (R-03; the same dedup tasks.py's `_report_unreadable` already uses for an unreadable task file).
+# scan (this rule; the same dedup tasks.py's `_report_unreadable` already uses for an unreadable task file).
 _last_job_error: dict[tuple[str, str], str] = {}
 
 
@@ -214,7 +214,7 @@ def _read_present(layout: Layout, p: Path) -> tuple[dict | None, str | None]:
     """The shared boundary every top-level glob over `layout.jobs` reads through: `(record, None)` on a clean
     read; `(None, None)` when `p` vanished between the caller's glob and this read — archived mid-scan, the
     ordinary shape of `archive_terminal` racing a scan, nothing broken; `(None, message)` for a file still
-    there that will not parse, already reported once (deduped, R-03) by the time this returns. One boundary
+    there that will not parse, already reported once (deduped) by the time this returns. One boundary
     used by every enumerator below (and `unreadable()`) so a benign archive race is never, in any of them,
     mistaken for a corrupt file."""
     try:
@@ -236,8 +236,8 @@ def all_records(layout: Layout) -> list[dict]:
 
 def _scan_open(layout: Layout) -> list[dict]:
     """The real glob and parse: every job file read once, filtered to the ones still in flight. The only place
-    `open_records()` actually touches the store (R-09) — called once per turn_snapshot() block, never from inside
-    one. Read-only (R-03): a record that does not parse is reported once and left exactly as it is — never
+    `open_records()` actually touches the store — called once per turn_snapshot() block, never from inside
+    one. Read-only: a record that does not parse is reported once and left exactly as it is — never
     rewritten, quarantined or deleted. Enumeration must never be the reason a job's bytes are lost.
 
     A name the glob found but the read then misses was archived in the gap between the two — a terminal
@@ -254,7 +254,7 @@ def _scan_open(layout: Layout) -> list[dict]:
 
 def open_records(layout: Layout) -> list[dict]:
     """Every job still in flight. Inside an active `turn_snapshot()`, this returns a fresh list copy of the
-    shared snapshot instead of re-scanning state/runtime/jobs/ (R-09): one loop turn calls this from thirteen
+    shared snapshot instead of re-scanning state/runtime/jobs/: one loop turn calls this from thirteen
     places that each used to scan 1,380 files on their own."""
     snap = _TURN_OPEN.get()
     return [dict(r) for r in snap] if snap is not None else _scan_open(layout)
@@ -262,7 +262,7 @@ def open_records(layout: Layout) -> list[dict]:
 
 def unreadable(layout: Layout, task_id: str | None = None) -> dict[str, str]:
     """The job files that do not parse, as {file stem: short error} — for a page that must show a broken
-    record as such (R-03), never work around it. A file that moved to the archive between the glob and the
+    record as such, never work around it. A file that moved to the archive between the glob and the
     read (`_read_present`) is not broken, so it is not listed. Pass `task_id` to see only that task's own
     files."""
     pattern = f"{task_id}.a*.json" if task_id else "*.json"
@@ -305,7 +305,7 @@ CLOSED_RESULT = "CANCELLED"
 
 def retire(layout: Layout, task_id: str, reason: str, actor: str = "loop") -> list[str]:
     """Close every open record (PREPARED/SUBMITTED/RUNNING) of `task_id`: a queued one is marked closed before it
-    can ever launch, a running one is terminated through its own adapter first (R-04). Every closed record is
+    can ever launch, a running one is terminated through its own adapter first. Every closed record is
     given `result: "CANCELLED"`, so a late result that still arrives for it (`loop.ingest`'s own terminal-task
     check) is never mistaken for one this call missed. Returns the attempt ids closed."""
     from .adapters import REGISTRY
@@ -331,10 +331,10 @@ def _oldest_first(records: list[dict]) -> list[dict]:
 def for_task(layout: Layout, task_id: str) -> list[dict]:
     """The task's job records, oldest first by `(attempt, kind, seq)` (`sort_key`) — no id-suffix fallback (§6):
     the start-up guard already refuses to dispatch on a store holding a record without these fields, so every
-    record this reads carries them, and callers take `[-1]` as the newest. Read-only (R-03): an unreadable
+    record this reads carries them, and callers take `[-1]` as the newest. Read-only: an unreadable
     record is reported once and represented by a stub, never rewritten on disk.
 
-    Reads the archive too (R-23): a terminal task's records have moved to `archive_dir(layout, task_id)`, but the
+    Reads the archive too: a terminal task's records have moved to `archive_dir(layout, task_id)`, but the
     Task page's own Attempts table is this function — archiving must stop the *loop's* bulk scans from seeing a
     finished record, never make a task's own history disappear from the one place that still asks for it by id.
 
@@ -357,7 +357,7 @@ def for_task(layout: Layout, task_id: str) -> list[dict]:
 
 def archive_terminal(layout: Layout, task_id: str) -> list[str]:
     """Move every already-DONE/FAILED job record of now-terminal `task_id` from `state/runtime/jobs/` into
-    `state/runtime/jobs/archive/<task_id>/` (R-23): the loop's own scans (`_scan_open`, `all_records`,
+    `state/runtime/jobs/archive/<task_id>/`: the loop's own scans (`_scan_open`, `all_records`,
     `all_grouped`) glob only the top level, non-recursively, so this is what makes a finished task's records stop
     costing every turn a stat, however many tasks have finished. `resolve()` and `for_task()` still find them
     there. Deliberately skips a record still PREPARED/SUBMITTED/RUNNING: the job that is itself completing this
@@ -456,7 +456,7 @@ def attempt_for_digest(layout: Layout, task_id: str, digest: str) -> int | None:
 def all_grouped(layout: Layout) -> dict[str, list[dict]]:
     """Every job record, read once (one glob, one read per file) and grouped by task id, each group ordered
     exactly as `for_task()` orders it — for a caller (`repair_continuations`) that would otherwise call
-    `for_task()` once per task, re-globbing the whole directory every time (R-09). An unreadable record is
+    `for_task()` once per task, re-globbing the whole directory every time. An unreadable record is
     reported once and represented by a stub, grouped under the task id its own file name names, same as
     `for_task()`."""
     groups: dict[str, list[dict]] = {}

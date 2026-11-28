@@ -120,7 +120,7 @@ def create(layout: Layout, *, for_role: str, subject: str, summary: str, kind: s
     `locks.FileLock` is not re-entrant (a second acquire by the same thread raises `LockHeld` immediately).
 
     `allowed_responses=[]`, given explicitly (not the default None), means the item takes no structured keyword at
-    all — only free text (an alert naming problems nobody can fix with ACCEPT/REJECT/MODIFY/REDO, R-06/R-17). `None`
+    all — only free text (an alert naming problems nobody can fix with ACCEPT/REJECT/MODIFY/REDO). `None`
     still means "the four defaults"; only an explicit empty list opts out of them.
 
     `choices`: typed buttons, each `{id, effect, preconditions?}` — see
@@ -221,7 +221,7 @@ def answer(layout: Layout, item_id: str, response: str = "", note: str = "", by:
 
     `digest`, when given, must be the item's own `approval_digest`: the approval card's hidden field carries back
     what it showed, so an item left open through a newer delivery is refused here, under the same lock, before the
-    item is spent — not left to fail later inside record_approval() with the item already marked answered (R-05).
+    item is spent — not left to fail later inside record_approval() with the item already marked answered.
 
     `choice`, when given, names one of the item's own `choices[].id`: refused with
     RF-24 (`plans.choice_not_offered_refusal`) when the item carries no such choice, and with RF-25
@@ -510,7 +510,7 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
             # for want of room in the owner's inbox, so the guarantee that the task stays watched must not live
             # here alone: loop.py's sweep_stalled never treats `skipped: "deferred"` (set just above, whether or
             # not the reopen below succeeds) as a resolved stop, so a stall still escalated on its own schedule
-            # even when the cap leaves this reopen with nowhere to go (R-06).
+            # even when the cap leaves this reopen with nowhere to go.
             try:
                 choices = item.get("choices")
                 # a choice-carrying item's successor must never name a keyword outside its own allowed_responses
@@ -709,7 +709,7 @@ def resolve_choice(item: dict, choice_id: str) -> dict | None:
 
 def _reopen_after_choice_failure(layout: Layout, item: dict, out: dict) -> tuple[str | None, str | None]:
     """A choice whose effect failed to apply must leave the owner with another actionable item, not a silently
-    answered one — the exact symptom R-17 names ("answering correctly changed nothing") survives on the failure
+    answered one — the exact symptom this rule names ("answering correctly changed nothing") survives on the failure
     path otherwise. Reopened with the same choices, the same rule `apply_decision` already keeps for a deferred
     decision (free text, DEFER).
 

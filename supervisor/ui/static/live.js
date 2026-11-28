@@ -44,7 +44,7 @@
   });
 
   // An action result swapped in with data-pending (its command queued for a running loop, not yet applied) polls
-  // /commands/<id>/status until the loop has processed it, then shows applied or failed in place of "queued" (R-19).
+  // /commands/<id>/status until the loop has processed it, then shows applied or failed in place of "queued".
   function watchCommand(root) {
     var el = (root || document).querySelector("[data-command-id][data-pending]");
     if (!el) return;

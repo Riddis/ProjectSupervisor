@@ -1,4 +1,4 @@
-"""P2-3: a `path` slot through a symlink makes `_vendor.contract.contained` raise `ValueError("Paths must not
+"""a `path` slot through a symlink makes `_vendor.contract.contained` raise `ValueError("Paths must not
 traverse links")`, and `plans._param_refusals` let that exception out of `validate()`, against its own "never
 raises" contract. Case (a) is deterministic (patches `contained` itself, so it runs on every machine); case (b) is
 the real shape, a symlink inside the declared root, skipped where the platform or the privilege does not allow

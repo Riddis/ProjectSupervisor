@@ -190,7 +190,7 @@ def test_an_update_commits_what_it_wrote(project):
 
 
 def test_an_update_commits_only_what_it_wrote(project):
-    """Review 1.13.0 R2 (P2): the update's commit also took every changed record under state/ and every changed
+    """the update's commit also took every changed record under state/ and every changed
     projection, though it promises to commit only the skill files it wrote and its record. Unrelated state, a changed
     projection and an owner's staged file stay as they were."""
     import subprocess

@@ -29,7 +29,7 @@ def test_a_loop_starting_on_a_leftover_reload_restores_it_too(layout):
 
 @pytest.mark.parametrize("before", ["PAUSE", "DRAIN"])
 def test_a_second_reload_before_the_first_is_done_keeps_the_saved_decision(layout, before):
-    """Review 1.13.0 R1 (P1): the second request read RELOAD as the decision it replaced, saved RUN, and the loop came
+    """the second request read RELOAD as the decision it replaced, saved RUN, and the loop came
     back running. A reload that is still pending keeps the decision the first one saved."""
     runtime.set_decision(layout, before, "owner")
     commands._loop_control(layout, {"_kind": "loop.reload"}, "owner")

@@ -1,4 +1,4 @@
-"""R-07: seed import must validate the graph it will actually write, apply current contract rules only to rows
+"""seed import must validate the graph it will actually write, apply current contract rules only to rows
 being created or changed, carry every contract field (not just the ones CONTRACT_FIELDS happened to list), offer a
 patch for one field without resending the whole contract, and write all its rows or none."""
 import yaml
@@ -70,7 +70,7 @@ def test_refresh_stores_evidence_test_roots_and_the_seeds_own_job(layout):
 
 
 def test_refresh_omitting_evidence_and_test_roots_keeps_them(layout):
-    # R-07(d): a refresh entry's omitted fields must not erase what an EARLIER refresh (or the store) already
+    # a refresh entry's omitted fields must not erase what an EARLIER refresh (or the store) already
     # set. A seed row touching only `title` must not reset `evidence`/`test_roots` to their defaults, the same
     # way it already leaves `owned_paths`/`checks` alone.
     make_task(layout, "A", tests=["prose"], evidence="review", test_roots=["sub"], cost_category="deterministic")

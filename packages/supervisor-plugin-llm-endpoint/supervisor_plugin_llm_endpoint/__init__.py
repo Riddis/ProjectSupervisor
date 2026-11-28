@@ -130,7 +130,7 @@ class LlmEndpointAdapter(plugin.ProcessAdapter):
         return super().submit(spec)
 
     def env(self, spec: dict) -> dict:
-        """The declared base (R-24): `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
+        """The declared base: `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
         never from its own environment, so this lane needs nothing beyond `ProcessAdapter`'s default. A project
         whose endpoint needs something unusual (a proxy, an API key the server itself reads) names it under
         `env.lanes.llm_endpoint.add`/`.secrets` in `config/routing.yaml`, keyed by this adapter's own `name` -

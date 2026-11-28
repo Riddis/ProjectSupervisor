@@ -443,7 +443,7 @@ def _declared_name(text: str) -> str | None:
 def _archive_distribution(archive: Path) -> str | None:
     """The distribution an archive is, or None: a wheel (`<dist>-<version>[-<build>]-<py>-<abi>-<platform>.whl`) or
     an sdist (`<dist>-<version>.tar.gz`) whose file name and own metadata (the wheel's `*.dist-info/METADATA`, the
-    sdist's `<top>/PKG-INFO`) both name it (review 2.0.0 R1: a name that only began like it was enough)."""
+    sdist's `<top>/PKG-INFO`) both name it (a name that only began like it was enough)."""
     import tarfile
     import zipfile
     name = archive.name
@@ -488,7 +488,7 @@ def _allowed_here(scope: tuple[str, str] | None, rel: str, allowed: dict[str, li
     """The words a project allows in this file: its package's own name, inside `packages/<distribution>/` at the top
     of the git repository the file is in, or in that distribution's own wheel or sdist. Nothing else: not a
     lookalike path deeper in the tree, a folder named like the package elsewhere, a folder outside git, or an
-    archive whose file name or metadata names another distribution (review 2.0.0 R1). The catalog index
+    archive whose file name or metadata names another distribution. The catalog index
     (`plugins-catalog/index.yaml`) is not decided here: `_catalog_path` and `_catalog_line_distributions` scope its
     allowance per entry, per line, because the allowance is for the words allowed to
     that entry's own distribution - one set for the whole file would let one listed package's word sit unflagged
@@ -577,7 +577,7 @@ def _members(target: Path):
     folder's member is never relabelled, so a directory named with a literal `!` cannot be mistaken for one (review
     2.0.0 R1, F2). Bytes are None when the file cannot be read. A tar's symbolic- or hard-link member is never
     followed or extracted: its name is scanned like any other member's, and its target is scanned as that member's
-    one line of published metadata (review 2.0.0 R2, F4)."""
+    one line of published metadata."""
     import tarfile
     import zipfile
     if target.is_dir():

@@ -1,4 +1,4 @@
-"""R-26: thirteen settings a `project.yaml` or `routing.yaml` could carry with no reader anywhere, plus two read
+"""thirteen settings a `project.yaml` or `routing.yaml` could carry with no reader anywhere, plus two read
 settings with no documentation. Each name gets one verdict, held by one test: `description`, `repo.*`, `ui.title`
 and `owner.name` are removed (nothing ever read them); `routing.yaml`'s own `version`, every role's `active_from`
 and `second_opinion`, and `resources.<name>.single_job` are removed too (the "one job at a time" rule is
@@ -239,11 +239,11 @@ def test_result_kinds_empty_list_is_never_an_rf18_refusal_on_a_plan_create_task(
 
 
 # ------------------------------------------------------------------ resources.<name>.single_job: the plugins that
-# shipped from this repository must not go on documenting it as their GPU serialisation mechanism (R26-03)
+# shipped from this repository must not go on documenting it as their GPU serialisation mechanism
 
 def test_plugin_docstrings_name_the_real_gpu_serialisation_rule_not_single_job():
     """No package shipped from this repository may still document `single_job` as its GPU serialisation
-    mechanism now that R-26 found no reader for it (R26-03): any `__init__.py` that mentions it at all must say
+    mechanism now that this rule found no reader for it: any `__init__.py` that mentions it at all must say
     in the same breath that `limits.max_resource_jobs` plus the job's own `gpu` flag is the real rule."""
     hits = 0
     for init_py in (REPO_ROOT / "packages").glob("*/*/__init__.py"):

@@ -1,5 +1,5 @@
-"""store.rewrite_text replaces a file atomically (review 1.10.1 F2) and keeps what the old file had: its owner, group
-and permissions (POSIX mode bits; the Windows DACL, its protection included), and its links (review 1.10.1 F3). When
+"""store.rewrite_text replaces a file atomically and keeps what the old file had: its owner, group
+and permissions (POSIX mode bits; the Windows DACL, its protection included), and its links. When
 that cannot be kept, the rewrite is refused and the old file stays as it was."""
 import os
 import stat
@@ -20,7 +20,7 @@ windows_only = pytest.mark.skipif(os.name != "nt", reason="Windows ACLs")
 def _sddl(path) -> str:
     """The file's owner, group and DACL as SDDL, read natively (GetFileSecurityW + ConvertSecurityDescriptorTo-
     StringSecurityDescriptorW), not through the code under test and not through a PowerShell child, whose module path
-    depends on the caller's environment (review 1.10.1 F7: Get-Acl could not load in Windows CI)."""
+    depends on the caller's environment (Get-Acl could not load in Windows CI)."""
     import ctypes
     from ctypes import wintypes
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
@@ -173,7 +173,7 @@ def linux_acls(tmp_path):
 
 
 def test_a_directory_default_acl_does_not_reach_a_rewritten_file(tmp_path, linux_acls):
-    """Review 1.10.1 F6, broadening: the directory grants uid 65534 read by default, the file itself does not (its
+    """an earlier review, broadening: the directory grants uid 65534 read by default, the file itself does not (its
     access ACL removed, mode 0640). The temporary file inherited the default entry and chmod's mask made it effective."""
     shared = tmp_path / "shared"
     shared.mkdir()
@@ -189,7 +189,7 @@ def test_a_directory_default_acl_does_not_reach_a_rewritten_file(tmp_path, linux
 
 
 def test_an_explicit_named_user_grant_survives_a_rewrite(tmp_path, linux_acls):
-    """Review 1.10.1 F6, loss: a file's own access ACL (uid 65534 may read) was dropped by the replace."""
+    """an earlier review, loss: a file's own access ACL (uid 65534 may read) was dropped by the replace."""
     p = tmp_path / "shared.yaml"
     p.write_text("a: 1\n", encoding="utf-8")
     os.setxattr(p, ACL_ACCESS, _posix_acl(4))
@@ -254,7 +254,7 @@ def test_a_rewrite_keeps_the_windows_acl(tmp_path, protected):
 
 
 def test_the_temporary_file_is_private_while_it_holds_the_new_content(tmp_path, monkeypatch):
-    """Review 1.10.1 F5: the new content sat in a temporary file with the directory's (wider) access until the old
+    """the new content sat in a temporary file with the directory's (wider) access until the old
     file's access was carried over, and stayed there if the process died first. It must be private from creation:
     on Windows a protected DACL naming only the owner, on POSIX no group or other permission bits."""
     import re
@@ -289,7 +289,7 @@ def test_a_file_that_may_not_be_deleted_is_refused_cleanly(tmp_path):
     """A file the user may read and write but not delete, in a folder that grants no delete-child: the in-place write
     of 1.10.0 could rewrite it, an atomic replace cannot. Before this fix the replace failed as a bare PermissionError
     and the temporary file stayed behind (the old DACL, copied onto it, did not allow deleting it either)."""
-    # Review 1.10.1 F8: `icacls /grant:r <user>` replaced only the user's own grant; any other explicit grant (one a
+    # `icacls /grant:r <user>` replaced only the user's own grant; any other explicit grant (one a
     # runner gives to a group the account is in) survived and still allowed the delete, so the test failed in CI. The
     # whole DACL is now set, protected, with exactly one entry for this account, and checked before it is relied on.
     sid = _user_sid()
@@ -317,7 +317,7 @@ def test_a_file_that_may_not_be_deleted_is_refused_cleanly(tmp_path):
 
 
 def test_a_temporary_file_that_cannot_be_removed_is_named_in_the_refusal(tmp_path, monkeypatch):
-    """Review 1.10.1 F9: a copied DACL can take away even the owner's right to make the temporary file deletable (an
+    """a copied DACL can take away even the owner's right to make the temporary file deletable (an
     OWNER RIGHTS deny on WRITE_DAC), so after a refused replace it can stay behind, with the old file's access. The
     refusal must say where it is instead of promising it is gone."""
     import pathlib
@@ -347,7 +347,7 @@ def test_a_temporary_file_that_cannot_be_removed_is_named_in_the_refusal(tmp_pat
 
 
 def test_a_temporary_file_that_cannot_be_created_is_a_clean_refusal(tmp_path, monkeypatch):
-    """Review 1.10.1 (round 4, under F9): a folder whose inherited entries refuse the private temporary file made the
+    """an earlier review (round 4, under F9): a folder whose inherited entries refuse the private temporary file made the
     rewrite fail with a bare PermissionError. Nothing was created or replaced; it is a CannotKeep like the others."""
     p = tmp_path / "doc.yaml"
     p.write_bytes(b"a: 1\n")

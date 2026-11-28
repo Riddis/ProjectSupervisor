@@ -69,7 +69,7 @@ def reconcile_until(sup, predicate, timeout=25):
 def grants(layout, tid):
     """The grants the escalation route made for `tid`, read from the task's history rather than its live status.
     once() ingests a finished diagnosis in reconcile() and plans the same iteration, so the loop can launch the task
-    the grant just queued before a run_until() predicate is ever checked (the race review 1.10.1 F4 names): the
+    the grant just queued before a run_until() predicate is ever checked (the race an earlier review names): the
     status is then IN_PROGRESS again, by `loop`, and only the recorded transition still shows the grant."""
     return [h for h in tasks.load(layout, tid).history if h["to"] == "READY" and h["by"] == "escalation"]
 
@@ -185,7 +185,7 @@ def test_a_torn_continuation_write_below_the_cap_is_still_repaired(layout):
     assert len(recs) == before + 1                        # the missed continuation is queued now
     assert recs[-1]["spec"]["kind"] == "delivery"
     assert jobs.read(layout, "T.a1").get("continued") is True
-    assert recs[-1].get("reason") and "continued on its lane" in recs[-1]["reason"]   # R-16: never silent
+    assert recs[-1].get("reason") and "continued on its lane" in recs[-1]["reason"]   # this rule: never silent
 
 
 def test_repair_continuations_enforces_the_same_cap_as_requeue(layout, fake_claude):
@@ -255,7 +255,7 @@ def test_repeated_manager_requeues_spend_the_diagnosis_budget_instead_of_looping
 
 
 def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_generation(layout):
-    """Round-2 review F4: `diagnosis.ingest`'s `architect` branch dispatched the next level without the
+    """`diagnosis.ingest`'s `architect` branch dispatched the next level without the
     originating diagnosis's own grant, so `dispatch`'s default (`grant=0`) let a generation-1 manager's architect
     request dedupe against the generation-0 architect record — `already()` only excludes by grant generation, and
     the omitted `grant` made every architect request look like generation 0. `dispatch` then returned None and the
@@ -263,7 +263,7 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
     the ordinary budget-spent transition, must not reproduce that: each generation reaches its OWN architect
     diagnosis, with no owner item until DIAGNOSIS_BUDGET (counted across both levels) is actually spent.
 
-    Round-3 review F7: an interrupted hand-off WITHIN one generation is a second way `dispatch` returning `None`
+    an earlier review: an interrupted hand-off WITHIN one generation is a second way `dispatch` returning `None`
     reads as "lane unavailable" — `already()` matches the architect record `dispatch` itself just created, not
     only a stale one from an earlier grant. If the process stops after that architect job record is durable but
     before the manager's own `ingest()` call returns, a replay (the same manager rec/result ingested again, exactly
@@ -706,7 +706,7 @@ def test_a_torn_delivery_reroute_is_repaired_with_the_fallback_s_own_job_and_fla
     assert new.get("same_vendor") is True                                 # flagged exactly like a fallback review
     assert new.get("rerouted_from") == "F.a1"
     assert jobs.read(layout, "F.a1").get("continued") is True
-    assert new.get("reason") and "fallback:" in new["reason"] and "claude_cli" in new["reason"]   # R-16: never silent
+    assert new.get("reason") and "fallback:" in new["reason"] and "claude_cli" in new["reason"]   # this rule: never silent
 
 
 def test_a_torn_diagnosis_reroute_is_repaired_with_the_same_vendor_flag_too(layout):

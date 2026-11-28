@@ -504,7 +504,7 @@ def test_the_control_center_plans_page_shows_the_current_status(layout):
     assert missing.status_code == 404
 
 
-# ======================================================================= P1-2: `before`, on a `patch_contract`,
+# ======================================================================= this rule: `before`, on a `patch_contract`,
 # is whatever `getattr(task, k)` returns -- `Check` model objects for `checks`, an `Evidence` enum member for
 # `evidence` -- and `propose()`/`revise()` write it onto the plan document through `yaml.safe_dump`. Serialised,
 # not raised: the two cases the review found, each on a plan that validates clean.
@@ -548,7 +548,7 @@ def test_propose_serialises_the_before_value_of_an_evidence_tightening(layout):
 
 def test_a_patch_contract_with_no_executable_or_enum_field_is_unaffected(layout):
     """The control: a patch naming only plain-string/list fields -- no existing check, no `evidence` key --
-    behaved like this before P1-2's fix and must behave identically after it."""
+    behaved like this before this rule's fix and must behave identically after it."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED", owned_paths=["x"], tests=["t0"])
     rev = tasks_mod.load(layout, "T1").rev

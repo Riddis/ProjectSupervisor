@@ -115,7 +115,7 @@ def test_phase_and_gates_passed_matches_the_state_md_phase_line(store):
     assert line.startswith(f"- **Phase:** {phase} ") and line.endswith(f"gates passed: {', '.join(passed) or 'none'}")
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 5
+# ------------------------------------------------------------------ an earlier review
 
 EXTRA = """
 def setup(registry):
@@ -151,7 +151,7 @@ def _tree(root):
 
 
 def test_a_cold_status_process_leaves_the_whole_project_unchanged(store):
-    """Review 1.10.0 round 5: `supervisor status` in a fresh process, with a plugin that declares a projection
+    """`supervisor status` in a fresh process, with a plugin that declares a projection
     not yet recorded and with state/.lock held by another process, changes no file anywhere in the project."""
     import os
     import subprocess
@@ -180,7 +180,7 @@ def test_a_cold_status_process_leaves_the_whole_project_unchanged(store):
 
 
 def test_a_registered_projection_is_serialized_like_the_built_in_ones(store, monkeypatch):
-    """Review 1.10.0 round 5: two render_all calls overlap on a plugin projection; the one that started first
+    """two render_all calls overlap on a plugin projection; the one that started first
     and read the old source cannot land after the one that read the new source."""
     from supervisor import plugins
     (store.root / "source.txt").write_text("OLD", encoding="utf-8")
@@ -235,7 +235,7 @@ def setup(registry):
     assert '"projection_error"' not in log
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 6: however the CLI is invoked
+# ------------------------------------------------------------------ however the CLI is invoked
 
 CLI_EXT = """
 import typer
@@ -267,7 +267,7 @@ def cli_store(store, monkeypatch):
 
 @pytest.mark.parametrize("how", ["app_call", "cli_runner"])
 def test_status_sets_up_no_plugin_however_the_cli_is_invoked(cli_store, capsys, how):
-    """Review 1.10.0 round 6: importing the CLI and calling `app(args=["status"])` (or a test runner) used to load
+    """importing the CLI and calling `app(args=["status"])` (or a test runner) used to load
     the plugins at import and write their projection record while state/.lock was held."""
     from supervisor import cli, plugins
     lock = FileLock(cli_store.lock, owner="loop").acquire()
@@ -322,7 +322,7 @@ def test_importing_the_cli_and_calling_app_status_in_a_fresh_process_changes_not
     assert [k for k in before if before[k] != after[k]] == []
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 7
+# ------------------------------------------------------------------ an earlier review
 
 def _cli_project(root, ext_name, command):
     """A minimal project at `root` whose one plugin registers the command group `command`."""
@@ -346,7 +346,7 @@ def setup(registry):
 
 
 def test_switching_projects_switches_their_plugin_commands(tmp_path, monkeypatch):
-    """Review 1.10.0 round 7: one process, two projects; the second must not keep the first one's command groups."""
+    """one process, two projects; the second must not keep the first one's command groups."""
     from supervisor import cli, plugins
     monkeypatch.setattr(cli, "_plugins_cli", {})
     a = _cli_project(tmp_path / "a", "alpha_ext", "alpha")
@@ -379,7 +379,7 @@ def test_a_reloaded_registry_rebuilds_the_plugin_commands(tmp_path, monkeypatch)
 
 
 def test_running_the_cli_module_directly_shows_help(store):
-    """Review 1.10.0 round 7: `python -m supervisor.cli --help` ran main() before the plugin lookup was defined."""
+    """`python -m supervisor.cli --help` ran main() before the plugin lookup was defined."""
     import os
     import subprocess
     import sys

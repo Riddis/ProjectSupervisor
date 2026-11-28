@@ -266,7 +266,7 @@ def test_each_cause_of_a_left_path_is_named_by_its_own_reason(layout, scoped, re
 
 
 def test_a_created_paths_quarantine_mismatch_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """Round 5's own finding (chief_architect, round 4 review): for a path the attempt *created*,
+    """Round 5's own finding (chief_architect): for a path the attempt *created*,
     `path.replace(dest)` already moves it out of the tree before the post-move integrity re-read can raise, so a
     mismatch there used to leave the path gone - not "as found" - while the reason string still said `a
     quarantine or restore error` as if nothing had moved. The put-back now runs before that reason is used, so
@@ -388,7 +388,7 @@ def test_a_concurrent_tasks_verification_is_not_charged_for_the_revert_of_a_modi
 
 
 def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """P3-2's twin of round 5's created-path finding: for a path the attempt *deleted*, restoring it means writing
+    """this rule's twin of round 5's created-path finding: for a path the attempt *deleted*, restoring it means writing
     git's content back via `write_bytes`. `mutated` used to be set AFTER that call, so an `OSError` raised by the
     write itself - a full disk after part of the content has already landed - left `mutated` False, and the
     put-back (`_restore_current_bytes`) was never even attempted: a partial fragment of `other/shared.txt` stayed
@@ -428,7 +428,7 @@ def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(l
 
 def test_a_modified_paths_quarantine_copy_failure_is_put_back_before_being_called_found(layout, scoped, repo,
                                                                                           monkeypatch):
-    """The same ordering bug at the other site named by P3-2: for a *modified* path the quarantine step is
+    """The same ordering bug at the other site named by this rule: for a *modified* path the quarantine step is
     `shutil.copy2`, not a move, and `mutated` used to be set AFTER that call too. An `OSError` the copy itself
     raises - not the post-copy mismatch round 5 already covers, where `mutated` was already True by the time of
     the check - left `mutated` False, so the put-back was never even attempted for this site either. The live

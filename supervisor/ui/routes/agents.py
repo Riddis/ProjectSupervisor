@@ -53,7 +53,7 @@ def _enrich(layout: Layout, rec: dict) -> dict:
 
 def _finished_key(rec: dict) -> str:
     """When a closed job's record was last touched, for ordering "Recent" — never the file name: two attempts of
-    the same task sort `.a10` before `.a9` (R-03's own numbering), and an imported or repaired record can carry
+    the same task sort `.a10` before `.a9` (this rule's own numbering), and an imported or repaired record can carry
     any name at all."""
     return str(rec.get("finished") or rec.get("updated") or "")
 
@@ -68,7 +68,7 @@ def agents_list(request: Request, layout: Layout = Depends(require_auth)):
 
 
 def _find_job(layout: Layout, attempt_id: str) -> dict:
-    """The named job, from the live directory or the archive (R-23) — an old `/agents/<id>` URL must still
+    """The named job, from the live directory or the archive — an old `/agents/<id>` URL must still
     resolve once its task is terminal and its record has moved."""
     rec = jobs_mod.resolve(layout, attempt_id)
     if rec is None:

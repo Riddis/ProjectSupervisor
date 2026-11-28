@@ -144,7 +144,7 @@ def _approval_responses(layout: Layout, dry_run: bool) -> list[str]:
 
 def _configured_manifests(layout: Layout) -> list:
     """The manifests of the configured plugins the loader's import-free approval accepts (plugins.approval).
-    A manifest the loader would refuse directs no config move and has no migration imported (review 1.12.0 R1); an
+    A manifest the loader would refuse directs no config move and has no migration imported; an
     plugin that only fails in setup() is not refused here, since migrate never runs setup()."""
     from . import plugins
     plan = plugins.approval(layout)
@@ -232,7 +232,7 @@ _OLD_KEY = re.compile(r"^extensions(?=[ \t]*:)", re.MULTILINE)
 # `requires.extensions`, the inline table `requires = { extensions = [...] }`, and the config section's value.
 _OLD_REQUIRES = re.compile(r"""^([ \t]*)(["']?)extensions\2(?=[ \t]*=)""", re.MULTILINE)
 _OLD_DOTTED = re.compile(r"""^([ \t]*requires[ \t]*\.[ \t]*)(["']?)extensions\2(?=[ \t]*=)""", re.MULTILINE)
-# review 2.0.0 F1: the old single regex (`(["'])extensions\.`) renamed every quoted string starting `extensions.`
+# the old single regex (`(["'])extensions\.`) renamed every quoted string starting `extensions.`
 # wherever it occurred — a legacy `extensions.<name>` command identifier in [provides]/[legacy_ids], or syntax-
 # looking text inside an unrelated string, as well as the one field it was meant for. `requires = {...}` and
 # `config = {...}` inline tables are now rewritten key/value by key/value (`_rewrite_inline`, below), skipping over
@@ -286,7 +286,7 @@ def _in_table(text: str, name: str, rewrite: Callable[[str], str]) -> str:
 def _inline_pairs(body: str) -> list[tuple[int, int, int, int]]:
     """(key_start, key_end, value_start, value_end) for each top-level key=value pair in the text strictly between
     one inline table's braces, skipping over any string's content and any nested array/table, so text inside a
-    value is never mistaken for another pair (review 2.0.0 F1's `"remote, extensions = [x]"`)."""
+    value is never mistaken for another pair (an earlier review's `"remote, extensions = [x]"`)."""
     pairs, i, n = [], 0, len(body)
     while i < n:
         while i < n and (body[i].isspace() or body[i] == ","):
@@ -377,7 +377,7 @@ def _unexpected_rewrite(before: str, after: str) -> bool:
     """Whether `after` (what `_renamed_manifest` made of `before`) changed anything beyond `requires.extensions`
     renamed `requires.plugins` (the key only; its value is untouched) and a `config.section` value's `extensions.`
     prefix renamed `plugins.`: a second, structural check that the targeted rewrite above stayed inside the two
-    fields migrate names, by comparing the parsed documents rather than trusting the regex (review 2.0.0 F1).
+    fields migrate names, by comparing the parsed documents rather than trusting the regex.
     Unparsable text is `_still_old`'s and doctor's to report, not this check's."""
     try:
         before_doc, after_doc = tomllib.loads(before), tomllib.loads(after)
@@ -398,7 +398,7 @@ def _unexpected_rewrite(before: str, after: str) -> bool:
 
 
 def _rewrite_unparsable(before: str, after: str) -> bool:
-    """Whether `after` is TOML a rewrite broke, although `before` parsed fine (review 2.0.0 F3: `[requires]
+    """Whether `after` is TOML a rewrite broke, although `before` parsed fine (`[requires]
     extensions = []` next to `plugins = []` is valid TOML; renaming `extensions` to `plugins` then produces two
     `plugins` keys, which does not parse). `before` failing to parse is its own, pre-existing error — doctor's to
     report, never this check's or the rewrite's — so it is never read here as something the transformation broke."""
@@ -415,7 +415,7 @@ def _rewrite_unparsable(before: str, after: str) -> bool:
 
 def _still_old(text: str) -> bool:
     """Whether a rewritten manifest still reads the old names (a form no rule above renames), so the plugin would
-    not load after migrate recorded 2.0.0 (review 2.0.0). Called only once `_rewrite_unparsable` has cleared `text`,
+    not load after migrate recorded 2.0.0. Called only once `_rewrite_unparsable` has cleared `text`,
     so a TOMLDecodeError reaching here is always the original manifest's own, pre-existing error (doctor's to
     report), never one the rewrite just created."""
     try:
@@ -531,7 +531,7 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
                              "plugins/): merge them into plugins/ by hand, then run `supervisor migrate` again")
     folder = old if move else new
     dotted = _dotted_old_entries(layout, folder)
-    if dotted:                                               # decided before anything is written (review 2.0.0)
+    if dotted:                                               # decided before anything is written
         raise MigrationError(f"project.yaml lists {', '.join(dotted)} by the old folder's dotted name, which no longer "
                              f"imports once extensions/ is plugins/: list each by its bare name (or plugins.<name>) "
                              f"by hand, then run `supervisor migrate` again")
@@ -539,7 +539,7 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
     if folder.is_dir():
         clash = sorted(p.parent.name for p in folder.glob("*/supervisor-extension.toml")
                        if (p.parent / "supervisor-plugin.toml").exists())
-        if clash:                                            # decided before anything is written (review 2.0.0)
+        if clash:                                            # decided before anything is written
             raise MigrationError(f"{', '.join(clash)}: both supervisor-extension.toml and supervisor-plugin.toml "
                                  f"(2.0.0 renamed the first to the second): keep one by hand, then run `supervisor "
                                  f"migrate` again")
@@ -547,7 +547,7 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
                          *folder.glob("*/supervisor-plugin.toml")]):
             text = p.read_text(encoding="utf-8")
             changed = _renamed_manifest(text)
-            if _rewrite_unparsable(text, changed):           # decided before anything is written (review 2.0.0 F3)
+            if _rewrite_unparsable(text, changed):           # decided before anything is written
                 raise MigrationError(f"{p.relative_to(layout.root).as_posix()}: renaming extensions to plugins "
                                      f"would make this parseable TOML unreadable (likely both `extensions` and "
                                      f"`plugins` already set in the same table) — this is the rename's error, not "
@@ -556,7 +556,7 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
                 raise MigrationError(f"{p.relative_to(layout.root).as_posix()}: its `[requires] extensions` or "
                                      f"`section = \"extensions.<identity>\"` is in a form migrate cannot rename: "
                                      f"rename it plugins by hand, then run `supervisor migrate` again")
-            if _unexpected_rewrite(text, changed):           # decided before anything is written (review 2.0.0 F1)
+            if _unexpected_rewrite(text, changed):           # decided before anything is written
                 raise MigrationError(f"{p.relative_to(layout.root).as_posix()}: its rewrite would change something "
                                      f"beyond `requires` and `config.section`: rename it plugins by hand, then run "
                                      f"`supervisor migrate` again")
@@ -1160,7 +1160,7 @@ def apply_attempts(layout: Layout, mapping_path: Path | str, out: Path | str) ->
         if (rec.get("migrated") or {}).get("attempts"):
             (already if _record_matches(rec, wanted) else conflicts).append(job_id)
         elif _has_identity_fields(rec):
-            # Allocator-written but never stamped (P3-R2-A, carried from the 2.8.0 round-2 review): verify it
+            # Allocator-written but never stamped (P3-R2-A, carried from an earlier review): verify it
             # against the mapping the same way a stamped record is, but only on the fields the allocator itself
             # derives -- attempt, kind, seq, parent. Never compare, and so never rewrite, cause/scope: this
             # migration's own re-derivation reads the task-side attempt note, which an allocator-written record

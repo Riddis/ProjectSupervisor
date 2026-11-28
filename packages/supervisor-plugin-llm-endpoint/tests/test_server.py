@@ -157,7 +157,7 @@ def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_heal
     t.join(timeout=10)
     elapsed = time.time() - asked_at
     assert done.get("why") == "release_requested"
-    # F18 (round 2 review): nothing is in flight here - the only activity-file touch is run()'s own, before the
+    # F18: nothing is in flight here - the only activity-file touch is run()'s own, before the
     # child starts (idle_stop_s's own floor), well before this request lands - so the watchdog must not wait out
     # hand_over_grace_s (the default 3.0s) just because that touch happens to be recent; the bound is one poll
     # (poll_s=0.05), with slack for the thread scheduling this test itself does not control.
@@ -501,7 +501,7 @@ def test_a_failed_job_object_tie_is_logged_and_recorded_as_not_tied(tmp_path, fa
         "plugins": {"llm_endpoint": cfg}})
     # Deliberately not primed: run() itself must publish supervisor.plugins' registry (via _hand_over_timeout_s()
     # -> plugin.resources()) before calling log_event, the same as the real detached watchdog process, which has
-    # no equivalent of a priming call (round 2 review: this test used to pass only by priming by hand).
+    # no equivalent of a priming call (this test used to pass only by priming by hand).
     out = {}
 
     def go():

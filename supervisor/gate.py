@@ -19,7 +19,7 @@ from .paths import Layout
 
 MODEL_LANES = ("claude_cli", "codex_cli", "claude_api")
 # Lanes that run a worker's own subprocess, so a plain stdout/stderr tail is the only account of a silent failure
-# that exists (R-12). Named, not inferred from "not a model lane": a plugin model lane (e.g. an HTTP endpoint) or
+# that exists. Named, not inferred from "not a model lane": a plugin model lane (e.g. an HTTP endpoint) or
 # `human` is neither, and must not have its own transcript leaked by the same fallback. A plugin that wants the
 # fallback opts in by adding its name here; the default for everything else is no tail.
 PLAIN_PROCESS_LANES = ("process", "python")
@@ -81,7 +81,7 @@ def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: st
 
 def routing_doc(layout: Layout | None) -> dict:
     """config/routing.yaml as a mapping; {} when absent or malformed (every reader then uses its default).
-    Delegates to `routing_config.load` -- the one place that opens and parses the file (R-28)."""
+    Delegates to `routing_config.load` -- the one place that opens and parses the file."""
     return routing_config.load(layout)
 
 
@@ -93,7 +93,7 @@ def role_config(layout: Layout | None, role: str | None) -> dict:
 
 
 def removed_routing_settings(layout: Layout | None) -> list[str]:
-    """One line per key `routing_doc()` still carries that R-26 found no reader for — a warning for `doctor`,
+    """One line per key `routing_doc()` still carries that this rule found no reader for — a warning for `doctor`,
     never a refusal: a document carrying one of these keeps loading exactly as it does today; the key is simply
     never consulted. `version` (top-level) was never checked against anything (unlike `job_templates.yaml`'s own
     `version`, which `templates.py` does check). `roles.<role>.active_from` and `roles.<role>.second_opinion` were
@@ -280,8 +280,8 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
     runs as (a review's reviewer role, say); for a delivery it defaults to the task's owner role. A role configured
     `active: false` is refused here, so a record queued before the owner disabled the role never launches either.
     A `delivery` whose task is `held` is refused here too (F11), whatever queued it or which lane it is on.
-    A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright
-    (R-04): `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
+    A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright:
+    `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
     this refusal at all means a record it missed, or one dispatched in the gap before that write landed.
 
     A `delivery` whose task's own phase is not open (gates.yaml) is refused here too, on every retry, not only at

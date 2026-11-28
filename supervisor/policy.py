@@ -93,7 +93,7 @@ DEFAULTS: dict = {
         # where it actually appears - line start, after a space, quote, backtick, `=`, `:`, `(`, or in
         # `KEY=sk-...`/`"Bearer sk-..."` - so the boundary costs nothing against a real shape and only refuses
         # the mid-word case. Applied to every pattern whose own prefix is short/common enough to appear inside
-        # an ordinary word by accident (R-29); `private_key_block`, `bearer_header` and `assigned_secret` already
+        # an ordinary word by accident; `private_key_block`, `bearer_header` and `assigned_secret` already
         # require a multi-word marker or a `\b`-bounded keyword before their own match and are left as they are.
         #
         # The left boundary alone was not enough for the two `sk-` shapes: an ordinary path or phrase - a word

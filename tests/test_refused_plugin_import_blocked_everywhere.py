@@ -1,4 +1,4 @@
-"""Review 1.12.0 R3 (P2): a refused plugin's code does not run by any import path the framework sets up. The
+"""a refused plugin's code does not run by any import path the framework sets up. The
 loader refused only its own import of a refused plugin. An accepted sibling's `from . import bad`, the
 plugins/ package initializer, or a schema module still executed the refused module's import-time code, while
 the loader reported it "refused before import". A guard on the import system now refuses the modules of refused

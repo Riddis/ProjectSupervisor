@@ -1,9 +1,9 @@
-"""2.8.0 step 14 (R-09 step 2, R-22, R-23): a turn whose cost stops growing with history.
+"""2.8.0 step 14: a turn whose cost stops growing with history.
 
-Covers: render only what changed (R-22), the document cache's key and filesystem assumption (R-09 step 2,
+Covers: render only what changed, the document cache's key and filesystem assumption (step 2,
 already shipped — these two tests pin it down rather than change it), the archive behind the resolver so a
-finished job record leaves the loop's own scan (R-23), the log rotating by size and being tailed by byte
-offset (R-23), and two questions the independent review asked about load_all and the turn snapshot: what the
+finished job record leaves the loop's own scan, the log rotating by size and being tailed by byte
+offset, and two questions the independent review asked about load_all and the turn snapshot: what the
 sharing of Task instances inside one turn is allowed to promise, and whether a task created mid-turn is visible
 for the rest of it.
 
@@ -21,7 +21,7 @@ import time
 from tests.conftest import make_task
 
 
-# ------------------------------------------------------------------ R-22: render only dirty projections
+# ------------------------------------------------------------------ render only dirty projections
 
 def _core_mtimes(layout):
     names = ("TASKS.md", "STATE.md", "ISSUES.md", "DECISIONS.md", "HUMAN_INBOX.md", "OWNER_TASKS.md")
@@ -68,12 +68,12 @@ def test_a_turn_that_changes_one_task_rerenders_only_what_that_touches(layout):
         assert after[untouched] == before[untouched], f"{untouched} was rewritten for an unrelated task change"
 
 
-# ------------------------------------------------------------------ R-09 step 2: the document cache (already shipped)
+# ------------------------------------------------------------------ this rule step 2: the document cache (already shipped)
 
 def test_cached_document_reparses_only_when_path_mtime_or_size_moves(layout):
     """`tasks._cached_task`'s key is (path, mtime_ns, size) — stat-cheap, no content hash — so it assumes a file's
     bytes never change without its mtime or size moving too (true of every writer here: store.update/write_new
-    bump both). Pins down behaviour R-09 step 1 already shipped; not something this task changes."""
+    bump both). Pins down behaviour this rule step 1 already shipped; not something this task changes."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "A")
     p = tasks_mod.path_for(layout, "A")
@@ -96,7 +96,7 @@ def test_a_finished_job_records_json_is_not_reparsed_once_cached(layout):
     assert r1 is r2
 
 
-# ------------------------------------------------------------------ R-23: the archive behind the resolver
+# ------------------------------------------------------------------ the archive behind the resolver
 
 def _finish_task_with_jobs(layout, task_id: str, n_jobs: int):
     from supervisor import jobs as jobs_mod, tasks as tasks_mod
@@ -112,7 +112,7 @@ def _finish_task_with_jobs(layout, task_id: str, n_jobs: int):
 
 
 def test_a_terminal_tasks_job_records_leave_the_top_level_jobs_directory(layout):
-    """R-23: "finished job records are scanned forever" — the loop's own scans (`_scan_open`, `all_records`,
+    """ "Finished job records are scanned forever" — the loop's own scans (`_scan_open`, `all_records`,
     `all_grouped`) glob only `state/runtime/jobs/*.json` (non-recursive), so a record moved under
     `state/runtime/jobs/archive/<task>/` is out of every one of them, however many tasks have finished."""
     from supervisor import jobs as jobs_mod
@@ -165,7 +165,7 @@ def test_scanning_open_jobs_does_not_grow_with_archived_finished_work(layout):
     assert elapsed < 1.0, elapsed
 
 
-# ------------------------------------------------------------------ R-23: log rotation and offset tailing
+# ------------------------------------------------------------------ log rotation and offset tailing
 
 def test_the_log_rotates_by_size(layout):
     from supervisor import store

@@ -138,7 +138,7 @@ def test_human_task_fails_on_reject(layout):
 
 @pytest.mark.parametrize("answer, status", [("first", TaskStatus.COMPLETE), ("REJECT", TaskStatus.FAILED)])
 def test_a_human_job_offering_approve_completes_on_it_after_migrate(layout, answer, status):
-    """Review 1.10.1 F1: a human job may offer the approval list (APPROVE/REJECT/MODIFY). Its item is attempt-backed,
+    """a human job may offer the approval list (APPROVE/REJECT/MODIFY). Its item is attempt-backed,
     so the approval bridge (inbox.apply_approval) never sees it; the adapter itself must read APPROVE as ACCEPT.
     `supervisor migrate` keeps APPROVE in the list (1.10.1), so the owner's first button is APPROVE."""
     from supervisor import migrations
@@ -154,7 +154,7 @@ def test_a_human_job_offering_approve_completes_on_it_after_migrate(layout, answ
     inbox.answer(layout, item["id"], offered[0] if answer == "first" else answer)
     sup.once()
     assert tasks.load(layout, "H").status == status
-    assert jobs.resolve(layout, "H.a1.s1")["result"] == status.value   # R-23: a terminal task's record may be archived
+    assert jobs.resolve(layout, "H.a1.s1")["result"] == status.value   # this rule: a terminal task's record may be archived
 
 
 # --------------------------------------------------------------------------- F2 regressions: resumable retirement

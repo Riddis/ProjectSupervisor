@@ -1,4 +1,4 @@
-"""Review 1.12.0 R1 (P1): `supervisor migrate` applies the loader's import-free approval before it moves a plugin's
+"""`supervisor migrate` applies the loader's import-free approval before it moves a plugin's
 configuration or imports a plugin's migration module. A manifest the loader refuses is skipped:
 - one naming a framework-owned legacy section (`limits`);
 - one of two manifests claiming the same legacy section;

@@ -195,7 +195,7 @@ def answer_item(item_id: str, request: Request, response: str = Form(""), text: 
                 layout: Layout = Depends(require_auth)):
     """`digest` is the approval card's own digest, carried by its hidden field when the item is one (empty for any
     other kind of item): bound to what the card showed, so a newer delivery landing while the page was open makes
-    this answer refused rather than approving it unseen (R-05, the same rule as the task page's approve form).
+    this answer refused rather than approving it unseen (the same rule as the task page's approve form).
 
     `choice`/`choices_digest`: the typed-choice card's own button and hidden field —
     bound to what the card showed the same way, refused (RF-24/RF-25) rather than silently falling through to a

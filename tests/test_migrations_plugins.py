@@ -134,7 +134,7 @@ def test_a_local_manifest_whose_range_leaves_out_this_framework_is_named(tmp_pat
 
 
 def test_a_package_with_both_manifest_names_stops_the_migration_before_any_write(tmp_path):
-    """Review 2.0.0 R1-2 (partial report): the clash surfaced at the manifest's rename, after project.yaml,
+    """an earlier review (partial report): the clash surfaced at the manifest's rename, after project.yaml,
     routing.yaml and the folder had already moved."""
     lay = old_project(tmp_path)
     (lay.root / "extensions" / "beta" / "supervisor-plugin.toml").write_bytes(BETA_MANIFEST.encode())
@@ -144,7 +144,7 @@ def test_a_package_with_both_manifest_names_stops_the_migration_before_any_write
     assert snapshot(lay.root) == before
 
 
-# Review 2.0.0 R3 (partial report): valid TOML in another form (a quoted key, an inline table, a dotted key) was left
+# an earlier review (partial report): valid TOML in another form (a quoted key, an inline table, a dotted key) was left
 # with the old names; migrate still recorded 2.0.0 and the plugin then refused to load. Every form a manifest may
 # take is renamed, and a manifest that still reads the old names afterwards stops migrate before anything is written.
 HEAD_LINES = 'identity = "alpha"\r\nversion = "1.0.0"\r\nframework = ">=1.12,<3"\r\n'
@@ -175,7 +175,7 @@ def test_every_form_of_the_old_names_in_a_manifest_is_renamed_and_the_plugin_loa
     testing.reset()
 
 
-# Review 2.0.0 F1: `_OLD_SECTION` matched every quoted string beginning `extensions.`, wherever it occurred in the
+# `_OLD_SECTION` matched every quoted string beginning `extensions.`, wherever it occurred in the
 # manifest, not just `config.section`'s value. A legacy `extensions.<name>` command identifier (kept in
 # `legacy_ids` on purpose, for an identifier older than the namespace rule) and syntax-looking text inside an
 # unrelated string were silently rewritten too. Only `requires.extensions` (the key) and `config.section` (the
@@ -255,7 +255,7 @@ def test_f1_a_key_named_extensions_outside_requires_is_left_as_it_is(tmp_path):
     assert (lay.root / "plugins" / "alpha.toml").read_bytes() == F1_STRAY_EXPECTED.encode()
 
 
-# Review 2.0.0 round 3 F5: the field-scoped rewrite that closed F1 narrowed what it recognized along with what it
+# the field-scoped rewrite that closed F1 narrowed what it recognized along with what it
 # touched. `_inline_pairs`'s value span kept its trailing whitespace, so `_rewrite_inline` read that whitespace as
 # the value's last character and left an ordinarily formatted `section` unrenamed (a space before the comma, or
 # `section` listed last); the table-header and section-line patterns accepted only a bare, unquoted, undotted
@@ -330,7 +330,7 @@ def test_a_dotted_name_the_old_folder_does_not_hold_is_left_alone(tmp_path):
     assert "project.yaml: extensions renamed plugins" in notes
 
 
-# Review 2.0.0 F3: `[requires] extensions = []` and `plugins = []` together is valid TOML. The rename produced two
+# `[requires] extensions = []` and `plugins = []` together is valid TOML. The rename produced two
 # `plugins` keys; parsing that result failed, but `_still_old` caught the TOMLDecodeError its own rewrite raised and
 # returned False, so preflight read "not old any more" and accepted the rewrite, which the apply path then wrote as
 # invalid text after project.yaml, routing.yaml and the folder had already moved. The conflict is refused before
@@ -371,7 +371,7 @@ def test_an_already_invalid_input_is_not_blamed_on_the_rewrite():
     assert not migrations._rewrite_unparsable(before, after)
 
 
-# Review 2.0.0 ("Migration safety"): the review could not get a successful apply, a second run or a halfway-failure
+# an earlier review ("Migration safety"): the review could not get a successful apply, a second run or a halfway-failure
 # recovery past its own sandbox, so none of the three was ever observed. Each test below crashes `migrations.
 # run` at one of the three points the migration itself is not atomic across — the key rename, the folder move, the
 # manifest rewrite — by making exactly the next write raise, then undoes the injected failure and reruns the same

@@ -87,7 +87,7 @@ def fallback_overrides(rec: dict) -> dict:
     (True or False, the flag's actual value) into the record only when they actually dispatched on a fallback -
     never on an ordinary attempt - so its mere PRESENCE on `rec`, not its truthiness, is what tells a flag-less
     fallback continuation (`same_vendor: False`, still a fallback) apart from an ordinary one (`same_vendor`
-    absent, no fallback at all) (release review 2.2.0 F2). Empty when the key is absent, so an ordinary
+    absent, no fallback at all). Empty when the key is absent, so an ordinary
     attempt's continuation is unchanged."""
     if "same_vendor" not in rec:
         return {}
@@ -183,7 +183,7 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
     """Dispatch one review attempt, or None if the lane's capacity is out and there is no fallback (token-free
     wait, exactly like a primary dispatch deferral — nothing is consumed). Logged once per (task, role), and
     again only if the reason changes (`_defer_once`), so the reason shows on the Overview's event list once,
-    not on every turn the lane stays out, instead of a dispatch that silently never happened (R-06/R-17)."""
+    not on every turn the lane stays out, instead of a dispatch that silently never happened."""
     layout = supervisor.layout
     from . import packets as packets_mod
     prof = _role_profile(layout, role)
@@ -197,7 +197,7 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
     # overrides of its own (the "unattended switch" case, no `engine` at all, can only ever match the primary
     # and so never reaches here with overrides set) - the ordinary, non-fallback dispatch must never carry a
     # `same_vendor` key at all, or `fallback_overrides()` could no longer tell an ordinary continuation apart
-    # from a flag-less fallback one by the key's presence (release review 2.2.0 F2).
+    # from a flag-less fallback one by the key's presence.
     fell_back = bool(overrides) or adapter_name != prof.get("adapter", "claude_cli")
     digest = task.delivery.digest
     artifacts = task.paths or task.artifacts
@@ -219,7 +219,7 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
     # The frozen manifest, not just the digest: the digest only moves when a new delivery is recorded, so without the
     # content hashes an artifact edited under the reviewer would still collect an ACCEPT for bytes that are gone
     #. loop.dispatch writes it next to the run as frozen_inputs.json for the audit.
-    # review_text_snapshot (R-15) rides the same durable record: a capped text copy of these
+    # review_text_snapshot rides the same durable record: a capped text copy of these
     # artifacts, so the NEXT round's review_brief() can diff against this one without ever reading a run directory.
     extra = {"review_role": role, "review_digest": digest, "review_frozen": frozen(layout, artifacts),
             "review_text_snapshot": packets_mod.text_snapshot(layout, artifacts)}
@@ -371,7 +371,7 @@ def ingest(supervisor, rec: dict, result) -> None:
     if not bad:
         return                                             # the round completed clean; advance() already applied it
     combined = "\n\n".join(f"{r.role} ({r.verdict.value}):\n{_findings_block(layout, r)}" for r in bad)
-    # R-14, trigger 4: a REJECT is a verdict on the approach, not a list of repairs — it escalates at once,
+    # this rule, trigger 4: a REJECT is a verdict on the approach, not a list of repairs — it escalates at once,
     # regardless of how much of the review budget remains.
     rejected = any(r.verdict == ReviewVerdict.REJECT for r in bad)
     escalation_mod.record_failure(supervisor, task_id, "review", combined, event=rec["attempt_id"], immediate=rejected)
@@ -406,7 +406,7 @@ def _findings_block(layout, review) -> str:
     obj, state = tasks_mod.review_report(layout, review)
     if obj is None:
         return f"verdict {review.verdict.value}; rationale unavailable: {UNAVAILABLE.get(state, state)}"
-    # The id (R-15): carried here too, not only in a later round's own packet, so the next delivery can name a
+    # The id: carried here too, not only in a later round's own packet, so the next delivery can name a
     # specific finding in its own optional findings_response instead of only one undifferentiated paragraph.
     findings = [f for f in obj.get("findings") or [] if isinstance(f, dict)]
     if not findings:

@@ -297,7 +297,7 @@ def items(layout):
 
 @pytest.mark.parametrize("order", [["bundle", "bundle.child"], ["bundle.child", "bundle"]])
 def test_the_most_specific_plugin_owns_its_module(tmp_path, order):
-    """Review 1.11.0 F4: with a package `bundle` and its module `bundle.child` both configured, code in child.py is
+    """with a package `bundle` and its module `bundle.child` both configured, code in child.py is
     `bundle.child`'s, whatever the order: its config section, its inbox kind and its log lines."""
     lay = testing.project(tmp_path, plugins=order, routing={"child": {"x": 1}},
                           files={"plugins/bundle/__init__.py": BUNDLE, "plugins/bundle/child.py": CHILD})

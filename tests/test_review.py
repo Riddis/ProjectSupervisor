@@ -286,7 +286,7 @@ def test_two_reviewers_revising_the_same_digest_cost_one_revision_not_two(layout
     all_recs = jobs_mod.for_task(layout, "T")
     deliveries = [r for r in all_recs if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
     assert len(deliveries) == 2                                     # a1 + exactly one revision, not two
-    assert escalation._load(layout, "T")["counters"]["review"] == 1   # R-14: review charges its own counter
+    assert escalation._load(layout, "T")["counters"]["review"] == 1   # this rule: review charges its own counter
     assert tasks.load(layout, "T").status != TaskStatus.BLOCKED     # budget not exhausted by a single round
 
 
@@ -423,7 +423,7 @@ def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_stil
     through Supervisor.ingest, not just through the FakeSupervisor unit tests in test_escalation.py.
 
     A model lane may retry an unchanged brief after a failed verification (the same brief, run by a different
-    session, can land differently); a deterministic lane cannot (R-12). This case is about the open-attempt
+    session, can land differently); a deterministic lane cannot. This case is about the open-attempt
     race, not about that distinction, so the python adapter stands in for a model lane here the same way
     test_no_silent_failures.py's `test_a_failed_agent_run_is_retried_within_the_budget_then_diagnosed` does."""
     monkeypatch.setattr(Supervisor, "IMMEDIATE_RETRY_LANES", ("python",))     # stand in for a model lane
@@ -459,12 +459,12 @@ def test_a_deterministic_job_s_failed_verification_is_not_relaunched_automatical
     delivery_records = [r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
     assert len(delivery_records) == 1                      # no second, identical launch
     # verification failure already leaves the task FAILED (tasks.advance()); escalate only moves a task off
-    # IN_PROGRESS (R-18, see test_escalate_on_a_failed_task_adds_a_note_instead_of_an_illegal_transition), so
+    # IN_PROGRESS (see test_escalate_on_a_failed_task_adds_a_note_instead_of_an_illegal_transition), so
     # the no-retry decision adds a note here rather than a BLOCKED transition - FAILED already stops automatic work.
     assert tasks.load(layout, "T").status == TaskStatus.FAILED
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 4: one input for verdict and report
+# ------------------------------------------------------------------ one input for verdict and report
 
 def _review_job(layout, sup, attempt_id, role, digest):
     run_dir = layout.runs / "T" / attempt_id
@@ -476,7 +476,7 @@ def _review_job(layout, sup, attempt_id, role, digest):
 
 
 def test_the_recorded_report_is_the_jobs_own_result_not_a_later_file(layout):
-    """Review 1.10.0 round 4: result.json replaced between the job's end and ingestion. The verdict and the report
+    """result.json replaced between the job's end and ingestion. The verdict and the report
     that speaks for it both come from the collected result; the replacement is never recorded as the rationale."""
     import json
     review_task(layout, "T")
@@ -498,7 +498,7 @@ def test_the_recorded_report_is_the_jobs_own_result_not_a_later_file(layout):
 
 @pytest.mark.parametrize("mode", ["edited", "link", "unhashed"])
 def test_escalation_never_quotes_an_unverifiable_earlier_report(layout, monkeypatch, mode):
-    """Review 1.10.0 round 4: reviewer A's report changes while B works; when B's verdict completes the round the
+    """reviewer A's report changes while B works; when B's verdict completes the round the
     revision brief quotes B verbatim and says A's rationale is unavailable — never the substituted text."""
     import json
     review_task(layout, "T", reviewer=("code_review", "senior_pm"))
@@ -544,7 +544,7 @@ def test_escalation_never_quotes_an_unverifiable_earlier_report(layout, monkeypa
 
 
 def test_a_queued_cli_review_is_bound_to_the_report_as_submitted(layout):
-    """Review 1.10.0 round 4: the CLI hashes the report when the command is submitted; a replacement before the
+    """the CLI hashes the report when the command is submitted; a replacement before the
     loop applies it shows as changed, not as the reviewer's text."""
     import json
     from supervisor import commands
@@ -564,7 +564,7 @@ def test_a_queued_cli_review_is_bound_to_the_report_as_submitted(layout):
     assert r.report_sha256 == sha and tasks.review_report(layout, r) == (None, "changed")
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 5: no hash means no provenance
+# ------------------------------------------------------------------ no hash means no provenance
 
 def _delivered_for_review(layout):
     review_task(layout, "T")
@@ -575,7 +575,7 @@ def _delivered_for_review(layout):
 
 @pytest.mark.parametrize("case", ["missing", "link", "oversized"])
 def test_the_cli_refuses_a_report_it_cannot_bind(layout, case):
-    """Review 1.10.0 round 5: a report that cannot be hashed at submission is refused, so nothing is queued that a
+    """a report that cannot be hashed at submission is refused, so nothing is queued that a
     later file could be passed off as."""
     from typer.testing import CliRunner
     from supervisor.cli import app

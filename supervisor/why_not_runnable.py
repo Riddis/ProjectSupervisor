@@ -149,7 +149,7 @@ def _plan_waiting(task: Task, layout: Layout) -> dict | None:
     `applying` / `stuck`) is checked first, ahead of every other structural fact below: a diagnosis has already
     looked at this task and is mid-repair, which none of the dependency/gate/role/lane/preflight/capacity/
     resource checks can know, and which the `resource_claimed` fallback's unclaimed branch used to misname as
-    "nothing currently claims it; no diagnosis has resolved it yet" (P3-4) -- a code that contradicted its own
+    "nothing currently claims it; no diagnosis has resolved it yet" -- a code that contradicted its own
     detail for the one case a diagnosis plainly had resolved. Reuses the existing `awaiting_approval` code
     (never an eleventh) with a detail that actually names the plan and what it is waiting on."""
     from . import plans as plans_mod

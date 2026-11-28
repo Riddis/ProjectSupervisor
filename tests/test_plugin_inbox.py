@@ -180,7 +180,7 @@ def test_owned_item_operations_are_for_plugin_code(lay):
 
 
 def test_an_update_cannot_rewrite_a_recorded_answer_in_place(lay):
-    """Review 1.11.0 F2: the fixed fields are compared with a deep snapshot, so mutating the answer dict the callback
+    """the fixed fields are compared with a deep snapshot, so mutating the answer dict the callback
     receives is refused like replacing it, and a replay of the original close still finds its command id."""
     g = grid(lay)
     mod(lay, "owner_ext").close(lay, g, command_id="original")

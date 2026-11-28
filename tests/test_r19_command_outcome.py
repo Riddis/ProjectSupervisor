@@ -1,4 +1,4 @@
-"""R-19: a command's outcome must reach whoever queued it. A job that queues a command and finishes before the
+"""a command's outcome must reach whoever queued it. A job that queues a command and finishes before the
 command is applied must not be declared complete until the command resolves, and must fail with the command's own
 error if it fails; a failed command with no interactive submitter must open one deduped owner item; and the Control
 Center's action result must stop saying "queued" once the loop has processed the command."""

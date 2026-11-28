@@ -66,7 +66,7 @@ _NEWLINE_CACHE_LOCK = threading.Lock()
 
 
 def _cached_newline(path: Path) -> str:
-    """`newline_of(path)`, read from disk once per process and remembered by path (R-23): `append_line` is the
+    """`newline_of(path)`, read from disk once per process and remembered by path: `append_line` is the
     only writer of the files it is used for (the event log), so nothing else can move its convention while this
     process runs — the same assumption `tasks._PARSE_CACHE` and `jobs._RECORD_CACHE` already make about their own
     files, just for a line ending instead of a parse."""
@@ -94,7 +94,7 @@ ROTATE_KEEP = 3                        # path.1 .. path.<keep>, oldest dropped
 
 def rotate_log(path: Path, max_bytes: int = ROTATE_MAX_BYTES, keep: int = ROTATE_KEEP) -> bool:
     """Rotate `path` to `path.1` (shifting `.1`..`.<keep-1>` up one, dropping the oldest) once it is at least
-    `max_bytes` (R-23): the event log is appended every turn and otherwise grows forever, and every tail — by
+    `max_bytes`: the event log is appended every turn and otherwise grows forever, and every tail — by
     line count or by byte offset — still opens and seeks within whatever is there. Leaves a fresh, empty file at
     `path`. Returns whether it rotated; a missing or small file is left alone.
 
@@ -124,7 +124,7 @@ def now_iso() -> str:
 
 
 def _default_loader(yaml_module=yaml):
-    """libyaml's loader when the interpreter has it (about 10x faster on the task store, R-09; same documents —
+    """libyaml's loader when the interpreter has it (about 10x faster on the task store, this rule; same documents —
     `tests/test_store_loader.py` proves it over the fixtures) — the pure-Python one otherwise, so a machine
     without libyaml still runs, just slower."""
     return getattr(yaml_module, "CSafeLoader", yaml_module.SafeLoader)

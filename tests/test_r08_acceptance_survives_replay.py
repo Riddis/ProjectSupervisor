@@ -1,4 +1,4 @@
-"""R-08: acceptance must survive a replay and a git error.
+"""acceptance must survive a replay and a git error.
 
 A replayed task.approve/task.verify/task.review must leave the task at the status its own records imply, not stuck
 wherever a crash between the durable write and advance() left it. A checkpoint that fails once on a transient git

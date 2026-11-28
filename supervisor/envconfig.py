@@ -1,4 +1,4 @@
-"""The declared job environment (R-24): a process job's subprocess starts from an
+"""The declared job environment: a process job's subprocess starts from an
 allow-listed base plus its lane's own additions, never from the loop's whole environment
 (`os.environ`, `adapters/process.py` before this module) — a deny-list is wrong by default, because every new
 vendor variable would leak into every lane until someone noticed and added it to a list. An allow-list fails

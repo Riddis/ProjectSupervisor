@@ -5,6 +5,11 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **Plugin API: `ProcessAdapter`, `Result`, `job_spec` and `submit_command`'s own doc corrected, not changed
+  (editorial).** `docs/PLUGIN_API.md`'s sections for these four named a specific past review round or finding
+  as the reason for a behaviour instead of just stating the behaviour; the prose now says the same rule with no
+  such pointer. No signature, type, shape or error case changed.
+
 - **Fixed: a review verdict charged the same retry budget as a worker or verification failure, a capacity
   deferral for a review was logged every turn, and a job record archived mid-scan was logged as an error.**
   `worker_failed`, `worker_blocked`, a failed verification and a REVISE/REJECT review all spent one `substance`

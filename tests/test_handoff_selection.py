@@ -1,5 +1,5 @@
 """Which prior HANDOFF.md (if any) a job is pointed at must depend on its kind and its place in the task's own
-attempt history, not on which sibling run directory happens to have the newest mtime (R-15): a review must never
+attempt history, not on which sibling run directory happens to have the newest mtime: a review must never
 read a producer's notes, a continuation reads only its own predecessor's, a revision starts from nothing unless
 the attempt it follows produced no delivery at all, and a diagnosis reads its parent's."""
 import os

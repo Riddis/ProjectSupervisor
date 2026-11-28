@@ -32,7 +32,7 @@ from .paths import Layout
 
 GIT_TIMEOUT_S = 60
 RETRY_LIMIT = 3           # a transient git error (an index.lock, say) gets this many automatic attempts before an
-                          # owner item replaces the silent, permanent exclusion (R-08)
+                          # owner item replaces the silent, permanent exclusion
 TERMINAL_CHECKPOINT_STATUS = {"committed", "unchanged", "refused", "skipped"}
 
 
@@ -82,7 +82,7 @@ def completed_at(task: Task) -> str:
 
 
 def pending(layout: Layout, tasks: dict[str, Task] | None = None) -> list[Task]:
-    """COMPLETE tasks with a delivery digest, completed on/after `since`, not yet durably checkpointed (R-08):
+    """COMPLETE tasks with a delivery digest, completed on/after `since`, not yet durably checkpointed:
     no record at all, a crash left `committing` with nothing on disk to show for it, or a `failed` attempt still
     under its retry bound. `committed`/`unchanged` are done; `refused` (the accepted bytes changed) needs a person,
     as does a `failed` that has already spent its retries — both are left for the owner (or `checkpoint.retry`),
@@ -129,7 +129,7 @@ def _prior_attempts(task: Task) -> int:
 
 
 def _record_failed(layout: Layout, task: Task, reason: str, **fields) -> int:
-    """One more failed attempt, bounded (R-08): past `RETRY_LIMIT` this becomes a person's problem, exactly once,
+    """One more failed attempt, bounded: past `RETRY_LIMIT` this becomes a person's problem, exactly once,
     the same way a digest mismatch already is. `pending()` keeps retrying it automatically until then."""
     attempts = _prior_attempts(task) + 1
     _record(layout, task.id, status="failed", reason=reason, attempts=attempts, **fields)
@@ -149,7 +149,7 @@ def checkpoint(layout: Layout, task: Task) -> dict:
     """Commit the accepted contents of one COMPLETE task, or refuse. Always records the outcome on the task: a
     `refused` digest mismatch or a `failed` attempt past its retry bound needs a person (the owner clears the
     record, or retries it with `checkpoint.retry`); a transient `failed` under the bound and an interrupted
-    `committing` are retried by `pending()` on their own, with no field to clear (R-08)."""
+    `committing` are retried by `pending()` on their own, with no field to clear."""
     root = layout.root
     paths = sorted(set(task.paths))
     if not paths:
@@ -185,7 +185,7 @@ def checkpoint(layout: Layout, task: Task) -> dict:
     # commit below lands on the first try. So a concurrently running attempt's own verification must never blame
     # itself for this content: recorded in the own-writes ledger (verify.record_own_write, the way an owner's
     # Settings edit already is) before anything below is attempted, not only once the commit has succeeded - a
-    # retried `git add`/`commit` after a transient failure (R-08) must not leave a window where the content is on
+    # retried `git add`/`commit` after a transient failure must not leave a window where the content is on
     # disk, accepted, but unexplained. before=HEAD's own content for the path right now (None: not there yet,
     # i.e. a new file); after=what is on disk now, which this commit is about to make HEAD agree with.
     for p in committable:

@@ -266,14 +266,14 @@ def test_the_framework_package_passes_its_own_boundary_check():
     """G1a-c against this repository's own baseline. G1d (project information) runs here with an injected, empty
     word list -- its own machine-dependent self-check, with the real local file, is
     test_boundary_project_info.py::test_the_framework_repository_holds_no_project_information, which skips cleanly
-    when a machine has no such file (R-27/F21: this test must not)."""
+    when a machine has no such file (this rule, F21: this test must not)."""
     report = boundary.check(REPO, user_names=[], terms={}, allowed={})
     assert report.ok, "\n".join(str(f) for f in report.violations)
     assert report.notes == [], report.notes
 
 
 def test_the_self_check_never_reads_the_machines_real_project_terms_file(monkeypatch):
-    """R-27/F21: the self-check above must pass on a machine with no local project-terms file, and must not depend
+    """this rule, F21: the self-check above must pass on a machine with no local project-terms file, and must not depend
     on whatever words a contributor's own file happens to list. Prove it by making the real loaders explode: the
     self-check must still pass, because it hands G1d its own injected (empty) word list instead of falling through
     to `boundary.check`'s load-from-home-directory sentinel."""

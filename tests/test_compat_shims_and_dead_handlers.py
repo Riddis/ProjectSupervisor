@@ -1,6 +1,6 @@
 """2.9.0: the supported upgrade floor (docs/UPDATING.md), the seven compatibility shims it makes dead (the
 framework review's "Compatibility shims that a migration already covers"), and the two handlers the same review's
-"Handlers with no producer" named -- `issue.resolve` (phase 6, R-21; confirmed here, not redone) and `lane.reset`
+"Handlers with no producer" named -- `issue.resolve` (phase 6, this rule; confirmed here, not redone) and `lane.reset`
 (given one in this task). The words here are invented; none of this names a project."""
 from __future__ import annotations
 
@@ -167,7 +167,7 @@ def test_shim_7_migrate_ownership_is_gone_and_ownership_errors_still_refuses_a_t
 # the generic command path still working
 
 def test_issue_resolve_already_has_a_cli_entry_point_from_phase_6(stamped):
-    """Not this task's work (R-21, phase 6) -- confirmed still true before giving `lane.reset` the same shape."""
+    """Not this task's work (phase 6) -- confirmed still true before giving `lane.reset` the same shape."""
     make_task(stamped, "T")
     issue = escalation.open_issue(stamped, title="x", severity="high", owner_role="engineer", detail="d",
                                   resolution_task="T", signature="sig")

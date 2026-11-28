@@ -2,7 +2,7 @@
 REVISE/REJECT review — gets an automatic revision attempt with a failure brief quoting the evidence verbatim; the
 second automatic revision runs on the role's senior model. The same normalized failure signature twice, a REJECT,
 two non-COMPLETE worker reports in a row, or the cause's own budget (or the total across causes) exhausted, stops
-retrying and opens an issue instead of spending another attempt on a problem a human needs to see (R-14:
+retrying and opens an issue instead of spending another attempt on a problem a human needs to see (
 `substance`, `infra`, `stall`, `total`, each a separate counter so infrastructure failures cannot spend the
 budget a content review needs).
 
@@ -32,7 +32,7 @@ from .paths import Layout
 ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "worker run failed repeatedly",
                 "stalled": "stopped with nothing routing it", "continuations_exhausted": "continuation budget exhausted"}
 
-# R-14: one counter used to charge infrastructure failures and content revisions alike, so four
+# one counter used to charge infrastructure failures and content revisions alike, so four
 # infrastructure failures could spend the budget a content review needed. Four counters, by cause, plus
 # a `total` across all of them; the limits and the cause table are data (config/routing.yaml
 # escalation.budget), never constants, so a project can retune its own work class without a release.
@@ -151,7 +151,7 @@ def _save(layout: Layout, task_id: str, state: dict) -> None:
 def note_process_outcome(layout: Layout, task_id: str, attempt_id: str, retryable: bool) -> None:
     """A deterministic lane's (process/python/plugin) FAILED result, classified by `loop.record_outcome` while
     the worker's own report is still in hand — the stall sweep decides WHEN to act (its grace period is the
-    back-off), this decides what it does once it does (R-12): a timeout, a lost process or an exit code the job's
+    back-off), this decides what it does once it does: a timeout, a lost process or an exit code the job's
     own `retry_on` names is worth one retry; any other reported exit would only repeat it, so the sweep is told to
     go straight to the exception route instead. Keyed by the delivery attempt, so a later attempt of the same
     task gets its own, independent classification."""
@@ -198,7 +198,7 @@ _ISSUE_ID_RE = re.compile(r"^I-\d+$")                 # the exact shape _next_is
 def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task: str | None, actor: str) -> dict:
     """The only way state/issues/ is closed: the `issue.resolve` command (supervisor.commands), queued like every
     other command. Idempotent: an already-resolved issue is a no-op, not a second write. Runs from `open` or from
-    `recovered` (R-21: a task completing marks an issue `recovered`, never `resolved` — that stays this function's
+    `recovered` (a task completing marks an issue `recovered`, never `resolved` — that stays this function's
     own, explicit decision) alike; only a terminal `resolved` short-circuits.
 
     `issue_id` is attacker-reachable text (R3): rejecting the format up front (`I-<digits>`, nothing else) already
@@ -228,8 +228,8 @@ def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task
 
 
 def recover_issues_for_task(layout: Layout, task_id: str, attempt_id: str | None, digest: str) -> None:
-    """A task reaching COMPLETE (`tasks.advance`) recovers every OPEN issue that names it as `resolution_task`
-    (R-21): marked `recovered`, with the attempt and digest that did it, instead of sitting open forever or being
+    """A task reaching COMPLETE (`tasks.advance`) recovers every OPEN issue that names it as `resolution_task`:
+    marked `recovered`, with the attempt and digest that did it, instead of sitting open forever or being
     silently closed as `resolved` — that stays a separate, explicit decision (`issue.resolve`), since the owner
     may still want to see what caused it. A `recovered` issue is excluded from every "open" count the same way a
     `resolved` one already is (render.state_lines, render.render_issues)."""
@@ -326,7 +326,7 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
     launch(), i.e. the same gate (decision, capacity, limits, ownership) as a scheduled job: under PAUSE/DRAIN it
     simply waits as PREPARED.
 
-    The lane and model come from `scheduler.resolve_lane` (R-16): a role routed to another lane used to lose
+    The lane and model come from `scheduler.resolve_lane`: a role routed to another lane used to lose
     that routing here, because the lookup ran with no layout and silently fell back to the cost-lane default,
     so only the role's first, scheduled delivery ever reached its own lane. The resolver also names why, so a
     senior-model revision and the plain return to the base model both leave a reason on the job record instead
@@ -406,7 +406,7 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     # owner needs to hear about it. After DIAGNOSIS_BUDGET requeues the owner decides directly.
     from . import diagnosis as diagnosis_mod
     out = {"action": "escalate", "issue": issue["id"], "signature": sig}
-    # R-14, trigger 2: a review escalation is not a worker or a process to diagnose — review rejections and
+    # this rule, trigger 2: a review escalation is not a worker or a process to diagnose — review rejections and
     # their fixes belong to the review lane, and a diagnosis here would only decide what the review already
     # said. Straight to the owner, as an issue already visible on the Issues page, never through a diagnosis
     # session. Keyed on `source`, not on which cause string the exhaustion happened to charge: a project whose
@@ -519,7 +519,7 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     skips the blind revision and goes straight to the exception route — used when the worker itself reported
     BLOCKED: re-sending the same brief into the same environment reproduces the same block.
 
-    R-14: `reason` is the extra classifier a caller may already have in hand (today, a verification
+    this rule: `reason` is the extra classifier a caller may already have in hand (today, a verification
     report's own reason code distinguishing a verifier-condition failure from one on the work) that
     `classify()` uses, alongside `source`, to pick which of the three counters this failure charges.
     `immediate` is trigger 4 of the review-rounds rule: a REJECT escalates at once,

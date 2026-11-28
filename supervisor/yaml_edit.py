@@ -5,10 +5,10 @@ change, `edit()` replaces exactly those values' tokens, located through the YAML
 every other byte stays. Anything else (a key added or removed, a list changed) goes through ruamel's round trip, set
 to keep long lines whole, write `null` as `null` and indent lists the way the file already does. Every result is read
 back and compared with the requested document, types included. One that differs is not written: an anchor shared by
-two keys and edited on one of them changes both (review 1.11.0 F1). The requested document is then written whole,
+two keys and edited on one of them changes both. The requested document is then written whole,
 without the file's comments, and checked the same way; when even that does not read back, the edit is refused
 (EditRefused) and nothing is written. ruamel writes YAML 1.2 and the framework reads YAML 1.1 (PyYAML), so a string
-that 1.1 would read as another type (`on`, `no`, `~`, `1_000`) is always written quoted (review 1.11.0 R2-1). Writing
+that 1.1 would read as another type (`on`, `no`, `~`, `1_000`) is always written quoted. Writing
 the result is the caller's job (store.rewrite_text: atomic, the file's own line endings)."""
 from __future__ import annotations
 

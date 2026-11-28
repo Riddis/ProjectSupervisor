@@ -1,4 +1,4 @@
-"""Review 1.12.0 R2 (P2): a project's registry is published only when its load has finished. A thread that calls
+"""a project's registry is published only when its load has finished. A thread that calls
 `plugins.load()` or `assert_loaded()` while another thread is setting plugins up waits for the result. It
 never receives the unfinished registry, whose hooks a failure may still roll back, or an empty blocking list
 before a required plugin's failure is known. The thread doing the load still reads its own in-progress

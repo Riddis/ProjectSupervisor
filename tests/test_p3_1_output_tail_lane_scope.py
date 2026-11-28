@@ -29,4 +29,4 @@ def test_tail_still_reaches_process_and_python_lanes(tmp_path):
     for lane in ("process", "python"):
         text = worker_report(Result(status="FAILED"), str(rd), lane_adapter=lane)
         assert "stdout.jsonl" in text, lane
-        assert "/login" in text, "R-12's own guarantee: a plain process's own output must still reach the diagnosis"
+        assert "/login" in text, "this rule's own guarantee: a plain process's own output must still reach the diagnosis"

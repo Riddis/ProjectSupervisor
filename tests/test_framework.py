@@ -354,7 +354,7 @@ def interrupted_writes(monkeypatch):
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_an_interrupted_rewrite_keeps_the_old_file(tmp_path, interrupted_writes, newline):
-    """Review 1.10.1 F2: rewrite_text truncated the file in place, so an interruption left it empty."""
+    """rewrite_text truncated the file in place, so an interruption left it empty."""
     from supervisor import store
     p = tmp_path / "doc.yaml"
     old = f"id: H-01{newline}summary: keep me{newline}".encode()
@@ -370,7 +370,7 @@ def test_an_interrupted_rewrite_keeps_the_old_file(tmp_path, interrupted_writes,
 
 
 def test_migrate_interrupted_mid_write_resumes_without_losing_the_item(fresh, interrupted_writes):
-    """Review 1.10.1 F2: an interruption while migrate rewrote an item erased it, and the rerun saw nothing left to do."""
+    """an interruption while migrate rewrote an item erased it, and the rerun saw nothing left to do."""
     layout = Layout(fresh)
     item = layout.inbox / "H-01.yaml"
     item.write_text(yaml.safe_dump({"id": "H-01", "status": "open", "for": "owner", "summary": "keep me",

@@ -94,7 +94,7 @@ def declared_test_env(layout: Layout | None = None) -> dict[str, str]:
     process's whole `os.environ`, which is how a vendor variable the project never named in `config/routing.yaml`
     used to reach a declared command just because the loop's own launching session happened to carry it — with
     every `SUPERVISOR_*` name dropped regardless of whether it is on the base (the loop's own identity markers
-    are never a declared command's business, R-13)."""
+    are never a declared command's business)."""
     from . import envconfig
     base = envconfig.base_names(layout)
     env = {k: os.environ[k] for k in base if k in os.environ and not k.startswith("SUPERVISOR_")}
@@ -106,7 +106,7 @@ def declared_environment(layout: Layout | None = None) -> dict[str, str]:
     """The pinned (interpreter, cwd, PATH) a declared command with no `cwd` override runs under by default —
     the one triple `run_declared_tests` actually uses for that case, recorded on `verification.json` and stated
     verbatim in the worker's own brief (`packets.result_contract_delivery`), so a disagreement between what ran
-    and what was promised is visible instead of inferred (R-13)."""
+    and what was promised is visible instead of inferred."""
     root = str(layout.root) if layout is not None else os.getcwd()
     env = declared_test_env(layout)
     return {"interpreter": sys.executable, "cwd": root, "path": env.get("PATH", "")}
@@ -337,7 +337,7 @@ def _basename(path: str) -> str:
 
 def _module_form(argv: list[str]) -> list[str]:
     """Drop a leading interpreter's own `-m`: `python -m ruff check` and `ruff check` are the same tool for
-    matching, whichever spelling the allow-list names (R-13). This never widens what may run — the remaining
+    matching, whichever spelling the allow-list names. This never widens what may run — the remaining
     argv (the tool name and its own arguments) still has to match some allowed entry exactly; a different module
     (`python -m pip ...` against an allow-list that only names `pytest`/`ruff`) still mismatches."""
     if len(argv) >= 3 and argv[0] in ("python", "python3", "py") and argv[1] == "-m":
@@ -376,7 +376,7 @@ def permitted(command: str, allowed: list[str]) -> bool:
     """True when the command's argv matches an allow-listed prefix, with the interpreter compared by basename so
     `.venv/Scripts/python.exe -m pytest tests` and `python -m pytest tests` are the same lane, and the module-
     invocation spelling normalised on both sides so a command and an allow-list entry naming the same tool match
-    whichever of `python -m ruff check` / `ruff check` each one spells (R-13). A command carrying any token in
+    whichever of `python -m ruff check` / `ruff check` each one spells. A command carrying any token in
     `NO_EVIDENCE_TOKENS` is refused outright, before the allow-list is even consulted: it would only report a
     version, print help, list what it would run, rewrite files instead of checking them, or (ruff's
     `--exit-zero`/`-e`) exit 0 regardless of what it finds, whichever allow-listed tool it otherwise names.
@@ -485,7 +485,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     otherwise the command is refused and never run. The supervisor is single-threaded and the owner's PAUSE/STOP
     cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base of
     step 12, never this process's own job-control variables) and its own observation names the interpreter, cwd
-    and PATH it ran with (R-13). A pytest command's own `--basetemp` scratch directory is removed once every
+    and PATH it ran with. A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
     `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
     (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list."""
@@ -578,7 +578,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
         results.append({"command": f"[{len(declared) - max_commands} further command(s)]", "exit_code": None,
                         "error": f"more than {max_commands} commands declared (verification.max_commands); not run"})
         ok = False
-    if ok:                           # a passing verification leaves no scratch directory behind (R-13); a
+    if ok:                           # a passing verification leaves no scratch directory behind; a
         for d in scratch_dirs:        # failing one keeps every command's own, already named by obs["basetemp"]
             shutil.rmtree(d, ignore_errors=True)
     return ok, results
@@ -623,13 +623,13 @@ def as_job(layout: Layout) -> bool:
 
 # A command result with no exit_code never ran to a verdict (not allow-listed, a bad cwd, an unparsable or
 # malformed entry, the test budget exhausted, more commands than the cap) — a verifier-condition failure,
-# R-14's `infra` cause, never one on the work itself. These two detail substrings are the same kind of
+# this rule's `infra` cause, never one on the work itself. These two detail substrings are the same kind of
 # failure outside the command path (verify()'s own pre/post snapshot).
 _INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed")
 
 
 def failure_reason(outcome: Outcome) -> str | None:
-    """Classify a failed Outcome for escalation.record_failure's `reason` (R-14): `"infra"` for a
+    """Classify a failed Outcome for escalation.record_failure's `reason`: `"infra"` for a
     verifier-condition failure (interpreter, cwd, PATH, allow-list, basetemp, a malformed entry, a lost
     command, the test budget) that says nothing about the delivered work; `None` (the default,
     `escalation.classify`'s "substance") once a declared command actually ran and disagreed, or the
