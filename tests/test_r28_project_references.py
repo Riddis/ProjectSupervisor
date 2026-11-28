@@ -25,7 +25,7 @@ there would be the enumerated-list mistake in reverse -- an allow-list that coul
 shapes above carry no such noise and are held in `tests/` exactly as everywhere else.
 
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
-review-finding id (`R-20`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
+review-finding id (`R-20`, `C-1`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
 `§8.2's migration` the same documents are cited by), and a phrase naming a specific past review round
 (`review 0.1.0 R1`, `the 0.1.0 round-2 review`, `review of 0.2.0`, `0.3.0's review`, `the framework review`;
 every version in this file is invented, since a real one would be the citation it is here to refuse).
@@ -121,12 +121,22 @@ MD_TOKEN = re.compile(r"\b(?:[\w.\-]+/)*[\w.\-]+\.md\b")
 RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][\w.\-]*\.md)")
 
 # A review-finding id: a project's own review numbers a specific finding, never defined anywhere in this
-# repository. `R-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review used, each
-# sometimes carrying a trailing letter (a sub-point of the same numbered finding, `R-07d`, `R-07a/b`) or using a
-# letter instead of a digit for the finding itself (`P3-R2-B`). A refusal *code* (`RF-\d+`) never matches this
-# pattern -- the letter before the hyphen is never bare `R` -- so it needs no exclusion: it is this repository's
-# own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
-FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
+# repository. `R-\d+`, `C-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review
+# used, each sometimes carrying a trailing letter (a sub-point of the same numbered finding, `R-07d`, `R-07a/b`)
+# or using a letter instead of a digit for the finding itself (`P3-R2-B`). Which letter stands in front of the
+# hyphen decides nothing: `C-1` is the same unfollowable pointer as `R-20`, so both are held, and a comment that
+# read "served from the shared parse cache (C-1)" now says what the cache is for instead. A refusal *code*
+# (`RF-\d+`) never matches this pattern -- the letter before the hyphen is never bare `R` or `C` -- so it needs
+# no exclusion: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
+#
+# Two breadths here are wider than the citation they are after. `\bP\d+-\d+[a-z]?\b` matches any
+# `P<digits>-<digits>` token, so a part number, a pin label or a port range spelled that way would be refused
+# with no citation to remove; and `C-\d+` matches a filename or an identifier built the same way (a fixture
+# called `C-1.json`). Both are reworded where they turn up -- spell the number out, or name the fixture after
+# what it stands for -- never added to an allow-list, which is how the enumerated-name mistake this module
+# already refuses gets back in.
+FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bC-\d+[a-z]?\b"
+                        r"|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
 # A design-section citation, in any spelling: the section sign ("I2 §1.2", a bare "(§2.5)", "§8.2's migration"),
 # the word form with or without a dot or a space ("section 3.3", "Section 8.5 note 6", "section 8, step 7"), and
 # the ASCII abbreviation with or without a dot or a space ("Sec2.5", "Sec. 2.5", "sec 8") -- a numbered section of
@@ -144,6 +154,11 @@ FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP
 #    document referring to its own numbered parts, or to the same-numbered part of a sibling document written to
 #    the same shape (the skills do both). Never in code: a module has no numbered sections to refer to, so every
 #    "section <n>" in a `.py`, `.yaml` or `.toml` file points outside this repository.
+#
+# The ASCII branch is wider than the citation too: `\bsec\.?\s?\d+` also reads `sec` as the abbreviation for
+# seconds ("sec 30", "sec5"). Nothing in this repository spells a duration that way today, and a timeout comment
+# that starts to is reworded ("30 seconds", "30s") rather than allow-listed -- there is no document behind such a
+# match to follow, so nothing is lost by writing the word out.
 DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsec(?:tions?)?\.?\s?\d+(?:\.\d+)*)")
 PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+(?:§\s?|sections?\s+)\d+(?:\.\d+)*"
                           r"|(?:§\s?|\bsections?\s+)\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
@@ -179,6 +194,13 @@ DOC_PHRASE = re.compile(r"(?i:\bthe\s+(?:\w+\s+)?(?:design|ruling)(?:'s)?\b"
 # numbered probe of a past pass ("probe p1"), and the one-off "the framework review" -- while a bare "round 2"
 # with nothing pinning it to a specific past review is this repository's own generic vocabulary for "the Nth
 # review pass on one task" and is not this shape.
+#
+# One alternative reaches past the citation: `<version>[,:] <word> (review|round|finding|probe)` also matches a
+# sentence that names one of this framework's own shipped parts after the release that shipped it, when that
+# part's name happens to end in one of those four nouns ("2.9.0, the review-rounds plugin ..."). The scanned
+# `## Unreleased` section is where such a sentence would be written, so the fix is to put the version somewhere
+# else in the sentence ("the review-rounds plugin, shipped in 2.9.0, ...") rather than to carve the name out:
+# a carve-out would also let through the citation this alternative exists to catch.
 _V = r"\d+\.\d+\.\d+(?:\.\d+)?"
 NAMED_REVIEW = re.compile(
     r"(?i:(?:release\s+)?reviews?\s+(?:of\s+|on\s+)?" + _V
@@ -196,9 +218,12 @@ NAMED_REVIEW = re.compile(
 )
 # A finding code pinned to a release ("0.1.0 G1", "0.2.0, F4", "0.3.0 R1", "0.3.0's M2"): the review of that
 # release is what numbered the finding, so the code can only be resolved inside a review document that lives in a
-# project's own history. A *bare* code with no release attached (`F9`, `G1d`, `R4`, and the `test_r28_*.py`
-# file-naming convention `tests/test_file_naming.py` allows) is this repository's own shorthand for "the Nth item
-# of some past pass" and names no document at all; it is the release in front of it that makes it a pointer.
+# project's own history. A *bare, unhyphenated* code with no release attached (`F9`, `G1d`, `R4`, `M7`, and the
+# `test_f9_*.py`/`test_r28_*.py`/`test_c1_c2_*.py` file-naming convention `tests/test_file_naming.py` allows,
+# where a stable label is the one thing that does not go stale) is this repository's own shorthand for "the Nth
+# item of some past pass" and names no document at all; it is the release in front of it that makes it a pointer.
+# The *hyphenated* families are a different thing and are held by `FINDING_ID` above with no release needed:
+# `R-20` and `C-1` are how a review document numbers a finding, so the hyphen, not the letter, is the line.
 RELEASE_FINDING_CODE = re.compile(r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*[A-Z]{1,2}-?\d+[a-z]?\b")
 
 # A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
