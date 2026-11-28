@@ -120,17 +120,32 @@ def test_the_generated_package_passes_g5_and_its_own_suite(tmp_path, monkeypatch
     assert " passed" in suite.stdout and "test_conformance" in (dist / "tests" / "test_conformance.py").name
 
 
-def test_a_freshly_generated_package_passes_its_own_conformance_test_unaided(tmp_path, monkeypatch):
-    """The generated `tests/test_conformance.py` runs `supervisor plugin check` in a subprocess of its own,
-    against a fresh temporary project that never heard of this package. With nothing simulating an install (no
-    site-packages copy, no PYTHONPATH naming the generated package's own folder), that subprocess cannot import
-    it unless the test sets the import path itself."""
+def test_a_freshly_generated_packages_conformance_check_does_not_need_an_inherited_pythonpath(tmp_path, monkeypatch):
+    """The generated `tests/test_conformance.py` used to build its own subprocess's environment from nothing but
+    `os.environ` (`**os.environ`), which is right only when whatever made `supervisor` and the plugin importable
+    *for this process* also happened to set an inherited `PYTHONPATH` -- not when that came from an in-process
+    `sys.path` change (an editable install's own finder, a test runner's own rootdir insertion) that a brand-new
+    subprocess never sees. Simulated here with no real install and no ambient `PYTHONPATH`: the package's own
+    identity is importable only through `sys.path`."""
     dist = scaffold_package(tmp_path, monkeypatch)
-    env = {**os.environ, "PYTHONPATH": str(FRAMEWORK)}
-    suite = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
-                            str(dist / "tests" / "test_conformance.py")],
-                           cwd=str(dist), env=env, capture_output=True, text=True, timeout=300, check=False)
-    assert suite.returncode == 0, suite.stdout[-3000:] + suite.stderr[-2000:]
+    package = "supervisor_plugin_notes"
+    info = dist / f"{package}-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {package}\nVersion: 0.1.0\n", encoding="utf-8")
+    (info / "entry_points.txt").write_text(f"[supervisor.plugins]\nnotes = {package}\n", encoding="utf-8")
+    files = [p.relative_to(dist).as_posix() for p in (dist / package).rglob("*") if p.is_file()]
+    (info / "RECORD").write_text("".join(f"{f},,\n" for f in files), encoding="utf-8")
+
+    monkeypatch.syspath_prepend(str(dist))
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    testing.reset()
+
+    import importlib.util
+    conformance_path = dist / "tests" / "test_conformance.py"
+    spec = importlib.util.spec_from_file_location("generated_test_conformance", conformance_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.test_supervisor_plugin_check_passes(tmp_path / "proj")
 
 
 @pytest.mark.parametrize("name", ["Bad-Name", "1st", "with space"])

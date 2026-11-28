@@ -42,6 +42,7 @@ gate_app = typer.Typer(help="gates")
 inbox_app = typer.Typer(help="owner inbox (machine/fallback path; normally answered in the Control Center)")
 issue_app = typer.Typer(help="issues (state/issues/*.yaml; normally resolved in the Control Center)")
 lane_app = typer.Typer(help="model/API lanes (routing.yaml adapters): forget a lane-level unavailability")
+checkpoint_app = typer.Typer(help="accepted-work checkpoints (git commits of a COMPLETE task's own paths)")
 plugin_app = typer.Typer(help="project plugins (plugins/*.py, listed in project.yaml)")
 boundary_app = typer.Typer(help="framework boundary check (gate G1) - for framework contributors")
 skills_app = typer.Typer(help="the framework's skills in this project: status and update")
@@ -52,6 +53,7 @@ app.add_typer(gate_app, name="gate")
 app.add_typer(inbox_app, name="inbox")
 app.add_typer(issue_app, name="issue")
 app.add_typer(lane_app, name="lane")
+app.add_typer(checkpoint_app, name="checkpoint")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(boundary_app, name="boundary")
 app.add_typer(skills_app, name="skills")
@@ -195,7 +197,11 @@ def migrate_attempts(
     if len(modes) != 1:
         raise typer.BadParameter("pass exactly one of --dry-run, --apply, --check")
     from . import migrations
-    layout = _writer(load=False)
+    # --dry-run only derives and reports a mapping; it writes nothing to the store, so it needs no exclusive hold
+    # on state/.lock and must still run while a supervisor is active. --apply and --check both belong to the
+    # write path (one writes the store directly, the other is that write path's own read-only check) and keep
+    # the single-writer guard.
+    layout = _reader() if dry_run else _writer(load=False)
     try:
         if dry_run:
             report = migrations.dry_run_attempts(layout, out, overrides_path=overrides, compare_path=compare)
@@ -438,6 +444,14 @@ def lane_reset(lane: str, by: str = "owner"):
     render.render_all(_layout())
     cleared = (outcome.get("result") or {}).get("cleared")
     typer.echo(f"{lane}: reset" + ("" if cleared else " (nothing to clear)"))
+
+
+@checkpoint_app.command("retry")
+def checkpoint_retry(task_id: str, by: str = "owner"):
+    """Force one checkpoint attempt for a COMPLETE task right now, bypassing the automatic retry bound: `checkpoint.
+    retry`'s own CLI verb, queued like every other command, alongside `lane reset` and `issue resolve`."""
+    _echo_cmd(commands_mod.submit_or_apply(_layout(), "checkpoint.retry", {"task_id": task_id}, by,
+                                           job_id=_job_id()), task_id)
 
 
 @gate_app.command("show")

@@ -542,12 +542,17 @@ def test_settings_validated_edit(layout, auth_client, tmp_path):
     assert "flash=error" in r3.headers["location"]
 
 
-def test_settings_page_has_a_lane_reset_control(auth_client):
+def test_settings_page_has_a_lane_reset_control(layout, auth_client):
     """`lane.reset` has a CLI verb; this is the Control Center route beside it, for an owner who is not at a
     terminal."""
+    config_dir = layout.config
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "routing.yaml").write_text(
+        "roles:\n  senior_pm: {adapter: claude_cli, model: opus}\n", encoding="utf-8")
     r = auth_client.get("/settings")
     assert r.status_code == 200
     assert "/settings/lane-reset" in r.text
+    assert "claude_cli" in r.text
 
     r2 = post(auth_client, "/settings/lane-reset", lane="claude_cli")
     assert r2.status_code == 303

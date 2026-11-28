@@ -201,9 +201,16 @@ def checkpoint(layout: Layout, task: Task) -> dict:
     if code != 0:
         attempts = _record_failed(layout, task, f"git add: {out[:300]}")
         return {"status": "failed", "reason": out[:300], "attempts": attempts}
-    message = (f"{task.id}: {task.title} (delivery {task.delivery.digest[:12]})\n\n"
-               f"Accepted checkpoint by the supervisor: verification, required reviews and any owner approval "
-               f"all cover digest {task.delivery.digest}.\n" + "".join(f"- {p}\n" for p in committable)
+    forced = task.forced if task.forced and task.forced.get("to") == TaskStatus.COMPLETE.value else None
+    if forced:
+        acceptance_line = (f"Forced checkpoint by the supervisor: {forced.get('by')} forced this task to COMPLETE "
+                           f"over digest {task.delivery.digest} on the owner's own authority, not because "
+                           f"verification, a required review or an approval covered it. Note: {forced.get('note')}\n")
+    else:
+        acceptance_line = (f"Accepted checkpoint by the supervisor: verification, required reviews and any owner "
+                           f"approval all cover digest {task.delivery.digest}.\n")
+    message = (f"{task.id}: {task.title} (delivery {task.delivery.digest[:12]})\n\n" + acceptance_line
+               + "".join(f"- {p}\n" for p in committable)
                + (f"\nNot committed (git-ignored): {', '.join(sorted(ignored))}\n" if ignored else ""))
     code, out = run_git(root, "commit", "-q", "-m", message, "--", *committable, record_path)
     if code != 0:
