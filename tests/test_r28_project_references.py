@@ -21,6 +21,13 @@ keep. A shipped `CHANGELOG.md` entry for a released version is never rewritten f
 published history is its own, separate decision); only the `## Unreleased` section is scanned for them, the one
 part of the file this release still owns.
 
+A seventh shape carries the same pointer in a different notation: a numbered step or phase of a plan that lives
+only in a project's planning tree, pinned either to a release (`2.8.0 step 14`) or to itself (`phase 3 step 2`),
+or named directly (`the order of work`). A bare `step 2` or `phase 1` with neither number beside it is held only
+by inspection, not by this test, because it is this repository's own vocabulary just as often as a citation (see
+`STEP_PHASE_PLAN`'s own comment for why); every site this release found, fixed or deliberately left bare, is
+listed in the release record instead.
+
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
 out-of-repository file (`SUPERVISOR_PROJECT_TERMS`, gate G1d), never in this repository, on the same rule this
@@ -100,11 +107,12 @@ RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][
 # pattern -- the letter before the hyphen is never bare `R` -- so it needs no exclusion: it is this repository's
 # own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
 FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
-# A design-section citation, in either notation: "I2 §1.2", a bare "(§2.5)", "§8.2's migration", "section 3.3",
-# "Section 8.5 note 6", "section 8, step 7" -- a numbered section of a design document that lives only in a
-# project's own planning tree. The bare and the word form are the same pointer as the document-qualified one and
-# are held the same way: a number is followable only where the document it numbers is here, and a design
-# document that commissions this framework's development is not.
+# A design-section citation, in any spelling: the section sign ("I2 §1.2", a bare "(§2.5)", "§8.2's migration"),
+# the word form with or without a dot or a space ("section 3.3", "Section 8.5 note 6", "section 8, step 7"), and
+# the ASCII abbreviation with or without a dot or a space ("Sec2.5", "Sec. 2.5", "sec 8") -- a numbered section of
+# a design document that lives only in a project's own planning tree. Every spelling is the same pointer and is
+# held the same way: a number is followable only where the document it numbers is here, and a design document
+# that commissions this framework's development is not.
 #
 # Two forms are allowed, each because the document really is in this repository, and each held below rather than
 # taken on trust:
@@ -116,7 +124,7 @@ FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP
 #    document referring to its own numbered parts, or to the same-numbered part of a sibling document written to
 #    the same shape (the skills do both). Never in code: a module has no numbered sections to refer to, so every
 #    "section <n>" in a `.py`, `.yaml` or `.toml` file points outside this repository.
-DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsections?\s+\d+(?:\.\d+)*)")
+DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsec(?:tions?)?\.?\s?\d+(?:\.\d+)*)")
 PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+(?:§\s?|sections?\s+)\d+(?:\.\d+)*"
                           r"|(?:§\s?|\bsections?\s+)\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
 PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJECT_PLAN.md"
@@ -172,6 +180,23 @@ NAMED_REVIEW = re.compile(
 # file-naming convention `tests/test_file_naming.py` allows) is this repository's own shorthand for "the Nth item
 # of some past pass" and names no document at all; it is the release in front of it that makes it a pointer.
 RELEASE_FINDING_CODE = re.compile(r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*[A-Z]{1,2}-?\d+[a-z]?\b")
+
+# A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
+# document cannot resolve on its own: a step or phase pinned to a release ("2.8.0 step 14", "2.9.0's step 12" --
+# the review that shipped that release numbered it, never a document in this repository), a phase-and-step
+# combination ("phase 3 step 2" -- the plan's own two-level numbering, which no document here explains), and the
+# phrase naming that plan directly ("the order of work"). A *bare* "step 2" or "phase 1" with neither a release
+# nor the other number beside it is this repository's own vocabulary just as often as it is a citation -- a
+# test's own fixture string, a comment numbering that test's own actions, this repository's own task-phase field,
+# or a step genuinely defined by a document this repository holds (a skill's own numbered list, a sibling skill's
+# matching section and step, `tools/ci_package.py`'s own `_step(n, ...)`) -- so a bare number is fixed by
+# inspection, never matched here; every site this release found, held or not, is listed in the record.
+STEP_PHASE_PLAN = re.compile(
+    r"(?i:" + _V + r"(?:'s)?\s+steps?\s+\d+"
+    r"|\bsteps?\s+\d+(?:-\d+)?\s+of\s+" + _V + r"\b"
+    r"|\bphase\s+\d+\s+steps?\s+\d+"
+    r"|\border of work\b)"
+)
 
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
 # used in, each read as "whoever owns this must be a role or a thing this repository names, never a nickname".
@@ -297,6 +322,9 @@ def _scan() -> list[str]:
                 for m in RELEASE_FINDING_CODE.finditer(line):
                     hits.append(f"{rel}:{no}: a finding code pinned to a release, {m.group(0)!r}: "
                                 f"{line.strip()!r}")
+                for m in STEP_PHASE_PLAN.finditer(line):
+                    hits.append(f"{rel}:{no}: a numbered step or phase of a project-only plan, {m.group(0)!r}: "
+                                f"{line.strip()!r}")
             for m in TASK_ID.finditer(line):
                 if not _is_allowed_task_id(m.group(0)):
                     hits.append(f"{rel}:{no}: task id {m.group(0)!r}: {line.strip()!r}")
@@ -327,8 +355,8 @@ def _scan() -> list[str]:
 def test_the_framework_repository_cites_no_other_project_history():
     """The framework repository never holds another project's files or information. A task id, a decision id, an
     inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
-    a phrase naming a specific past review round, a finding code pinned to a release, or a named identity
-    credited with a record, found anywhere in
+    a phrase naming a specific past review round, a finding code pinned to a release, a numbered step or phase of
+    a project-only plan, or a named identity credited with a record, found anywhere in
     this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
     and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
     only in that other project's own state -- never something this repository may cite as its own evidence.

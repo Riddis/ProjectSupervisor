@@ -977,14 +977,21 @@ def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_str
 # repository can produce is documented, and the two tables agree
 
 def _rf_codes_in_repo() -> set[str]:
-    """Every `RF-nn` the framework's own code or tests can actually produce -- a plain text scan, not only
-    `plans.REFUSAL_RULES`, so a code `needs.py`/`timeouts.py`/`commands.py`/`models/task.py` raises without going
-    through `plans._rf` is still counted."""
+    """Every `RF-nn` the framework's own code or comments name *outside* `plans.REFUSAL_RULES`'s own text --
+    not only a literal `_rf("RF-nn", ...)` call, because several codes (RF-27 through RF-30, RF-32, RF-33) are
+    needs-subsystem rules raised through a different mechanism (`needs.match`'s own `code` dict, a pydantic
+    `ValidationError`, `commands.py`'s own `raise ValueError(f"...RF-32...")`) and only cross-referenced by
+    comment where they are actually enforced, never reproduced as the literal string `plans._rf` uses. Excluding
+    `REFUSAL_RULES`'s own text matters: every key there is also a literal substring of `plans.py`, so scanning
+    it too would count a documented-but-otherwise-unmentioned code as live, which proves nothing. This is a
+    weaker claim than "raised": it is "named somewhere a human reading the code, not only the table, would find
+    it," which is what `documented <= in_repo` below actually holds."""
     import re
+    from pathlib import Path
     code = re.compile(r"\bRF-\d+\b")
     found: set[str] = set()
-    from pathlib import Path
     pkg_root = Path(store.__file__).resolve().parent  # supervisor/
+    rules_start, rules_end = _refusal_rules_literal_span()
     for py in pkg_root.rglob("*.py"):
         if "template" in py.parts:
             continue
@@ -992,8 +999,21 @@ def _rf_codes_in_repo() -> set[str]:
             text = py.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        if py.resolve() == Path(plans.__file__).resolve():
+            text = text[:rules_start] + text[rules_end:]
         found |= set(code.findall(text))
     return found
+
+
+def _refusal_rules_literal_span() -> tuple[int, int]:
+    """The `(start, end)` character span of `REFUSAL_RULES = { ... }`'s own literal in `supervisor/plans.py`,
+    so `_rf_codes_in_repo` can scan everything else in that file without the dict's own keys making every
+    documented code trivially "found"."""
+    from pathlib import Path
+    text = Path(plans.__file__).read_text(encoding="utf-8")
+    start = text.index("REFUSAL_RULES: dict[str, str] = {")
+    end = text.index("\n}\n", start) + len("\n}\n")
+    return start, end
 
 
 def _rf_table_in_docs() -> set[str]:
@@ -1007,13 +1027,22 @@ def _rf_table_in_docs() -> set[str]:
 
 def test_every_refusal_code_this_repository_can_produce_is_documented():
     """A refusal code used throughout the framework with no table of the codes anywhere in the repository
-    is a reader's dead end. `docs/TASK_CONTRACT.md`'s "Recovery plan refusal codes" table, `plans.REFUSAL_RULES`
-    and every `RF-nn` the code can actually raise are held equal here, so adding a code without documenting it
-    fails this test rather than a reader's later search."""
+    is a reader's dead end. What is held equal here, by three independent scans that cannot pass each other
+    on trust: `docs/TASK_CONTRACT.md`'s "Recovery plan refusal codes" table, `plans.REFUSAL_RULES` (the rule
+    text a refusal carries), and every `RF-nn` named anywhere in `supervisor/` *outside* `REFUSAL_RULES`'s own
+    text (`_rf_codes_in_repo`, which excludes exactly that dict's literal so a documented-but-otherwise-unnamed
+    code cannot pass on its own say-so -- see its docstring for why some codes are named this way rather than
+    by a literal `_rf("RF-nn", ...)` call). A code missing from any one of the three, or present in one but
+    named or documented by none of the others, fails this test rather than a reader's later search."""
     in_repo = _rf_codes_in_repo()
     documented = _rf_table_in_docs()
-    assert in_repo <= documented, f"RF codes raised but not documented: {sorted(in_repo - documented)}"
-    assert set(plans.REFUSAL_RULES) <= documented, \
-        f"plans.REFUSAL_RULES codes missing from the docs table: {sorted(set(plans.REFUSAL_RULES) - documented)}"
-    assert documented <= in_repo, \
-        f"documented codes nothing in the repository actually raises: {sorted(documented - in_repo)}"
+    rules = set(plans.REFUSAL_RULES)
+    assert in_repo == documented == rules, (
+        "the three refusal-code sets disagree: "
+        f"raised but not documented: {sorted(in_repo - documented)}; "
+        f"documented but never raised: {sorted(documented - in_repo)}; "
+        f"raised but missing from plans.REFUSAL_RULES: {sorted(in_repo - rules)}; "
+        f"in plans.REFUSAL_RULES but not raised: {sorted(rules - in_repo)}; "
+        f"documented but missing from plans.REFUSAL_RULES: {sorted(documented - rules)}; "
+        f"in plans.REFUSAL_RULES but not documented: {sorted(rules - documented)}"
+    )
