@@ -176,6 +176,22 @@ def test_g1b_a_file_that_cannot_be_decoded_is_a_violation_not_a_skip(tmp_path):
     assert any(f.rule == "G1b" and "decoded" in f.detail for f in report.violations), report.violations
 
 
+def test_g1b_an_undecodable_file_is_allowed_the_same_explicit_way_as_any_other_hit(tmp_path):
+    """Every other G1b hit can be excused by a `[[literals.allowed]]` entry naming the file and the text; the
+    decode finding was appended with no such check, so the first package file that legitimately cannot be UTF-8
+    (the suffix list includes extensionless names) could only be excused by editing the rule. The finding
+    reports the text an entry has to name, so the exception is written the same way as all the others."""
+    cfg = BASE_CONFIG + '\n[[literals.allowed]]\nfile = "supervisor/listed.bin.txt"\ntext = "<undecodable>"\n'
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"}, config=cfg)
+    payload = "SHARE = 'D:\\\\Repos\\\\Project'\n".encode("utf-16")
+    (root / "supervisor" / "listed.bin.txt").write_bytes(payload)
+    (root / "supervisor" / "unlisted.bin.txt").write_bytes(payload)
+    _, report = rules(root)
+    decode = [f for f in report.violations if "decoded" in f.detail]
+    assert [f.path for f in decode] == ["supervisor/unlisted.bin.txt"], report.violations
+    assert decode[0].text == "<undecodable>"
+
+
 def test_g1b_an_undecodable_py_file_is_flagged_not_a_crash(tmp_path):
     """G1a's own `ast.parse(p.read_text(...))` used to let `UnicodeDecodeError` propagate out of `check()`
     uncaught (it only catches `SyntaxError`), aborting the whole gate before G1b's own undecodable-file finding
