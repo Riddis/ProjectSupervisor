@@ -4,6 +4,7 @@ the Overview and the task page all read it — so the three surfaces can never s
 same task, and each listed task is offered only the choices its own reason admits."""
 from __future__ import annotations
 
+import re
 import sys
 import time
 
@@ -44,6 +45,15 @@ def test_every_non_terminal_status_produces_one_of_the_closed_codes(layout):
         assert why["code"] in wnr.CODES, f"{tid} ({t.status.value}): {why!r} is not one of the module's own closed codes"
         assert isinstance(why.get("detail"), str) and why["detail"]
         assert isinstance(why.get("blockers"), list)
+
+
+def test_alert_if_idle_names_the_code_set_the_count_free_way_this_module_does():
+    """`Supervisor.alert_if_idle` describes the same closed code set this module's own docstring names above --
+    in the count-free phrasing this test file already uses, never a repeated numeral that only drifts again the
+    next time the set's size changes."""
+    doc = Supervisor.alert_if_idle.__doc__
+    assert "closed code set" in doc, doc
+    assert not re.search(r"\b\w+-code set\b", doc), doc
 
 
 def test_unmet_dependency_offers_diagnose_now_and_cancel_task_but_never_resume(layout):

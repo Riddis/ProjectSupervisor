@@ -63,6 +63,21 @@ def test_rf07_when_contained_raises_value_error(layout, monkeypatch):
     assert _codes(refusals) == ["RF-07"], refusals
 
 
+@pytest.mark.parametrize("exc", [OSError("name too long"), TypeError("argument should be a str, not NoneType")])
+def test_rf07_when_contained_raises_os_or_type_error(layout, monkeypatch, exc):
+    """The same guard as the monotonicity call beside this one: a name the platform itself rejects is an
+    `OSError`, and a value `Path()` cannot treat as a path at all is a `TypeError`. Neither may raise out of
+    `validate()` any more than the `ValueError` case above does."""
+    _path_slot_task(layout)
+
+    def _raises(value, roots, root=None):
+        raise exc
+
+    monkeypatch.setattr("supervisor._vendor.contract.contained", _raises)
+    _, refusals = plans.validate(_set_job_plan("data/in.txt"), layout)
+    assert _codes(refusals) == ["RF-07"], refusals
+
+
 # ------------------------------------------------------------------ (b) the real case: a symlink inside the root
 
 def test_rf07_path_slot_through_a_real_symlink_inside_the_root(layout):

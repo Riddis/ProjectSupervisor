@@ -446,6 +446,42 @@ def test_rf16_monotonicity_owned_paths_contained_raising_returns_a_refusal_not_a
     assert_only(refusals, "RF-16")
 
 
+@pytest.mark.parametrize("cleared", [[], None], ids=["empty-list", "null"])
+@pytest.mark.parametrize("old", [["x"], [plans.EXCLUSIVE]], ids=["bounded-scope", "exclusive-scope"])
+def test_patch_contract_owned_paths_cleared_on_a_scoped_task_is_rf16(layout, old, cleared):
+    """Clearing a scope a task already has to `[]`/`null` must be refused the same way narrowing or widening it
+    already is: a model-lane task would otherwise stall at apply once nothing bounds its dispatched write scope,
+    and a non-writing-lane task's scope would be silently cleared instead."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED", owned_paths=old)
+    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"owned_paths": cleared}}])
+    _, refusals = plans.validate(doc, layout)
+    assert_only(refusals, "RF-16")
+
+
+def test_patch_contract_owned_paths_widening_to_exclusive_is_still_rf16(layout):
+    """The control the fix above must not touch: widening a bounded scope to exclusive is still its own RF-16
+    case, not folded into the new "cleared" branch beside it."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
+    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"owned_paths": [plans.EXCLUSIVE]}}])
+    _, refusals = plans.validate(doc, layout)
+    assert_only(refusals, "RF-16")
+
+
+def test_patch_contract_artifacts_outside_the_root_is_refused_at_validate(layout):
+    """A patched `artifacts` entry escaping the project root must be refused here, with `artifact_problems`'s own
+    message -- the same check `create_task` already runs on the create side -- rather than passing validate()
+    and only stalling the plan at apply, after the owner has already approved it."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")                  # default artifacts: ["x"]
+    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1",
+                          "fields": {"artifacts": ["x", "../outside.txt"]}}])  # add-only: passes monotonicity
+    _, refusals = plans.validate(doc, layout)
+    assert_only(refusals, "RF-02")
+    assert "project root" in refusals[0]["message"], refusals
+
+
 # ------------------------------------------------------------------ application: RF-19, RF-20, RF-22
 
 def test_rf19_stale_inputs(layout):
