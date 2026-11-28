@@ -1,4 +1,4 @@
-"""plugin.agent_lane (phase 2 step 5, owner decision B): a read-only handle on a named agent lane for a plugin
+"""plugin.agent_lane (owner decision B): a read-only handle on a named agent lane for a plugin
 that launches the agent itself (a JSON-RPC session, an exec with images). It carries the lane's executable, its
 configured model and environment(): the lane's scrubbed copy of the environment, so no API key or other credential
 `process.scrub_env()` strips reaches the child, whatever the parent environment holds."""

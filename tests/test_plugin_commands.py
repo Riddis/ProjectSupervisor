@@ -1,4 +1,4 @@
-"""plugin.submit_command and plugin.log_event (phase 2 step 5). A command submitted twice with the same command id is
+"""plugin.submit_command and plugin.log_event. A command submitted twice with the same command id is
 applied once, by whoever holds the state lock, and the second submission is reported as a replay; a log line from an
 plugin carries the plugin's name as the prefix of its actor, and goes through the framework's single log path."""
 from __future__ import annotations

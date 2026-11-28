@@ -47,7 +47,7 @@ plugin_app = typer.Typer(help="project plugins (plugins/*.py, listed in project.
 boundary_app = typer.Typer(help="framework boundary check (gate G1) - for framework contributors")
 skills_app = typer.Typer(help="the framework's skills in this project: status and update")
 plan_app = typer.Typer(help="recovery plans: validate, apply (the journalled, resumable "
-                            "applier of step 2) and inspect state/plans/*.yaml")
+                            "applier) and inspect state/plans/*.yaml")
 app.add_typer(task_app, name="task")
 app.add_typer(gate_app, name="gate")
 app.add_typer(inbox_app, name="inbox")

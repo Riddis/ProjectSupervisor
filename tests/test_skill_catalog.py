@@ -3,7 +3,7 @@
 - Every skill the plan lists exists where it belongs: the contributor skills in the framework repo's
   `.claude/skills/`, the project-side ones in the template, which `supervisor init` and `supervisor skills update`
   deliver. Each one's front matter names it after its folder and describes when to use it.
-- Each phase 4 skill ends with the checks the table gives it ("Checks it ends with").
+- Each skill below ends with the checks the table gives it ("Checks it ends with").
 - Every `supervisor ...` command a skill names exists, so a renamed command breaks this test, not a user.
 - No skill carries a machine's path or a non-loopback host. Projects' words are gate G1d's job, from its local list."""
 from __future__ import annotations
@@ -26,7 +26,7 @@ FRAMEWORK_SKILLS = {"framework-change", "framework-release", "migration-author",
 TEMPLATE_SKILLS = {"supervisor-setup", "maintenance-window", "rehearsal", "project-upgrade", "project-restore",
                    "runtime-diagnose", "task-author", "stuck-task", "role-change"}
 
-# What each phase 4 skill's "Checks it ends with" must name (the plan's "Which gates apply" table).
+# What each skill's "Checks it ends with" must name (the plan's "Which gates apply" table).
 ENDS_WITH = {
     "plugin-new": ["supervisor plugin check", "G5"],
     "plugin-promote": ["supervisor plugin check", "G5"],

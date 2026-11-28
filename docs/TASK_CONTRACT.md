@@ -89,7 +89,7 @@ holds this same table in code; a test holds the two equal.
 | RF-13 | an operation names a task outside the scope its kind may touch (the subject, a created task, or a direct neighbour) |
 | RF-14 | an operation edits a task that has already reached a terminal status |
 | RF-15 | a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set |
-| RF-16 | a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, `test_roots`, `evidence`, `owned_paths`) |
+| RF-16 | a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, `test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never revise |
 | RF-17 | the dependency graph a plan's edits would produce has a cycle, or leaves `resume.as: blocked_on_dependencies` waiting on nothing unfinished |
 | RF-18 | a created or patched task's contract would park it with a warning (an unconfigured role, a check outside the allow-list) |
 | RF-19 | the plan's subject no longer exists, or `expected_rev`/`subject.attempt` no longer matches the store -- the plan was proposed against a state that has since moved |

@@ -1,4 +1,4 @@
-"""Doctor and migrate do not depend on loading plugins (phase 3 step 8).
+"""Doctor and migrate do not depend on loading plugins.
 
 `supervisor migrate` never sets a plugin up. Its migrations read manifests through discovery and import only
 the migration modules manifests name, so a project whose plugins fail to load can still be migrated.

@@ -1,4 +1,4 @@
-"""Staged, transactional loading (phase 3 step 3): a plugin's setup() registers into a staging area, and one
+"""Staged, transactional loading: a plugin's setup() registers into a staging area, and one
 commit applies everything it registered, or nothing. A failure anywhere leaves nothing behind, for required and
 optional plugins alike:
 - an exception midway through setup();

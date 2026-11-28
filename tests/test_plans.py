@@ -509,7 +509,7 @@ def test_rf22_subject_held(layout):
 
 
 # ------------------------------------------------------------------ RF-23, RF-24, RF-25 — pure functions, ahead of
-# the approval lane (step 8) and the inbox's typed choices (step 7)
+# the approval lane and the inbox's typed choices
 
 def test_rf23_self_approval():
     assert plans.self_approval_refusal("senior_pm", "senior_pm")["code"] == "RF-23"
@@ -554,7 +554,7 @@ def test_normalise_dedupe_dependencies(layout):
 def test_normalise_remove_dependency_keeps_an_id_that_is_already_present(layout):
     """`dedupe_dependencies` must not treat the one id a removal names — necessarily already present, or there
     is nothing to remove — as a duplicate of itself. A repeated id within the same remove_dependency op is still
-    deduped (step 8's incidental fix: the seed for "already present" is add_dependency's own, not shared)."""
+    deduped (an incidental fix: the seed for "already present" is add_dependency's own, not shared)."""
     from tests.conftest import make_task
     make_task(layout, "T0", status="NOT_STARTED")
     make_task(layout, "T1", status="BLOCKED", deps=["T0"])
@@ -705,7 +705,7 @@ def test_rf03_a_new_test_root_beside_an_existing_one_is_still_authored(layout):
 def test_prose_normalisation_keeps_the_check_it_does_not_mention(layout):
     """The gap this closes: `checks_to_tests` used to replace `checks` wholesale with only what it kept from the
     plan's own list, so a plan correcting prose — never asking to touch the real command already there — tripped
-    RF-16 by the normalisation's own rewrite, spending the one correction turn Sec2.5 grants on a fault that was
+    RF-16 by the normalisation's own rewrite, spending a refused plan's one correction turn on a fault that was
     never the plan's. The real check must survive untouched, and the move is still reported, never counted."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED", checks=[{"command": "python -m pytest tests/test_x.py"}])

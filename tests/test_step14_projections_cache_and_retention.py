@@ -1,7 +1,7 @@
-"""2.8.0 step 14: a turn whose cost stops growing with history.
+"""A turn whose cost stops growing with history.
 
-Covers: render only what changed, the document cache's key and filesystem assumption (step 2,
-already shipped — these two tests pin it down rather than change it), the archive behind the resolver so a
+Covers: render only what changed, the document cache's key and filesystem assumption (already
+shipped — these two tests pin it down rather than change it), the archive behind the resolver so a
 finished job record leaves the loop's own scan, the log rotating by size and being tailed by byte
 offset, and two questions the independent review asked about load_all and the turn snapshot: what the
 sharing of Task instances inside one turn is allowed to promise, and whether a task created mid-turn is visible
@@ -68,12 +68,12 @@ def test_a_turn_that_changes_one_task_rerenders_only_what_that_touches(layout):
         assert after[untouched] == before[untouched], f"{untouched} was rewritten for an unrelated task change"
 
 
-# ------------------------------------------------------------------ step 2: the document cache (already shipped)
+# ------------------------------------------------------------------ the document cache (already shipped)
 
 def test_cached_document_reparses_only_when_path_mtime_or_size_moves(layout):
     """`tasks._cached_task`'s key is (path, mtime_ns, size) — stat-cheap, no content hash — so it assumes a file's
     bytes never change without its mtime or size moving too (true of every writer here: store.update/write_new
-    bump both). Pins down behaviour step 1 already shipped; not something this task changes."""
+    bump both). Pins down behaviour already shipped; not something this task changes."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "A")
     p = tasks_mod.path_for(layout, "A")

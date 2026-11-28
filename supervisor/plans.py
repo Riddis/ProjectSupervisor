@@ -1,7 +1,7 @@
 """The recovery plan: a typed document a diagnosis may propose to
 repair one stopped attempt, a closed six-operation vocabulary, and a deterministic validator that refuses whole on
 any of 26 named codes. No applier lives here — `validate()` never writes to the store, never touches state/plans/,
-and never mutates a task; step 2 of the order of work builds the journal and the apply path.
+and never mutates a task; a separate applier, run after this validator, builds the journal and the apply path.
 
 R0 (restated): no value a model produces ever becomes a program, an argument, a path outside a declared
 root, or an operation the framework did not already know how to perform. `SetJobOp` is the one place this has to be
@@ -23,7 +23,7 @@ value scans (RF-03, RF-21) therefore run on every operation whatever the shape c
 operation refused for its shape is the one most likely to be carrying something that must not be logged.
 
 Three refusal codes (RF-23, RF-24, RF-25) belong, by the plan model's own preamble, to the approval
-lane and the inbox (steps 7-8 of the order of work) rather than to a plan document's own shape. Their rule is
+lane and the inbox -- machinery that runs after this validator -- rather than to a plan document's own shape. Their rule is
 already fully determined by this step's inputs, so the pure functions that decide them (`self_approval_refusal`,
 `choice_not_offered_refusal`, `choice_stale_refusal`) live here, ahead of the machinery that will call them, so the
 vocabulary of refusals has exactly one home.
@@ -215,7 +215,8 @@ REFUSAL_RULES: dict[str, str] = {
     "RF-14": "an operation edits a task that has already reached a terminal status",
     "RF-15": "a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set",
     "RF-16": "a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, "
-             "`test_roots`, `evidence`, `owned_paths`)",
+             "`test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never "
+             "revise",
     "RF-17": "the dependency graph a plan's edits would produce has a cycle, or leaves `resume.as: "
              "blocked_on_dependencies` waiting on nothing unfinished",
     "RF-18": "a created or patched task's contract would park it with a warning (an unconfigured role, a check "
@@ -477,7 +478,7 @@ def _normalise_dependency_op(op: dict, op_index: int, tasks: dict[str, Task], no
     "Already present" is seeded from the target's own `depends_on` for `add_dependency` only (re-adding an edge
     that is already there would be the duplicate): seeding `remove_dependency` the same way would dedupe away
     the one id a removal exists to name — every id worth removing is, by definition, already present. A
-    `remove_dependency` therefore only dedupes a repeated id *within its own list* (incidental fix, step 8: the
+    `remove_dependency` therefore only dedupes a repeated id *within its own list* (an incidental fix: the
     four-category fixed-order fixture this module's own tests exercise had never removed a real edge before)."""
     deps = list(op.get("depends_on") or [])
     target = tasks.get(op.get("task"))
@@ -532,7 +533,7 @@ def normalise(doc: dict, tasks: dict[str, Task], layout: Layout) -> tuple[dict, 
 
 
 # ----------------------------------------------------------------------- templates (a minimal, read-only lookup;
-# the loader, the probe and `needs` matching are step 4's own work — this reads only what RF-05/06/07/08/09 need)
+# the loader, the probe and `needs` matching are the applier's own work — this reads only what RF-05/06/07/08/09 need)
 
 def _load_templates(layout: Layout) -> dict:
     p = layout.config / "job_templates.yaml"
@@ -1183,7 +1184,7 @@ def _graph_diff(doc: dict, tasks: dict[str, Task]) -> dict:
 
 
 # ----------------------------------------------------------------------- RF-23, RF-24, RF-25 — pure, ahead of
-# the approval lane (step 8) and the inbox's typed choices (step 7), which will call these once they exist.
+# the approval lane and the inbox's typed choices, which will call these once they exist.
 
 def self_approval_refusal(proposer_role: str, approver_role: str) -> dict | None:
     """RF-23 `self_approval`: the approver resolved for a plan is never the role that proposed it."""

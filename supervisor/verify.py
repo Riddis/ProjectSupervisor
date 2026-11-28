@@ -83,7 +83,7 @@ OWN_WRITES = "own_writes.jsonl"
 # once, a tool's self-tests wrote into the dispatched job's own run directory because SUPERVISOR_RUN_DIR had
 # leaked into it. Kept for the names it already documents and for the plugin API (supervisor.testing checks the
 # two it still carries); the actual filter below drops every `SUPERVISOR_*` name, not only these six, so a
-# marker this release never named still cannot reach a declared command (step 13).
+# marker this release never named still cannot reach a declared command.
 JOB_CONTROL_ENV_VARS = ("SUPERVISOR_ATTEMPT", "SUPERVISOR_JOB", "SUPERVISOR_ATTEMPT_NO", "SUPERVISOR_RUN_DIR",
                         "SUPERVISOR_ROOT", "SUPERVISOR_PROGRESS_FILE")
 
@@ -483,8 +483,8 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     per command and `budget_s` overall (G3, 2.4.0 — defaults are the pre-2.4.0 constants). Each entry's own `cwd`,
     when given, must resolve inside `roots` (the task's own `test_roots`, G2, 2.4.0) or the project root itself;
     otherwise the command is refused and never run. The supervisor is single-threaded and the owner's PAUSE/STOP
-    cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base of
-    step 12, never this process's own job-control variables) and its own observation names the interpreter, cwd
+    cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base,
+    never this process's own job-control variables) and its own observation names the interpreter, cwd
     and PATH it ran with. A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
     `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
@@ -651,7 +651,7 @@ def failure_reason(outcome: Outcome) -> str | None:
 def commands_outcome(ok: bool, results: list[dict], fixed: list[str], checks_declared: bool,
                      environment: dict[str, str] | None = None) -> Outcome:
     """The Outcome for a finished command run — shared by the inline path and the verify job (supervisor.verify_job).
-    `environment` (declared_environment(), step 13), when given, is carried on the report as-is: the same pinned
+    `environment` (declared_environment()), when given, is carried on the report as-is: the same pinned
     (interpreter, cwd, PATH) triple the worker's own brief states, so verification.json and the brief can be
     compared directly instead of inferred to agree."""
     report_extra = {"environment": environment} if environment is not None else {}

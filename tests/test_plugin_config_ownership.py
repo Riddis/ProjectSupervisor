@@ -1,4 +1,4 @@
-"""Configuration ownership (phase 3 step 6): a plugin with a manifest owns `plugins.<identity>` in
+"""Configuration ownership: a plugin with a manifest owns `plugins.<identity>` in
 config/routing.yaml, validated by the pydantic model its manifest names (`config.schema`) before setup() runs, so
 invalid configuration is a load failure and leaves nothing registered. `plugin.config()` and `plugin.resources()` keep
 their phase-2 signatures:

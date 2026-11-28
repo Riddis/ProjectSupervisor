@@ -1,4 +1,4 @@
-"""supervisor.testing (phase 2 step 6): the explicitly unstable helpers a plugin's tests use - a temporary project,
+"""supervisor.testing: the explicitly unstable helpers a plugin's tests use - a temporary project,
 an in-process fake lane, a loop driver, a Control Center test client and the import side-effect probe - promoted from
 this suite's own fixtures, which now use them too."""
 from __future__ import annotations

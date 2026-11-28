@@ -242,8 +242,8 @@ def test_gate_does_not_demand_a_preflight_for_a_non_delivery_job_on_a_preflight_
 
 def test_gate_still_refuses_a_delivery_whose_own_block_has_no_preflight(layout):
     """The rule above narrows the check, it does not remove it: a `delivery` launch on `process`/`python` is
-    still refused without one, once the backfill's own run-on-absent window is closed (step 5,
-    tests/test_preflight_backfill.py)."""
+    still refused without one, once the backfill's own run-on-absent window is closed
+    (tests/test_preflight_backfill.py)."""
     make_task(layout, "T1", job={"adapter": "process", "argv": [PY, "-c", "pass"], "preflight": None})
     preflight.mark_backfill_complete(layout, swept=0)
     t = tasks_mod.load(layout, "T1")

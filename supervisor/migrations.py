@@ -1062,7 +1062,7 @@ def _record_matches(rec: dict, wanted: dict[str, Any]) -> bool:
 def _counter_maxima(entries: list[dict]) -> dict[str, Any]:
     """From one task's mapping entries: the highest attempt number, and the highest per-kind `seq` inside each
     attempt and among its task-scoped jobs -- the maxima the counters are set to, never below, so the
-    allocator that starts using these counters (step 9) can never mint an id already used here."""
+    allocator that starts using these counters afterward can never mint an id already used here."""
     attempt_max = 0
     per_attempt: dict[int, dict[str, int]] = {}
     task_jobs: dict[str, int] = {}

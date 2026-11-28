@@ -78,7 +78,7 @@ def _checks_block(task: Task) -> str:
 def _test_roots_note(layout: Layout, task: Task) -> str:
     """Where a declared test command re-runs (G2, 2.4.0): named roots when the task sets any, else the one
     sentence that is true when it does not. Either way, the pinned (interpreter, cwd, PATH) default triple
-    (`verify.declared_environment`, step 13) is stated verbatim — the same values `verification.json` records —
+    (`verify.declared_environment`) is stated verbatim — the same values `verification.json` records —
     so a disagreement between what the brief promises and what actually ran is visible, not inferred."""
     env = verify.declared_environment(layout)
     pinned = (f"Pinned and recorded in `verification.json`: interpreter `{env['interpreter']}`, cwd "

@@ -1239,7 +1239,7 @@ def allocate_job(layout: Layout, task_id: str, kind: str, *, attempt: int | None
     diagnosis raised before any delivery uses. `new_attempt=True` (only ever a fresh delivery) opens the
     next attempt number instead (`counters.attempt + 1`), ignoring whatever `attempt` was passed.
 
-    Called by `loop.dispatch` (step 9, the writer switch). In the SAME locked update, when this job belongs to
+    Called by `loop.dispatch`, the writer switch. In the SAME locked update, when this job belongs to
     an attempt, the task's own `attempts[]` gains the delivery-attempt entry (opened now, if this is the first
     job of a fresh `attempt` number) and this job's row inside its `jobs[]` — never a second, separate
     write a crash between the two could tear apart. A task-scoped job (diagnosis before any delivery) is never

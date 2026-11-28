@@ -1,4 +1,4 @@
-"""Gate G5's installed-package proof (CI job "G5 reference plugin", phase 3 gate; each package's job, 2.0.0).
+"""Gate G5's installed-package proof (CI job "G5 reference plugin"; each package's job, 2.0.0).
 
     python tools/ci_installed_plugin.py <identity> [--lane <adapter>] [--python-job <name>] [--config <file>]
                                                       [--workdir <folder>]
@@ -9,7 +9,7 @@ listing `<identity>`, it:
 1. finds the plugin through its entry point, as an installed package (never a project-local copy);
 2. loads it with no error;
 3. passes `supervisor plugin check <identity>` (gate G5), run as a separate process;
-4. with `--lane`, drives a task on that lane through the loop to COMPLETE (the fake-lane task of the phase 3 gate);
+4. with `--lane`, drives a task on that lane through the loop to COMPLETE (the fake-lane task of this gate);
 5. with `--python-job`, drives a task on that python job to COMPLETE (a package without a lane).
 
 `--config <file>` is a YAML mapping written as the plugin's section (`plugins.<identity>` in

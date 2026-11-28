@@ -166,8 +166,8 @@ def test_shim_7_migrate_ownership_is_gone_and_ownership_errors_still_refuses_a_t
 # --------------------------------------------------------------------- the two handlers: an entry point each,
 # the generic command path still working
 
-def test_issue_resolve_already_has_a_cli_entry_point_from_phase_6(stamped):
-    """Not this task's work (phase 6) -- confirmed still true before giving `lane.reset` the same shape."""
+def test_issue_resolve_already_has_a_cli_entry_point(stamped):
+    """Not this change's work -- confirmed still true before giving `lane.reset` the same shape."""
     make_task(stamped, "T")
     issue = escalation.open_issue(stamped, title="x", severity="high", owner_role="engineer", detail="d",
                                   resolution_task="T", signature="sig")

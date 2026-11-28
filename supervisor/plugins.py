@@ -1139,8 +1139,8 @@ def visible_registry(layout: Layout) -> Registry | None:
 
 def calling_plugin(layout: Layout) -> str | None:
     """The configured plugin whose code is running on this thread: the nearest caller whose module is one of the
-    project's plugins. A helper module counts for the plugin that calls it. Until phase 3 gives plugins
-    an identity, this is how supervisor.plugin knows who is asking (its config sections, the actor of its log lines)."""
+    project's plugins. A helper module counts for the plugin that calls it. Until plugins carry their own
+    identity, this is how supervisor.plugin knows who is asking (its config sections, the actor of its log lines)."""
     names = [name for name, _required in specs(layout)]
     ext_dir = Path(layout.plugins).resolve()
     reg = visible_registry(layout)

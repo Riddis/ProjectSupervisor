@@ -1,4 +1,4 @@
-"""Registration only in setup() (phase 2 step 3): `registry.adapter()` and `registry.python_job()` are how an
+"""Registration only in setup(): `registry.adapter()` and `registry.python_job()` are how an
 plugin adds a lane or a python job; they refuse to take over a built-in lane or another plugin's name, the
 registry lists what each project's plugins added. A name stays its registering plugin's across
 `plugins.reset()`, which keeps registered lanes as it did before 1.11.0 (a project's test suite relies on that);

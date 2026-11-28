@@ -1,4 +1,4 @@
-"""Scaffolding (phase 3 step 10).
+"""Scaffolding.
 
 `supervisor plugin new <name>` writes `plugins/<name>.py` and its manifest `plugins/<name>.toml`, and lists
 the name in project.yaml. `--package` creates the standard package instead, from `supervisor/plugin_template/`.
@@ -7,8 +7,8 @@ config model), `tests/test_conformance.py`, which runs `supervisor plugin check`
 a CHANGELOG. Both pass G5 as generated, and the package's own suite passes as generated.
 
 The package is not installed here. That would change the environment the suite runs in, so an installed
-distribution is simulated with a .dist-info on a temporary path (as tests/test_discovery.py does). The CI job of
-step 11 installs a generated package into a fresh environment for real."""
+distribution is simulated with a .dist-info on a temporary path (as tests/test_discovery.py does). A separate
+CI job installs a generated package into a fresh environment for real."""
 from __future__ import annotations
 
 import os

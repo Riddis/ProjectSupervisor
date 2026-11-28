@@ -1,4 +1,4 @@
-"""plugin.policy (phase 2 step 5): a plugin merges its own policy floor with the framework's merge rule (lists
+"""plugin.policy: a plugin merges its own policy floor with the framework's merge rule (lists
 unioned, a wrong-kinded entry dropped and reported), reads the effective policy and its sections as copies, reads the
 framework's config and credential-scan diagnostics, and refuses a packet by raising PolicyViolation from a screen."""
 from __future__ import annotations

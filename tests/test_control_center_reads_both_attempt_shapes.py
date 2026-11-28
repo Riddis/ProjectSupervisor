@@ -165,7 +165,7 @@ def test_attempts_table_groups_by_attempt_and_shows_a_kind_column_migrated_shape
 
 def test_no_route_reads_attempt_id_on_a_migrated_document(layout, auth_client):
     """A migrated `Attempt` has no `id` key at all (it is never written, and the field itself is gone from
-    the model as of step 15); the page must still resolve every job, every kind and the model from `jobs[]`
+    the model); the page must still resolve every job, every kind and the model from `jobs[]`
     alone, and no `id` key must appear on the stored attempt afterwards — nothing on the read path may have
     treated it as a join key and filled it in."""
     t = _migrated_shape_task(layout, "T0-13")

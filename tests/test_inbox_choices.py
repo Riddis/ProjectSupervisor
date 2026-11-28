@@ -70,7 +70,7 @@ def test_two_op_choice_label_is_rendered_from_both_operations(layout):
 
 
 def test_a_diagnose_now_choice_is_offered_at_create(layout):
-    """Step 10 wires `diagnose_now` through a `loop.Supervisor` built for the one
+    """This wires `diagnose_now` through a `loop.Supervisor` built for the one
     call (`inbox._apply_diagnose_now`) — it is an ordinary owner-only effect at create() time now, not refused
     the way an effect with no path to apply at all would be."""
     make_task(layout, "T1", status="BLOCKED")

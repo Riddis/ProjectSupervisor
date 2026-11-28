@@ -1,8 +1,8 @@
-"""The transitional config facade (phase 2 step 4): a plugin declares the routing.yaml sections it reads with
+"""The transitional config facade: a plugin declares the routing.yaml sections it reads with
 `registry.config_sections(...)` in setup(), reads them with `plugin.config(layout, section)` and the shared resource
 policy with `plugin.resources(layout)`. Both return copies: changing one changes nothing. A section the calling
-plugin did not declare is refused, as is a framework-owned section or one another plugin declared. Phase 3
-keeps these signatures and changes only where the values come from (plugins.<identity>, resources.gpu)."""
+plugin did not declare is refused, as is a framework-owned section or one another plugin declared. A later
+change keeps these signatures and changes only where the values come from (plugins.<identity>, resources.gpu)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -154,7 +154,7 @@ def test_a_section_name_must_be_a_routing_key(tmp_path, names):
 
 def test_the_framework_sections_are_the_template_config_plus_the_shared_namespaces():
     """Every top-level key the template's routing.yaml carries is the framework's, so no plugin can declare it;
-    so are the shared resource policy and phase 3's namespaces."""
+    so are the shared resource policy and the framework's own namespaces."""
     template = Path(__file__).resolve().parents[1] / "supervisor" / "template" / "config" / "routing.yaml"
     keys = set(yaml.safe_load(template.read_text(encoding="utf-8")))
     assert _config.framework_sections() == keys | {"gpu", "resources", "plugins"}

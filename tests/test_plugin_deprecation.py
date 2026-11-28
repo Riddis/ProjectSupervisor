@@ -1,4 +1,4 @@
-"""Deprecation of internal imports (phase 2 step 8, gate G6 with the warning): a plugin that imports anything from
+"""Deprecation of internal imports (gate G6 with the warning): a plugin that imports anything from
 `supervisor` besides `supervisor.plugin` and `supervisor.testing` still loads, the loader issues a DeprecationWarning
 at that file and line, and `supervisor doctor` shows a WARN naming every such import; the reference plugin shows
 none. The scan reads source (AST), so the framework's own imports never count, and covers every module in the

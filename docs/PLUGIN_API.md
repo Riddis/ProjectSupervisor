@@ -70,9 +70,9 @@ read. Raised from `setup()`, it stops that plugin loading.
 
 ## Configuration
 
-Until phase 3 gives each plugin its own configuration (`plugins.<identity>` with a schema), a plugin
+Until each plugin gets its own configuration (`plugins.<identity>` with a schema), a plugin
 reads the sections of `config/routing.yaml` it declared, and the shared resource policy. The signatures below stay
-when phase 3 changes where the values come from.
+when that change lands.
 
 ```python
 from supervisor import plugin

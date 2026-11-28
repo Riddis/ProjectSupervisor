@@ -21,7 +21,7 @@ from .. import routing_config
 from ..plugins import PluginError
 from ..paths import Layout
 
-# Shared resource policy every plugin may read (plugin.resources), and phase 3's namespaces: never a plugin's.
+# Shared resource policy every plugin may read (plugin.resources), and the framework's own namespaces: never a plugin's.
 SHARED_SECTIONS = frozenset({"gpu", "resources", "plugins"})
 _TEMPLATE_ROUTING = Path(__file__).resolve().parents[1] / "template" / "config" / "routing.yaml"
 
@@ -29,7 +29,7 @@ _TEMPLATE_ROUTING = Path(__file__).resolve().parents[1] / "template" / "config" 
 @functools.lru_cache(maxsize=1)
 def framework_sections() -> frozenset[str]:
     """The routing.yaml sections the framework owns: every top-level key of the template's routing.yaml (the engine
-    settings), plus the shared resource policy and the namespaces phase 3 adds."""
+    settings), plus the shared resource policy and the framework's own namespaces."""
     doc = yaml.safe_load(_TEMPLATE_ROUTING.read_text(encoding="utf-8")) or {}
     return frozenset(doc) | SHARED_SECTIONS
 
