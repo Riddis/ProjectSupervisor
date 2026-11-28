@@ -63,15 +63,42 @@ def phase_open(layout: Layout, phase: int, data: dict | None = None) -> bool:
     return all(gate_open(gates.get(g)) for g in required)
 
 
+def _missing_evidence(layout: Layout, entries: list[str]) -> list[str]:
+    """Entries that read as a project-relative path but do not resolve under the root. Evidence is free text (a
+    URL is a legal entry), so anything carrying a scheme is left unchecked rather than flagged as missing."""
+    missing = []
+    for entry in entries:
+        if "://" in entry:
+            continue
+        try:
+            found = (layout.root / entry).exists()
+        except OSError:
+            found = False
+        if not found:
+            missing.append(entry)
+    return missing
+
+
 def set_status(layout: Layout, gate_id: str, status: str, evidence: list[str] | None = None, actor: str = "system"):
-    """Record a gate status. PASSED is validated against the gate's declared requirements: an owner gate can only be
-    passed by an owner actor (whose pass doubles as the acknowledgement when none is recorded yet) and an evidence
-    gate needs at least one evidence entry (already recorded or given here). Raises GateError otherwise."""
+    """Record a gate status. The gate must already be declared in the gate record — `gate.set` never creates one,
+    which would open any phase that requires it with no requirement flags at all. PASSED is validated against the
+    gate's declared requirements: an owner gate can only be passed by an owner actor (whose pass doubles as the
+    acknowledgement when none is recorded yet) and an evidence gate needs at least one evidence entry (already
+    recorded or given here); an evidence entry that does not resolve under the project root is kept, but recorded
+    with a warning rather than checked silently. A gate already PASSED refuses a second PASSED — re-passing it
+    would discard the first pass's recorded time and actor with no trace; every other status transition, into or
+    out of PASSED, still moves. Raises GateError on any refusal."""
     if status not in STATUSES:
         raise GateError(f"{gate_id}: unknown status {status!r} (expected one of {', '.join(STATUSES)})")
 
     def fn(doc):
-        g = doc.setdefault("gates", {}).setdefault(gate_id, {})
+        gates_doc = doc.setdefault("gates", {})
+        if gate_id not in gates_doc:
+            raise GateError(f"{gate_id}: no such gate — the gate record does not define it")
+        g = gates_doc[gate_id]
+        if status == "PASSED" and g.get("status") == "PASSED":
+            raise GateError(f"{gate_id}: already PASSED at {g.get('passed_at')!r} by {g.get('passed_by')!r} — move "
+                            "it to OPEN or FAILED first if it genuinely needs to be passed again")
         merged = sorted(set(g.get("evidence") or []) | set(evidence or []))
         if status == "PASSED":
             if g.get("evidence_required") and not merged:
@@ -85,6 +112,11 @@ def set_status(layout: Layout, gate_id: str, status: str, evidence: list[str] | 
         if status == "PASSED":
             g["passed_at"] = store.now_iso()
             g["passed_by"] = actor
+            missing = _missing_evidence(layout, merged)
+            if missing:
+                g["evidence_warning"] = f"not found under the project root: {', '.join(missing)}"
+            else:
+                g.pop("evidence_warning", None)
             if g.get("owner_ack_required") and not is_owner_actor((g.get("owner_ack") or {}).get("by")):
                 g["owner_ack"] = {"by": actor, "at": g["passed_at"], "note": "passed by owner"}
         return doc
