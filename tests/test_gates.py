@@ -144,6 +144,45 @@ def test_set_status_refuses_to_repass_an_already_passed_gate(layout):
     assert _gate(layout, "G0")["status"] == "PASSED"
 
 
+def test_ack_refuses_a_gate_id_the_record_does_not_define(layout):
+    """Acknowledging an unknown gate used to create it with no requirement flags at all — the same hole `set_status`
+    was closed for, reachable through `ack()` instead."""
+    with pytest.raises(gates.GateError, match="no such gate"):
+        gates.ack(layout, "G9", actor="owner")
+    assert "G9" not in gates.load(layout)["gates"]
+    data = yaml.safe_load(layout.gates.read_text(encoding="utf-8"))
+    data["phases"][2] = {"requires": ["G9"]}                   # a required gate nobody defined
+    layout.gates.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert gates.phase_open(layout, 2) is False
+
+
+def test_set_status_replay_by_command_id_is_a_no_op_not_a_refusal(layout):
+    """A crash between the handler's own write and the record of having applied it replays the same call with the
+    same command id. That replay must complete quietly, not be read as a second, genuine pass and refused."""
+    gates.set_status(layout, "G0", "PASSED", ["e"], actor="owner", command_id="cmd-1")
+    first = _gate(layout, "G0")
+    gates.set_status(layout, "G0", "PASSED", ["e"], actor="owner", command_id="cmd-1")      # the replay
+    assert _gate(layout, "G0") == first
+
+    with pytest.raises(gates.GateError, match="already PASSED"):      # a different command id is a genuine re-pass
+        gates.set_status(layout, "G0", "PASSED", ["e2"], actor="owner", command_id="cmd-2")
+
+
+def test_gate_set_command_handler_passes_its_own_command_id_through(layout):
+    """The command bus's own contract: a handler must be idempotent by `payload["_id"]` because a crash between
+    the handler running and the applied-file write replays it. `gate.set` must plumb that id through to
+    `set_status` rather than ignoring it and raising on its own replay."""
+    payload = {"gate_id": "G0", "status": "PASSED", "evidence": ["e"], "_id": "cmd-1"}
+    commands.HANDLERS["gate.set"](layout, payload, "owner")
+    first = _gate(layout, "G0")
+    commands.HANDLERS["gate.set"](layout, payload, "owner")             # the same command, replayed
+    assert _gate(layout, "G0") == first
+
+    other = {"gate_id": "G0", "status": "PASSED", "evidence": ["e2"], "_id": "cmd-2"}
+    with pytest.raises(gates.GateError, match="already PASSED"):
+        commands.HANDLERS["gate.set"](layout, other, "owner")
+
+
 def test_cli_gate_set_reports_a_clear_error_for_an_agent_on_an_owner_gate(layout):
     from typer.testing import CliRunner
     _declare(layout, "G0", owner_ack_required=True)
