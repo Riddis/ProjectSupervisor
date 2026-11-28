@@ -6,8 +6,8 @@ baked into a file name is, because the next round or release makes the name wron
 
 The same mistake has a second spelling: a file named after a numbered *step* or *phase* of a plan that lives
 only in a project's planning tree (`test_step15_...py`, `test_migrations_phase3.py`) rather than what it tests
--- found and renamed once (release 2.10.0's own record), held here so the next one is caught mechanically
-instead of by the next review round reading every file name by hand."""
+-- found and renamed once already, held here so the next one is caught mechanically instead of by the next
+review round reading every file name by hand."""
 from __future__ import annotations
 
 import re
