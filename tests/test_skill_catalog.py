@@ -1,4 +1,4 @@
-"""1.13.0, phase 4: the skills hold to what the boundary plan's "Which gates apply" table says of them.
+"""The skills hold to what `docs/BOUNDARY.md`'s "Which gates apply" table says of them.
 
 - Every skill the plan lists exists where it belongs: the contributor skills in the framework repo's
   `.claude/skills/`, the project-side ones in the template, which `supervisor init` and `supervisor skills update`

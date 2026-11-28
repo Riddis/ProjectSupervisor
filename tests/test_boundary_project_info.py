@@ -97,7 +97,7 @@ def test_ignored_files_are_not_scanned(tmp_path, monkeypatch):
 
 
 def test_a_new_file_not_yet_added_is_scanned(tmp_path, monkeypatch):
-    """1.13.0, a skill-trial finding (boundary-review, round 2): G1d read only what git tracks, so a new file in
+    """G1d read only what git tracks, so a new file in
     uncommitted work was never checked, and a clean G1d says nothing. Untracked files that are not ignored count
     too: they are what the next commit adds."""
     terms_file(tmp_path, monkeypatch)

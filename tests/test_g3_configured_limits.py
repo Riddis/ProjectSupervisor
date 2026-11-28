@@ -1,4 +1,4 @@
-"""2.4.0 G3: the three test-evidence limits (per-command timeout, overall budget, command count) become
+"""The three test-evidence limits (per-command timeout, overall budget, command count) become
 configuration with today's constants as defaults; the inline verification path (as_job: false) clamps the two time
 limits to the built-in ceiling because it runs inside the loop, holding state/.lock."""
 import yaml

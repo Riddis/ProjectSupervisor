@@ -145,7 +145,7 @@ def _awaiting_review(task: Task, layout: Layout) -> dict:
 
 
 def _plan_waiting(task: Task, layout: Layout) -> dict | None:
-    """A plan already proposed for this subject and not yet finished (§2.6/§2.7's `awaiting_approval` /
+    """A plan already proposed for this subject and not yet finished (`awaiting_approval` /
     `applying` / `stuck`) is checked first, ahead of every other structural fact below: a diagnosis has already
     looked at this task and is mid-repair, which none of the dependency/gate/role/lane/preflight/capacity/
     resource checks can know, and which the `resource_claimed` fallback's unclaimed branch used to misname as

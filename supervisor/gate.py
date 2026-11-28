@@ -168,7 +168,7 @@ def preflight_binding(layout: Layout, task: Task | None, adapter_name: str, kind
 def stored_preflight_reason(layout: Layout, job) -> str | None:
     """None when `job`'s own *stored* preflight (never a freshly run one) clears it to launch; else why not --
     side-effect-free, so this is also safe to call from a 5s poll. The one case it cannot resolve on its own is
-    an absent preflight (`pf is None`) while section 3.3's backfill window is still open: that needs a live probe
+    an absent preflight (`pf is None`) while the backfill window is still open: that needs a live probe
     against what is on disk (`preflight_reason`'s own next branch), which this never runs, so it returns `None`
     there too -- not a clearance, just "not yet decided by what is stored". Call `preflight_binding` first; this
     assumes the binding already holds."""
@@ -195,7 +195,7 @@ def preflight_reason(layout: Layout, task: Task | None, adapter_name: str, kind:
     `why_not_runnable` reads for its own, read-only classification.
 
     An absent preflight (`pf is None`) is not always an outright refusal while the window is still open:
-    section 3.3's backfill preflights a block that predates the check right here, synchronously, against exactly
+    the backfill preflights a block that predates the check right here, synchronously, against exactly
     what is on disk, and the result stored before this launch is allowed to proceed -- the loop's own bounded
     sweep (`loop.Supervisor.preflight_backfill`) covers whatever this window does not reach first. Once the sweep
     records that nothing is left pending, the window is closed and `stored_preflight_reason` refuses an absent

@@ -95,7 +95,7 @@ def test_prepare_admits_the_configured_profile_and_admits_no_profile_at_all(tmp_
     layout = _layout(tmp_path, plugin_cfg={})
     task = _task(layout, prompt="hello", profile="default")
     assert llm_endpoint.ADAPTER.prepare(layout, task, "T.a1")["adapter"] == "llm_endpoint"
-    task2 = _task(layout, tid="T2", prompt="hello")                   # the design job contract's own example
+    task2 = _task(layout, tid="T2", prompt="hello")                   # the job contract's own example
     assert llm_endpoint.ADAPTER.prepare(layout, task2, "T2.a1")["adapter"] == "llm_endpoint"
 
 

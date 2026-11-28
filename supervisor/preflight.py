@@ -148,7 +148,7 @@ def _secret_scan(params: dict[str, Any], layout: Layout, digest: str, template: 
     """The table's own `all` row: no parameter of any job block, on either adapter, templated or literal, holds
     a secret-shaped value. Unlike every other parameter check this is not about a declared slot -- a credential
     written into the store is one whether a template declared the slot carrying it or not -- so it runs for a
-    literal `argv` block too, which declares no slots at all (section 1.4)."""
+    literal `argv` block too, which declares no slots at all."""
     for name, value in params.items():
         if isinstance(value, str) and policy_mod.find_secrets(value, layout):
             return _fail("secret_shaped_value", f"{name!r} holds a secret-shaped value",
@@ -230,7 +230,7 @@ def _run(layout: Layout, job: dict, adapter: str | None, template_id: str | None
         # or to match a type -- for a literal python job the registered function's own signature
         # (`_run_python`) is the one check that binds them, and for a literal process job only `argv[0]` is
         # checked at all. Running these checks against a block with no template would refuse every parameter it
-        # carries as undeclared, which is a refusal the design does not make.
+        # carries as undeclared, which is a refusal this check does not make.
         declared = tmpl.get("params") or {}
         failed = _param_checks(params, declared, layout, digest, template_id)
         if failed:
@@ -322,7 +322,7 @@ def _run_process(layout: Layout, job: dict, tmpl: dict, params: dict, template_i
     if tmpl:
         argv = _substitute(tmpl.get("argv") or [], params)
     else:
-        argv = list(job.get("argv") or [])          # literal, owner-authored: no declared slots (section 1.4)
+        argv = list(job.get("argv") or [])          # literal, owner-authored: no declared slots
     if not argv:
         return _fail("executable_not_allowed", "no argv to resolve", template=template_id, digest=digest)
     interpreters = tmpl.get("interpreters")
@@ -398,7 +398,7 @@ def _resolved_adapter(layout: Layout, task) -> str | None:
 
 
 def _task_of(doc: dict, canonical: dict):
-    """The task this block is being written onto, for the needs match of section 3.3 -- built from the document
+    """The task this block is being written onto, for the needs match -- built from the document
     the write is about to store, with the canonical block in place, so the declaration and the block are read as
     one. None when the document cannot be validated, which is a document the write itself is about to refuse."""
     from .models.task import Task
@@ -419,7 +419,7 @@ class LaunchResolutionError(RuntimeError):
 
 def resolve_for_launch(layout: Layout, task) -> dict:
     """The launch spec for a `process`/`python` task's own job block: a literal block (no `template`) is
-    returned exactly as stored -- it already declares `argv`/`fn` directly, by design (section 1.4), and there
+    returned exactly as stored -- it already declares `argv`/`fn` directly, by design, and there
     is nothing here to resolve. A templated block (the only shape a plan's `set_job` can write, RF-04) has its
     `template` + `params` resolved to `argv` (process) or `fn` (python) through the same `_substitute` the
     preflight itself ran, so a launch and the preflight that cleared it read the same template the same way.

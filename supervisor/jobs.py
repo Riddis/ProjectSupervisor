@@ -98,7 +98,7 @@ def prepare(layout: Layout, task_id: str, attempt_id: str, adapter: str, spec: d
            env_digest: str | None = None, **extra) -> dict:
     """One durable record before the job is launched; `extra` (review_role, review_digest, ...) belongs in the same
     write, never in a second one a crash could lose. `kind`/`attempt`/`seq`/`parent`/`cause`/`scope`/`env_digest`
-    are the identity fields the attempt model adds (§2.6); each is omitted (not written as null) when not given,
+    are the identity fields the attempt model adds; each is omitted (not written as null) when not given,
     so a record prepared with none of them looks exactly as it did before this change — no caller passes them yet.
     `claim` is the named resource this record holds while open, written where
     `gpu` is written — the same rule the gpu flag already uses for "busy" — and `None` for every job no declaration
@@ -126,7 +126,7 @@ def archive_path(layout: Layout, job_id: str) -> Path:
 
 def resolve(layout: Layout, job_id: str) -> dict | None:
     """The job record named `job_id`, or `None` when it does not exist, instead of raising. `read()`'s own
-    archive fallback (§4.5) is what makes a terminal task's old id or URL still resolve — this is that,
+    archive fallback is what makes a terminal task's old id or URL still resolve — this is that,
     with a miss turned into `None` for a caller (a URL, a past digest) that expects one instead of a raise."""
     try:
         return read(layout, job_id)
@@ -278,7 +278,7 @@ KIND_ORDER = {"delivery": 0, "verify": 1, "review": 2, "diagnosis": 3, "plan_rev
 
 
 def kind_of(rec: dict) -> str:
-    """This job's kind: the promoted `kind` field (§2.6 of the attempt-identity design) when set, `spec["kind"]`
+    """This job's kind: the promoted `kind` field when set, `spec["kind"]`
     otherwise, `"delivery"` when neither is — the shape every record before this field existed is read as."""
     return rec.get("kind") or (rec.get("spec") or {}).get("kind") or "delivery"
 
@@ -292,8 +292,8 @@ def attempt_of(rec: dict) -> int | None:
 
 def sort_key(rec: dict) -> tuple:
     """Oldest first: `(attempt, kind order, seq)`, fields only — a task-scoped job (`attempt` is `None`) sorts
-    before attempt 1, matching §2.8's "displayed as a task-level row above Attempt 1". No id-suffix fallback
-    (§6): the start-up guard already refuses to dispatch on a store holding a record without these fields, so
+    before attempt 1, so the Control Center shows it as a task-level row above Attempt 1. No id-suffix
+    fallback: the start-up guard already refuses to dispatch on a store holding a record without these fields, so
     every record this ever sorts carries them."""
     attempt = attempt_of(rec)
     return (attempt if attempt is not None else -1, KIND_ORDER.get(kind_of(rec), 99),
@@ -329,7 +329,7 @@ def _oldest_first(records: list[dict]) -> list[dict]:
 
 
 def for_task(layout: Layout, task_id: str) -> list[dict]:
-    """The task's job records, oldest first by `(attempt, kind, seq)` (`sort_key`) — no id-suffix fallback (§6):
+    """The task's job records, oldest first by `(attempt, kind, seq)` (`sort_key`) — no id-suffix fallback:
     the start-up guard already refuses to dispatch on a store holding a record without these fields, so every
     record this reads carries them, and callers take `[-1]` as the newest. Read-only: an unreadable
     record is reported once and represented by a stub, never rewritten on disk.

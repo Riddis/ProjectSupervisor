@@ -124,10 +124,11 @@ def _plan_doc_from_proposal(task: Task, rec: dict, plan_id: str, proposal: Any) 
 
 
 def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail: str, plan: dict) -> str:
-    """§2.5's one correction turn: never `brief()` — no role card, no attempt history, no task notes — only the
-    frozen original evidence, the refused plan verbatim, and its refusal list (code, operation index, field,
-    message, rule). Nothing else is added and nothing is removed. The evidence is capped the same way `brief()`
-    and `packets.revision_brief` are: a blocking finding or the review report's own path is never cut."""
+    """A refused plan's one correction turn: never `brief()` — no role card, no attempt history, no task
+    notes — only the frozen original evidence, the refused plan verbatim, and its refusal list (code,
+    operation index, field, message, rule). Nothing else is added and nothing is removed. The evidence is
+    capped the same way `brief()` and `packets.revision_brief` are: a blocking finding or the review report's
+    own path is never cut."""
     from . import packets, policy
     refusals = plan.get("refusals") or []
     refusal_lines = "\n".join(
@@ -222,7 +223,7 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
 
 
 def _route_plan_to_owner(layout: Layout, task: Task, rec: dict, role: str, plan: dict, why: str) -> dict:
-    """§2.5's escalation of a plan diagnosis could not settle: one inbox item, the owner-only choices that are
+    """The escalation of a plan diagnosis that could not settle: one inbox item, the owner-only choices that are
     the owner's in their own right (`cancel_task`, `hold`) — never `apply_plan`, since what reaches here is
     refused whole either way, nothing to apply in part. Two shapes, told apart by `plan["revisions"]`: a
     correction actually ran and was refused again — both versions and both refusal lists from the one plan
@@ -311,12 +312,12 @@ def _task_view(layout: Layout, task: Task, role: str, adapter_name: str, prompt:
 
 
 def _attempt_and_parent_for_event(layout, task_id: str, event: str | None) -> tuple[int | None, str | None]:
-    """(attempt, parent) for a fresh diagnosis raised by `event` (§2.5/§8.2): `event` is usually the failing
+    """(attempt, parent) for a fresh diagnosis raised by `event`: `event` is usually the failing
     job's own id, resolved through its durable record for the `attempt` it belongs to (or `None` — task-scoped
     — when that job was itself task-scoped); a composite key (`requeue()`'s own `"<id>:continuations"`) is
     stripped to the job id first. An `event` that still does not resolve (a `stall:<timestamp>` key, or none at
     all) falls back to the task's own newest attempt (`tasks.current_attempt`) with no parent named — simpler
-    than the migration's own "newest attempt open at the time" (§8.2), which has historical evidence to read
+    than the migration's own "newest attempt open at the time", which has historical evidence to read
     that a live dispatch does not."""
     if not event:
         return tasks_mod.current_attempt(layout, task_id), None
@@ -340,8 +341,8 @@ def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, l
     this" — a caller that reads it as "unavailable" is never looking at one that is in fact already under way.
 
     `event` (the escalation event that raised this, `decision.get("event")`) names the job this diagnosis
-    explains (§2.6's `parent`) and the attempt it belongs to — or neither, when the task has never had a
-    delivery yet (§2.5: task-scoped)."""
+    explains (its `parent`) and the attempt it belongs to — or neither, when the task has never had a
+    delivery yet (task-scoped)."""
     from . import review
     layout = supervisor.layout
     cfg = settings(layout)

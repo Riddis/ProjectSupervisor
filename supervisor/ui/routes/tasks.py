@@ -64,7 +64,7 @@ def attempt_groups(layout: Layout, t) -> list[dict]:
     carries an entry without `n` set). Each migrated group's `n` is the attempt number. An un-migrated entry's id
     suffix is not one ("an existing job id whose kind is whatever happened to be
     dispatched nth"), so that group names its job instead of asserting a delivery-attempt count (`n: None`,
-    `job_id` set — the design's interim remedy). Each row carries the job's own kind either way, so a
+    `job_id` set — the interim remedy until the migration lands). Each row carries the job's own kind either way, so a
     verification, a review or a diagnosis is never shown as if it were a fresh attempt at the deliverable."""
     groups = []
     for a in t.attempts:

@@ -443,7 +443,7 @@ def test_result_for_a_task_whose_file_turned_unreadable_while_its_job_ran_closes
 
 
 def test_diagnosis_result_for_a_task_whose_file_turned_unreadable_closes_the_record(layout):
-    """F7 (round 2 of 2.6.1's review): `launch()` and `ingest()` both skip `_ensure_in_progress()` for a
+    """`launch()` and `ingest()` both skip `_ensure_in_progress()` for a
     diagnosis-kind record, so F1's two catches never run for it; `diagnosis.ingest()` then loaded the task
     itself with no guard. A diagnosis job that corrupts its own task file before returning its result must
     still close the record with that result, not raise past once() - the turn goes on and a healthy task
@@ -554,7 +554,7 @@ def test_command_envelope_with_wrong_typed_kind_or_payload_is_quarantined_and_la
 
 
 def test_directory_named_like_a_command_file_is_reported_once_and_the_loop_runs_on(layout):
-    """F8 (an earlier review of 2.6.1, probe i5): a directory named like a command file must not stop every
+    """A directory named like a command file must not stop every
     command queued behind it. `apply_all()` called `Path.unlink()` on the lookalike after the per-file guard
     already caught the read failure, which raises again (PermissionError on Windows, IsADirectoryError on
     POSIX) uncaught, so the turn fails every time and the loop reaches BLOCKED after five errors with the
@@ -574,7 +574,7 @@ def test_directory_named_like_a_command_file_is_reported_once_and_the_loop_runs_
 
 
 def test_command_file_with_non_utf8_bytes_is_quarantined_with_its_bytes_intact(layout):
-    """F9 (an earlier review of 2.6.1, probe i4): `apply_all()` only captured `raw` after a successful
+    """`apply_all()` only captured `raw` after a successful
     `read_text(encoding="utf-8")`, so a file whose bytes are not valid UTF-8 never reached the quarantine copy
     even though the loop stayed healthy and the `loop.pause` queued behind it still applied."""
     ptask(layout, "A")

@@ -644,7 +644,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     (diagnosis.ingest's dependency) checks the graph as it will be. Raises ValidationError on a bad contract.
 
     A created row's `job` is the writer's own literal choice exactly like a refreshed or patched one, so it takes
-    the same two checks here and nowhere else: `_write_job` for who may write it (section 3.4 — `actor` is
+    the same two checks here and nowhere else: `_write_job` for who may write it (`actor` is
     whoever asked for the create, and a caller that names none asserts no authority) and `job_schema_problems`
     for the adapter's own keys. A caller whose document may not name a job at all (a plan's `create_task`,
     restricted by its own field list — the only path a diagnosis reaches this through, since 2.9.0) never
@@ -685,7 +685,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
 
 def create(layout: Layout, doc: dict, actor: str = "system") -> dict:
     """Add a task that is not in the seed (probes, owner-added work, Control Center conversions). Validated like
-    the seed, `job` included (`check_new`, under the writer-authority rule of section 3.4); an existing id is a
+    the seed, `job` included (`check_new`, under the writer-authority rule); an existing id is a
     no-op, so a retried command (or a second click) is never a duplicate."""
     doc = dict(doc)
     path = path_for(layout, doc["id"])
@@ -798,7 +798,7 @@ def _refresh_contract(layout: Layout, doc: dict, t: dict, actor: str = "cli") ->
     """Copy the seed's contract fields onto a stored task document and validate the result. Whole-contract
     replace except REFRESH_STICKY_FIELDS: an omitted key elsewhere is cleared, an omitted sticky one is
     left at whatever the document already had. `job` is never cleared by omission either (it is not a
-    CONTRACT_FIELDS key at all); when the seed row names one, the writer-authority rule of section 3.4 decides
+    CONTRACT_FIELDS key at all); when the seed row names one, the writer-authority rule decides
     whether it may be applied."""
     before = dict(doc)
     if "job" in t:
@@ -820,7 +820,7 @@ def _apply_patch(layout: Layout, doc: dict, fields: dict, actor: str = "cli") ->
     """Apply one patch's fields onto a stored task document (mutates and returns it, validated): a direct
     CONTRACT_FIELDS assignment, `add_dependency`/`remove_dependency` (an id, or a list) against the document's
     OWN current `depends_on` — never a caller's possibly-stale copy of it, so two concurrent dependency edits
-    cannot race each other — or `job`, under the writer-authority rule of section 3.4."""
+    cannot race each other — or `job`, under the writer-authority rule."""
     before = dict(doc)
     deps = list(doc.get("depends_on") or [])
     for dep in ([fields["add_dependency"]] if isinstance(fields.get("add_dependency"), str)
@@ -1201,10 +1201,10 @@ def add_attempt(layout: Layout, task_id: str, resource: str, note: str = "", see
     return t, allocated["id"]
 
 
-# ---- the attempt-identity allocator (§2.2, §2.3 of the attempt-identity design) — not yet called from the loop.
+# ---- the attempt-identity allocator — not yet called from the loop.
 # A job's id is derived from four fields, never parsed back out of the string: task id, kind, seq (the ordinal of
 # that kind inside its attempt) and the attempt number itself, or no attempt at all for a task-scoped job: a
-# diagnosis raised before any delivery ever exists (§2.5), or a plan_review whose plan's own subject names no
+# diagnosis raised before any delivery ever exists, or a plan_review whose plan's own subject names no
 # attempt either — attempt-scoped like any other job when it does.
 _JOB_KIND_LETTERS = {"delivery": "s", "verify": "v", "review": "r", "diagnosis": "d", "plan_review": "p"}
 
@@ -1231,19 +1231,19 @@ class JobId:
 def allocate_job(layout: Layout, task_id: str, kind: str, *, attempt: int | None = None,
                  cause: str | None = None, new_attempt: bool = False, resource: str | None = None,
                  parent: str | None = None, note: str | None = None) -> JobId:
-    """The one function that may invent a job id (§2.3): a seq drawn from the task's own `counters` block,
+    """The one function that may invent a job id: a seq drawn from the task's own `counters` block,
     allocated under the task lock in the same update that advances it. Counters are monotonic — nothing ever
     decrements them — so a job record lost between two allocations (a torn write, an antivirus lock, a manual
     cleanup) can never cause the next one to reuse an id. `attempt` names the delivery attempt this job
     belongs to; omitted (with `new_attempt=False`), the job is task-scoped (`scope="task"`), which today only a
-    diagnosis raised before any delivery uses (§2.5). `new_attempt=True` (only ever a fresh delivery) opens the
+    diagnosis raised before any delivery uses. `new_attempt=True` (only ever a fresh delivery) opens the
     next attempt number instead (`counters.attempt + 1`), ignoring whatever `attempt` was passed.
 
     Called by `loop.dispatch` (step 9, the writer switch). In the SAME locked update, when this job belongs to
     an attempt, the task's own `attempts[]` gains the delivery-attempt entry (opened now, if this is the first
-    job of a fresh `attempt` number) and this job's row inside its `jobs[]` (§2.7) — never a second, separate
+    job of a fresh `attempt` number) and this job's row inside its `jobs[]` — never a second, separate
     write a crash between the two could tear apart. A task-scoped job (diagnosis before any delivery) is never
-    added to `attempts[]`: §2.5 shows it as a task-level row above Attempt 1, not inside one."""
+    added to `attempts[]`: it is shown as a task-level row above Attempt 1, not inside one."""
     if kind not in _JOB_KIND_LETTERS:
         raise ValueError(f"unknown job kind: {kind!r}")
     allocated: dict[str, int] = {}
@@ -1300,7 +1300,7 @@ def current_attempt(layout: Layout, task_id: str) -> int | None:
     yet — the task document's own record, never a job-id suffix parse. Used only as the bounded fallback for a
     diagnosis whose triggering event does not name a resolvable job (a stall key, or one from before this
     field existed): the live writer places such a diagnosis on the task's newest attempt rather than
-    reconstructing "the newest attempt open at the time", which only the migration (§8.2) needs to do, from
+    reconstructing "the newest attempt open at the time", which only the migration needs to do, from
     historical evidence this call has no reason to re-read."""
     try:
         n = load(layout, task_id).counters.get("attempt")
@@ -1313,7 +1313,7 @@ def add_note(layout: Layout, task_id: str, note: str, actor: str = "owner", comm
              guidance: bool = False) -> Task:
     """Append a note; with `guidance` also hand the text to the next delivery brief (packets.guidance_block). Both go
     in ONE task update and each is idempotent per `command_id`, so a replayed command completes whatever an
-    interruption left missing instead of skipping it (independent review of 1.6.0, finding 4)."""
+    interruption left missing instead of skipping it."""
     def fn(doc):
         notes = doc.setdefault("notes", [])
         if not command_id or not any(isinstance(n, dict) and n.get("command_id") == command_id for n in notes):

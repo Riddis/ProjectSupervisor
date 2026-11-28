@@ -1,6 +1,6 @@
 """The attempt-identity migration's apply and check:
 apply writes a reviewed `mapping.json`'s identity fields onto the store it was derived from, never derives one
-of its own, and `check` re-reads the store afterwards and asserts section 8.5's seven claims against it.
+of its own, and `check` re-reads the store afterwards and asserts the seven claims against it.
 
 Builds on the dry run's own fixture (`tests/test_migrate_attempts_dry_run.py`) and adds two tasks of its own: one
 whose delivery names a run directory that exists on disk at dry-run time, and one whose named run directory does
@@ -38,7 +38,7 @@ def _job(layout, job_id, task_id, kind, created, run_dir=None, **fields):
 
 
 def build_apply_fixture(layout, tmp_path) -> dict:
-    """The dry-run fixture (section 8.2's shapes) plus `T-RUNDIR` (a run directory that exists at dry-run time,
+    """The dry-run fixture's own shapes plus `T-RUNDIR` (a run directory that exists at dry-run time,
     holding a file never to be touched) and `T-ABSENT` (a run directory that never existed) -- check assertion
     2's two halves."""
     build_fixture(layout)
@@ -114,7 +114,7 @@ def _write_expect(mapping_dir: Path) -> None:
     (`T-CONT`: `.a3` is the continuation, `.a4`/`.a5` are the attempt the flag names), and a review round
     re-dispatched after a capacity limit, read as a further round of the same attempt rather than a new one
     (`T-REVCONT`: `.a4` is that second round). Held in full, not one row apiece -- a single row per task
-    cannot discriminate when a mapping rule moves one of a task's *other* records (section 8.5 note 6)."""
+    cannot discriminate when a mapping rule moves one of a task's *other* records."""
     expect = {job_id: list(value) for job_id, value in ALL_EXPECTED.items()
              if job_id.split(".")[0] in EXPECT_TASKS}
     (mapping_dir / "expect.json").write_text(json.dumps(expect, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -469,7 +469,7 @@ def test_check_fails_assertion_6_when_the_expectation_file_disagrees(layout, tmp
 
 
 def test_check_fails_assertion_6_when_a_mapping_rule_changes_but_the_expectation_file_does_not(layout, tmp_path):
-    """Section 8.5 note 6's whole point: an expectation file must fail when a mapping *rule* changes, not only
+    """The whole point of holding it in full: an expectation file must fail when a mapping *rule* changes, not only
     when someone edits `expect.json` by hand. Proved here with a real rule change -- an `overrides.yaml` entry
     that forces `T-CONT.a4`'s cause, the same mechanism `test_an_override_changes_one_cause_and_renumbers_later_
     attempts` uses -- committed against the unmodified rules, left untouched afterwards."""
@@ -492,7 +492,7 @@ def test_an_interruption_inside_the_counters_loop_resumes_and_finishes(layout, t
     """An interruption can land after every job record of this call is written but before (or partway through)
     the counters loop that follows. The next call's own `to_write` is then empty -- every record already
     carries `migrated.attempts` -- so resuming must still raise every counter instead of treating an empty
-    `to_write` as nothing left to do (section 8.4's "the next run finishes the rest")."""
+    `to_write` as nothing left to do -- the next run finishes the rest."""
     build_apply_fixture(layout, tmp_path)
     mapping_path = _dry_run(layout, tmp_path / "mapping")
 

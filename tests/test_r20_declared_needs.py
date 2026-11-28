@@ -114,7 +114,7 @@ def test_rf29_network_against_claude_api(layout):
               for r in results)
 
 
-# ---------------------------------------------------------------- the three warnings (section 2.3), never a refusal
+# ---------------------------------------------------------------- the three warnings, never a refusal
 
 def test_needs_lane_unknown_is_a_warning_not_a_refusal(layout):
     from supervisor import testing
@@ -131,7 +131,7 @@ def setup(registry):
 
 
 def test_a_plugin_declared_lane_is_matched_not_warned_unknown(tmp_path):
-    """section 3.2/9 step 2: a lane with its own `registry.capabilities` declaration is matched against it, not
+    """A lane with its own `registry.capabilities` declaration is matched against it, not
     left as the `needs_lane_unknown` warning a capability-less lane draws."""
     from supervisor import capabilities as capabilities_mod, plugins, testing
     lay = plugins.load(testing.project(tmp_path, modules={"widget": _WIDGET_CAPABILITIES_PLUGIN})).layout
@@ -281,7 +281,7 @@ def test_extend_offers_default_to_a_single_hour(layout):
     assert timeouts.extend_offers(gate.routing_doc(layout)) == [1800, 14400]
 
 
-# ---------------------------------------------------------------- the Control Center: one control per offer (section 4.3)
+# ---------------------------------------------------------------- the Control Center: one control per offer
 
 def test_agent_page_renders_one_control_per_declared_offer(layout):
     """A project configuring nothing sees exactly one control, today's +1h; one configuring `extend_offers`
@@ -300,7 +300,7 @@ def test_agent_page_renders_one_control_per_declared_offer(layout):
 
 
 def test_extend_from_the_control_center_states_the_resulting_deadline(layout):
-    """Every answer states the resulting deadline (section 4.3), including the dedupe window's no-op."""
+    """Every answer states the resulting deadline, including the dedupe window's no-op."""
     import urllib.parse
 
     from supervisor import testing
@@ -331,7 +331,7 @@ def test_a_resumable_process_cap_stop_is_recorded_as_a_continuation_not_a_failur
                                      "params": {}, "resumable": True}})
     # `argv` is carried alongside `template` here only so this fixture's own job actually launches the template's
     # command (ProcessAdapter.prepare reads job.argv, not the template's -- the template's own argv is what the
-    # preflight checks, section 1.4); the `template` reference is what satisfies `needs.resumable` (section 3.2).
+    # preflight checks); the `template` reference is what satisfies `needs.resumable`.
     make_task(layout, "T", cost_category="deterministic",
               job={"adapter": "process", "template": "t", "params": {}, "argv": _SLEEP_ARGV},
               needs={"resumable": True})
@@ -421,7 +421,7 @@ def test_rf31_a_plan_may_not_write_needs_onto_a_task_it_did_not_create(layout):
 # ---------------------------------------------------------------- the budget reaches every lane that resolves one
 #
 # The loss this release exists to close was recorded on an agent lane: a session with no job block of its own,
-# killed at the policy cap after eight hours of work. Section 9 step 4 and section 10 invariant 4 therefore name
+# killed at the policy cap after eight hours of work. The resolver and the invariant that holds it therefore name
 # three lanes, not one -- `process`, `claude_cli` and `codex_cli`, the three that call the resolver after this
 # release -- and every `prepare` passes `needs.needs_for(layout, task, kind)`.
 
@@ -437,7 +437,7 @@ def test_a_model_lane_delivery_is_budgeted_by_its_own_declared_duration(layout, 
                                           ("claude_cli", {}), ("codex_cli", {})])
 def test_every_prepare_that_resolves_limits_scopes_the_declaration_to_the_delivery(layout, monkeypatch, lane, extra):
     """What each `prepare` passes the resolver, asserted on the `needs=` itself and not on the resolved number
-    alone (section 9 step 4): a verify view's explicit `timeout_s` would mask a wrong kind."""
+    alone: a verify view's explicit `timeout_s` would mask a wrong kind."""
     from supervisor import capabilities as capabilities_mod
     calls = []
     real = timeouts.resolve
@@ -490,7 +490,7 @@ def test_rf28_refuses_against_the_ceiling_the_resolver_will_clamp_to(layout):
 
 
 def test_rf08_refuses_a_process_timeout_s_above_the_composed_ceiling_and_admits_one_exactly_at_it(layout):
-    """Section 7.1's own named test for the one line this release lands inside the other design's check: RF-08's
+    """The one line this release lands inside the preflight's own check: RF-08's
     `process`-row cap comparison reads `timeouts.ceiling_s`, composed for the lane and the role the job would run
     on. The check, its code, its message and its home stay exactly where they were."""
     _write_routing(layout, {"timeouts": {"max_hard_cap_s": 86400,
@@ -515,14 +515,14 @@ def test_rf32_refuses_against_the_ceiling_the_role_resolves(layout):
     assert jobs.read(layout, "T.a1")["handle"]["deadline"] == pytest.approx(deadline)   # refused, not clamped
 
 
-# ---------------------------------------------------------------- the match runs in the preflight too (section 3.3)
+# ---------------------------------------------------------------- the match runs in the preflight too
 
 _LONG_TEMPLATE = {"adapter": "process", "argv": [PY, "-c", "pass"], "params": {},
                   "needs": {"duration_min": 120}}
 
 
 def test_the_owners_set_job_stores_a_needs_refusal_where_the_gate_reads_it(layout):
-    """Section 3.3's second row: the owner's `set_job` on a task that already exists has no row to refuse, so the
+    """The match table's second row: the owner's `set_job` on a task that already exists has no row to refuse, so the
     refusal is stored in the same `job.preflight` record and the task stalls as `preflight_failed` -- not held
     later by the gate under a different code, with different admitted choices."""
     _write_routing(layout, {"timeouts": {"max_hard_cap_s": 3600}})
@@ -536,7 +536,7 @@ def test_the_owners_set_job_stores_a_needs_refusal_where_the_gate_reads_it(layou
 
 
 def test_a_plans_set_job_is_refused_with_its_plan_and_stores_nothing_on_the_task(layout):
-    """Section 3.3's third row: a plan's `set_job` must pass its own preflight (RF-08), so a needs refusal
+    """The match table's third row: a plan's `set_job` must pass its own preflight (RF-08), so a needs refusal
     raised inside it refuses the operation with the plan it rode in on, and no live task is left holding a
     refusal it did not have before."""
     _write_templates(layout, {"long": {**_LONG_TEMPLATE, "may_be_set_by": ["plan"]}})
@@ -570,7 +570,7 @@ _CAPABILITIES_AS_DESIGNED = {
 
 
 def test_the_five_framework_lanes_answer_exactly_the_declared_table(layout):
-    """Section 9 step 2: asserted over the table, so a changed value is a changed test."""
+    """Asserted over the table, so a changed value is a changed test."""
     from supervisor import capabilities as capabilities_mod
     _write_routing(layout, {"claude_api": {"timeout_s": 600}})
     assert set(capabilities_mod.FRAMEWORK_LANES) == set(_CAPABILITIES_AS_DESIGNED)
@@ -579,7 +579,7 @@ def test_the_five_framework_lanes_answer_exactly_the_declared_table(layout):
 
 
 def test_claude_apis_one_configured_entry_follows_its_own_timeout(layout):
-    """The one entry in the table that is not a constant (section 3.2, section 4.2): this lane's whole budget is
+    """The one entry in the table that is not a constant: this lane's whole budget is
     one HTTP call's socket timeout, so a matcher that could not see it would refuse nothing on it."""
     from supervisor import capabilities as capabilities_mod
     from supervisor.adapters import claude_api
@@ -593,7 +593,7 @@ def test_claude_apis_one_configured_entry_follows_its_own_timeout(layout):
 # ---------------------------------------------------------------- what the gate does and does not re-run
 
 def test_the_gate_does_not_re_run_the_preflights_probe(layout, monkeypatch):
-    """Section 3.4: the gate re-runs the match and only the match. The match is two dict lookups; the probe is a
+    """The gate re-runs the match and only the match. The match is two dict lookups; the probe is a
     subprocess, and running it at dispatch is refused on cost and lateness."""
     from supervisor import preflight as preflight_mod
     _write_templates(layout, {"t": {"adapter": "process", "argv": [PY, "-c", "pass"], "may_be_set_by": ["owner"],

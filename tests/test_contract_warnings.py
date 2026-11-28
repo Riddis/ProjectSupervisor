@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (task-author, role-change): the contract checks a skill names must catch what it says
+"""The contract checks a skill names must catch what it says
 they catch. `supervisor task import --dry-run` (and a real import) and `supervisor check` accepted, in silence:
 - an `owner_role` or a `reviewer` that config/routing.yaml does not know, which the task then waited on forever;
 - a role that is inactive (`active: false`), which parks the task;
@@ -126,7 +126,7 @@ adapters = ["tally_lane"]
 
 
 def test_a_job_naming_an_unregistered_lane_or_function_is_warned(tmp_path):
-    """1.13.0, a skill-trial finding (plugin-promote, round 2): nothing checked that a job's adapter or python
+    """Nothing checked that a job's adapter or python
     function exists, so a task naming a lane or a job that no plugin registers imported in silence and failed only
     when it ran ("unknown python job"). Names a plugin's manifest declares count."""
     try:

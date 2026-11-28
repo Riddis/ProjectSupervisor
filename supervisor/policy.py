@@ -511,7 +511,7 @@ def _is_literal_secret(file_name: str, label: str, value: str, layout: Layout | 
       counts - that is what the file is for.
 
     Non-secret configuration therefore belongs in `config/`, and a non-secret value in `secrets/.env` is only
-    scanned if it is named like a credential (`docs/runbooks/policy.md` §2).
+    scanned if it is named like a credential (`docs/runbooks/policy.md`, "What counts as a credential").
 
     How the value was *stored* is not part of this judgement: a JSON number is offered here as the text it is
     written with (`_pairs_from_json`), so a numeric password under a credential-named key counts - and so does a
@@ -907,7 +907,7 @@ def assert_packet_clean(text: str, layout: Layout | None = None, where: str = "p
         raise PolicyViolation(
             f"{where} refused: the credential store could not be screened ({'; '.join(unscreened)}). A "
             "credential that cannot be enumerated cannot be found in a packet, so dispatch fails closed until "
-            "secrets/ is readable (docs/runbooks/policy.md §2).", scope="machine")
+            "secrets/ is readable (docs/runbooks/policy.md).", scope="machine")
     hits = _find_in(text, values, layout)
     if hits:
         raise PolicyViolation(

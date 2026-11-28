@@ -1,4 +1,4 @@
-"""2.4.0 G2: a declared command's `cwd` must lie inside the task's own `test_roots`, and the interpreter is chosen
+"""A declared command's `cwd` must lie inside the task's own `test_roots`, and the interpreter is chosen
 by the verifier (that directory's `.venv` if it has one, else the supervisor's own) — never by what the command's
 own argv[0] spells. Invented directories throughout: "widget-lib" is not a real project."""
 import os
@@ -80,8 +80,8 @@ def test_brief_states_the_project_root_only_rule_when_test_roots_is_empty(layout
 
 
 def test_no_cwd_runs_under_the_supervisors_own_interpreter_even_when_the_root_has_a_venv(layout, monkeypatch):
-    """Ruling §3, resolution step 1: "No `cwd` in the entry -> cwd = root, interpreter sys.executable. Unchanged
-    from today." A project root that owns its own `.venv` must not change which interpreter an entry without
+    """The resolution rule for an entry with no `cwd`: cwd = the root, interpreter `sys.executable` — unchanged
+    by this release. A project root that owns its own `.venv` must not change which interpreter an entry without
     `cwd` runs under (the worktree's own `_cwd_interpreter()` test above only exercises a bare directory)."""
     venv_py = layout.root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     venv_py.parent.mkdir(parents=True)

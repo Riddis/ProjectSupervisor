@@ -201,7 +201,7 @@ def test_the_log_is_tailed_by_byte_offset_not_read_whole(layout, monkeypatch):
 # ------------------------------------------------------- the review's questions: load_all sharing, mid-turn create
 
 def test_load_all_hands_out_the_same_task_object_across_calls_in_one_turn():
-    """Ruling (documented, not changed): inside a turn_snapshot, load_all() returns a fresh dict but the SAME
+    """Documented, not changed: inside a turn_snapshot, load_all() returns a fresh dict but the SAME
     Task instances every call — cheap on purpose. Every production caller only ever mutates through
     store.update()/tasks._update() (never a Task attribute), so nothing in this codebase relies on, or is hurt
     by, that sharing; a copy-on-read fix would cost a deep copy of the whole store every call for no observed
@@ -275,7 +275,7 @@ def test_a_write_to_an_already_archived_record_lands_in_the_archive_not_a_new_to
 
 
 def test_an_idle_turn_with_only_the_heartbeat_ticking_still_skips_state_md(layout):
-    """Ruling for the render_state docstring finding: the fingerprint sees none of the caller's `runtime` dict,
+    """The fingerprint sees none of the caller's `runtime` dict,
     so a turn where only the heartbeat timestamp moved is indistinguishable from an idle one and is skipped too
     — STATE.md's own "- **Supervisor:** ..." line does not refresh on it. `supervisor status` and the Control
     Center read the live runtime record directly instead (see render.py's own docstring), so this is a stated

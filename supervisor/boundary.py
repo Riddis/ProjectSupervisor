@@ -574,8 +574,8 @@ def _members(target: Path):
     else every file but caches), a wheel or zip, or a tar archive (an sdist). `label` is the display name used in a
     Finding, archive-prefixed (`archive-name!member/path`) for a wheel or tar; `real path` is the member's actual
     path, used to decide whether a package allowance applies, and never carries that display prefix — an ordinary
-    folder's member is never relabelled, so a directory named with a literal `!` cannot be mistaken for one (review
-    2.0.0 R1, F2). Bytes are None when the file cannot be read. A tar's symbolic- or hard-link member is never
+    folder's member is never relabelled, so a directory named with a literal `!` cannot be mistaken for one.
+    Bytes are None when the file cannot be read. A tar's symbolic- or hard-link member is never
     followed or extracted: its name is scanned like any other member's, and its target is scanned as that member's
     one line of published metadata."""
     import tarfile

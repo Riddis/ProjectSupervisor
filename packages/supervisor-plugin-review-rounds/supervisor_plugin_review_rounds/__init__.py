@@ -12,7 +12,7 @@ the review page calls them directly even from a GET. The two mutations (`set_ver
 mutating Control Center action - a running supervisor holds the state lock, and a command submitted while it does
 is queued rather than applied inline.
 
-Ported from a project-local extension of the same shape (boundary plan phase 5, step 5). Two parts of that
+Ported from a project-local extension of the same shape. Two parts of that
 extension stay behind, for a project's own plugin (boundary D6, D7): a request kind whose page is an upload form
 rather than a grid, and a label destination tied to a project's own identity-folder layout. This package's own
 label destination is a project-configured template over the round's own fields instead - see `labels_path()` and

@@ -52,7 +52,7 @@ def _estimate_tokens(text: str, chars_per_token: int) -> int:
 
 def _preflight_devices(layout: plugin.Layout) -> list[tuple[str | None, int | None, int]]:
     """(name, index, floor) for every card the preflight must check: every entry of `resources.gpu.devices`
-    when any is configured (section 1: "both cards, each against its own floor"), else the one shared
+    when any is configured (both cards, each against its own floor), else the one shared
     `usable_vram_floor_mb` against the default card - the single-card behaviour every project without named
     devices already has."""
     gpu_cfg = plugin.resources(layout).get("gpu") or {}

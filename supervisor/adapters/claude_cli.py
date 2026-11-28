@@ -104,8 +104,8 @@ def _delivery_identity(entries, kinds, idx: int) -> tuple[int, int]:
     in dispatch order) and their `kinds`: an entry of another kind does not affect the count at all; among the
     delivery entries, a 'continuation after' note joins the open attempt as its next session and a plain
     dispatch or a revision opens the next one — within one kind the note is unambiguous, which is why the count
-    reads it only after the kind is settled. This is the live-store reading of the mapping rule the
-    attempt-identity design's migration (§8.2) will apply formally once the writer switch allocates these fields
+    reads it only after the kind is settled. This is the live-store reading of the same mapping rule
+    `migrations` applies formally once the writer switch allocates these fields
     directly — nothing here persists a number, it is recomputed from the store on every call."""
     attempt = seq = 0
     for e, kind in zip(entries[:idx + 1], kinds[:idx + 1]):
@@ -133,8 +133,8 @@ def _produced_delivery(layout: Layout, entries, kinds, delivery_idx: int, idx: i
     ever moves a task to WAITING_FOR_REVIEW once verification has already said ok for the current digest, so a
     review entry is proof by itself. A task that declares no test commands is verified the same tick its worker
     claims COMPLETE (verify.verify() returns ok with nothing to track) and so gains no verification entry of its
-    own; the review is then the only record in the store that such a delivery ever happened (§4.1 of the
-    attempt-identity design). A verification is tied to this session by the verify job's own `verify_delivery`
+    own; the review is then the only record in the store that such a delivery ever happened: a review
+    entry is proof by itself. A verification is tied to this session by the verify job's own `verify_delivery`
     field, by its note when its record is missing."""
     session_id = entries[delivery_idx].id
     for e, kind in zip(entries[delivery_idx + 1:idx], kinds[delivery_idx + 1:idx]):
@@ -154,8 +154,8 @@ def _new_shape_identity(entries, attempt_id: str) -> tuple[int, str, int, str | 
     allocator-written shape (a numbered attempt's own `jobs[]`, written by
     `tasks.allocate_job` before `prepare()` ever runs) — the direct read every new job gets, no reconstruction
     needed because the fields were never derived from a note or a suffix in the first place. `None` when
-    `attempt_id` is not there (a legacy entry from before the writer switch, §6's "readers first, writers
-    second": the old per-job-entry shape below is still what such an id resolves against)."""
+    `attempt_id` is not there (a legacy entry from before the writer switch: readers moved to the new fields
+    before writers did, so the old per-job-entry shape below is still what such an id resolves against)."""
     for a in entries:
         if a.n is None:
             continue
@@ -167,7 +167,7 @@ def _new_shape_identity(entries, attempt_id: str) -> tuple[int, str, int, str | 
 
 def resolve_handoff(layout: Layout, task_id: str, attempt_id: str, kind: str = "delivery"):
     """(attempt, seq, parent) for `attempt_id`, then `handoff.select`'s answer for them. A job the allocator
-    wrote (§2.7) is read straight off its own `attempts[]` entry (`_new_shape_identity`); only a legacy job
+    wrote is read straight off its own `attempts[]` entry (`_new_shape_identity`); only a legacy job
     dispatched before the writer switch falls through to the task's older, flat attempt history —
     `tasks.add_attempt` wrote that job's own entry before `prepare()` ran, so a fresh load still sees it. Review
     and diagnosis jobs never reach the delivery branch below; a diagnosis's parent is simply the entry

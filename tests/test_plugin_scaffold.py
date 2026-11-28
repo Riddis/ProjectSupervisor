@@ -85,7 +85,7 @@ def test_the_package_names_its_python_job_for_the_framework_repositorys_ci(tmp_p
 
 
 def test_the_package_ignores_its_build_output(tmp_path, monkeypatch):
-    """1.13.0, a skill-trial finding (plugin-new, round 2): a build or an editable install in the package's
+    """A build or an editable install in the package's
     repository left build/ and the egg-info untracked, so the scaffold ships a .gitignore for them."""
     dist = scaffold_package(tmp_path, monkeypatch, "lab_notes")
     ignored = (dist / ".gitignore").read_text(encoding="utf-8").split()

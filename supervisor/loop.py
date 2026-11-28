@@ -67,7 +67,7 @@ def _bad_job_files(paths: list[Path]) -> tuple[list[str], bool]:
             all_read = False
             continue           # an unreadable record is jobs.py's own concern, not this guard's
         if jobs_mod.kind_of(rec) == "conversation":
-            continue           # backs no Task document; stays outside this model entirely (§2.2), always has
+            continue           # backs no Task document; stays outside this model entirely, always has
         if (rec.get("migrated") or {}).get("attempts"):
             continue
         if rec.get("kind") is not None and isinstance(rec.get("seq"), int):
@@ -321,9 +321,9 @@ class Supervisor:
     def dispatch(self, task: Task, adapter_name: str, deferred_until: float | None = None, note: str = "dispatch",
                 kind: str = "delivery", extra: dict | None = None, reason: str | None = None,
                 cause: str | None = None, attempt: int | None = None, parent: str | None = None) -> dict:
-        """`cause` (§2.4/§2.6 of the attempt-identity design) is why this job exists; `attempt` is the delivery
+        """`cause` is why this job exists; `attempt` is the delivery
         attempt it belongs to (omitted for a fresh delivery — allocate_job's `new_attempt` then opens the next
-        one — or for a diagnosis raised before any delivery, which stays task-scoped, §2.5); `parent` is the job
+        one — or for a diagnosis raised before any delivery, which stays task-scoped); `parent` is the job
         this one's cause names. Every caller that already knows these (a continuation, a reroute, a revision, a
         verify or a review attached to a known delivery, a diagnosis resolved from its failing job) passes them;
         one that has none to give (an ordinary scheduled delivery, a conversation turn) leaves them unset."""
@@ -345,7 +345,7 @@ class Supervisor:
             job_attempt = job_seq = job_scope = None
         else:
             # The id comes from the task's own `counters` block, allocated and recorded in one locked update
-            # that also appends the attempt/job entry (`tasks.allocate_job`, §2.3), so the job record and the
+            # that also appends the attempt/job entry (`tasks.allocate_job`), so the job record and the
             # task's own attempt list can never disagree — the id itself is monotonic, so a lost record
             # between two allocations can never cause the next one to reuse it.
             new_attempt = kind == "delivery" and attempt is None
@@ -436,7 +436,7 @@ class Supervisor:
 
     @staticmethod
     def _continuations(recs: list[dict], attempt: int | None = None) -> list[dict]:
-        """Continuation sessions among `recs`: the `cause` field, fields only (§6: the `deferred_reason` prefix
+        """Continuation sessions among `recs`: the `cause` field, fields only (the `deferred_reason` prefix
         fallback is deleted — the start-up guard already refuses to dispatch on a store holding a record with no
         `cause` field at all). `attempt`, when given, scopes the count to that delivery attempt's own sessions
         instead of every continuation the task ever queued."""
@@ -1117,8 +1117,8 @@ class Supervisor:
         # Reached only via lane_for()'s own fallback branch: mark_login_failed() just made `require()` raise for
         # this engine, so a normal return here (not the `except CapacityDeferred` above) can only be the fallback
         # tuple - `same_vendor` (True or False, the flag's actual value) is therefore always this reroute's own,
-        # matching dispatch_delivery()/review.dispatch() (never absent on a fallback dispatch; release review
-        # 2.2.0 F2).
+        # matching dispatch_delivery()/review.dispatch() (never absent on a fallback dispatch, whatever the
+        # fallback's own vendor turns out to be).
         extra = {"same_vendor": same_vendor}
         self.reroute(rec, lane, f"login required ({result.error})", job_overrides=overrides, extra=extra, kind=kind)
 
@@ -1815,7 +1815,7 @@ class Supervisor:
             records = jobs_mod.for_task(self.layout, task.id)
             deliveries = [r for r in records if jobs_mod.kind_of(r) == "delivery"]
             # the newest attempt's newest session: jobs_mod.sort_key (attempt, kind, seq fields only, no
-            # id-suffix fallback, §6) is already oldest-first, so the max is the newest.
+            # id-suffix fallback) is already oldest-first, so the max is the newest.
             latest_delivery = max(deliveries, key=jobs_mod.sort_key) if deliveries else None
             if latest_delivery and latest_delivery.get("adapter") == "human":
                 continue                                          # the owner's own answer (REJECT/MORE_LIKE) failed it

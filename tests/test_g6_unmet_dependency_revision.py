@@ -1,4 +1,4 @@
-"""2.4.0 G6: an automatic revision must wait for its dependencies. The check lives in the launch gate (`gate.check`),
+"""An automatic revision must wait for its dependencies. The check lives in the launch gate (`gate.check`),
 not in `escalation.dispatch_revision`, so every launch path is covered alike; `tasks.eligible()` is refactored onto
 the same predicate. A FAILED task with an unmet dependency is not re-dispatched: the queued record stays PREPARED,
 held, and launches once the dependency completes — within the same attempt id, no second revision spent."""

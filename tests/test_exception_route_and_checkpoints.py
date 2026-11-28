@@ -70,7 +70,7 @@ def diag_records(layout, tid):
     return [r for r in jobs.for_task(layout, tid) if (r.get("spec") or {}).get("kind") == "diagnosis"]
 
 
-# ------------------------------------------------------------------ §1 exception route
+# ------------------------------------------------------------------ 1. exception route
 
 def test_exhausted_retries_dispatch_one_manager_diagnosis_not_an_owner_item(layout, fake_claude, monkeypatch, tmp_path):
     """The fake manager is held while the stopped task is checked: without the hold it could answer, and the same
@@ -222,7 +222,7 @@ def test_a_diagnosis_launch_does_not_flip_the_blocked_task_to_in_progress(layout
     assert jobs.read(layout, rec["attempt_id"])["phase"] == "DONE"                     # released, then ingested
 
 
-# ------------------------------------------------------------------ §2 checkpoints
+# ------------------------------------------------------------------ 2. checkpoints
 
 def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
@@ -286,7 +286,7 @@ def test_ignored_paths_are_listed_not_committed_and_pre_since_tasks_are_left_alo
     cp_old = tasks.load(layout, "OLD").model_extra["checkpoint"]
     assert cp_old["status"] == "committed"
     # a task whose only delivered path is git-ignored (not under runs/: that path is dropped before checkpointing
-    # ever sees it, 2.4.0 G4 — this exercises the checkpoint's own git-ignore skip, a separate mechanism)
+    # ever sees it — this exercises the checkpoint's own git-ignore skip, a separate mechanism)
     (layout.root / "ignored_output").mkdir(exist_ok=True)
     ptask(layout, "R", name="ignored_output/R.txt")
     Supervisor(layout, sleep_s=0).once()
@@ -307,7 +307,7 @@ def test_no_git_repository_is_a_recorded_skip(layout):
     assert cp["status"] == "skipped" and "git" in cp["reason"]
 
 
-# ------------------------------------------------------------------ §3 verification as a tracked job
+# ------------------------------------------------------------------ 3. verification as a tracked job
 
 def _pytest_file(layout, name, body):
     (layout.root / name).write_text(body, encoding="utf-8")

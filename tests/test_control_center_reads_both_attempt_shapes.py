@@ -1,4 +1,4 @@
-"""Step 3 of the attempt-identity design: the Overview and the
+"""The Overview and the
 task page must read a task document on either `Attempt` shape — an un-migrated document (one `Attempt` entry per
 job, joined on `Attempt.id`) and a migrated one (`Attempt.n`/`.jobs[]`, `Attempt.id` never set) — without ever
 showing a bare "attempt N" for a job that is not a delivery, and without ever reading `Attempt.id` on a migrated
@@ -164,7 +164,7 @@ def test_attempts_table_groups_by_attempt_and_shows_a_kind_column_migrated_shape
 
 
 def test_no_route_reads_attempt_id_on_a_migrated_document(layout, auth_client):
-    """A migrated `Attempt` has no `id` key at all (it is never written, §2.7, and the field itself is gone from
+    """A migrated `Attempt` has no `id` key at all (it is never written, and the field itself is gone from
     the model as of step 15); the page must still resolve every job, every kind and the model from `jobs[]`
     alone, and no `id` key must appear on the stored attempt afterwards — nothing on the read path may have
     treated it as a join key and filled it in."""

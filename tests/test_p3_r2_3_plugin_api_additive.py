@@ -4,7 +4,7 @@ previous release keeps running, and `submit_command()` gains the one thing missi
 its own command, same as every CLI verb has been able to for some time.
 
 `supervisor.testing` carries no compatibility promise of its own (G2 does not record it), but this project's own
-convention holds it to the same additive discipline the design asks for, so `job`/`jobs`/`running_job` are proved
+convention holds it to the same additive discipline as the documented surface, so `job`/`jobs`/`running_job` are proved
 here too, each against the exact wording of the documented plugin-surface table."""
 from __future__ import annotations
 

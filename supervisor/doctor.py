@@ -293,10 +293,10 @@ def check_gpu_lease(layout: Layout) -> Check:
 
 def check_resource_claims(layout: Layout) -> Check:
     """Every `resources.<name>` this project declares: its current holder, an
-    open job record carrying `claim: <name>` (§5.2), and its waiter — the same reason `why_not_runnable` would
+    open job record carrying `claim: <name>`, and its waiter — the same reason `why_not_runnable` would
     report, read here without a task to ask it for. Unconfigured (no `resources:` section, or none with claim
     fields) is fine: every project before this release, and every one that opens no name to a plan. Also names a
-    template a plan may select (`may_be_set_by: [plan]`) whose own declared resource is owner-only (§6) — the
+    template a plan may select (`may_be_set_by: [plan]`) whose own declared resource is owner-only — the
     misconfiguration a plan's own refusal (RF-31) cannot see the cause of without this."""
     from . import jobs as jobs_mod
     from . import needs as needs_mod

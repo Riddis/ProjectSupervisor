@@ -48,7 +48,7 @@ def _no_real_capacity_rpc(request, monkeypatch):
     monkeypatch.setattr(up, "poll_codex", unavailable)
 
 
-# ---- no real model client, ever (independent review of 1.6.0, finding 2)
+# ---- no real model client, ever
 
 _MODEL_CLIENTS = {"claude", "codex"}
 _HARMLESS_FLAGS = {"--version", "-v", "--help", "-h"}

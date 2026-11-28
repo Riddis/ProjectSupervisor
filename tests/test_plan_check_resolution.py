@@ -1,4 +1,4 @@
-"""A proposed plan's prose `checks` entry (§1.3's `checks_to_tests`) must be told apart from a real command by
+"""A proposed plan's prose `checks` entry (`checks_to_tests`) must be told apart from a real command by
 one test alone: whether it matches this project's own allow-listed test commands (`supervisor.verify`). A check
 whose first word happens to be found on the process's own PATH, or whose first token happens to name a file
 that exists beside the process's own working directory, is prose like any other -- not a command -- whenever

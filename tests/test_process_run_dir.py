@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (task-author): a `process` job must write `result.json` into its run folder, and it
+"""A `process` job must write `result.json` into its run folder, and it
 could find that folder only as the parent of `$SUPERVISOR_PROGRESS_FILE`, which nothing documented. The adapter now
 also sets `SUPERVISOR_RUN_DIR`, the folder itself."""
 from __future__ import annotations

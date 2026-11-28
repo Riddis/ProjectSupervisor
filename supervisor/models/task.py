@@ -73,13 +73,13 @@ class Attempt(BaseModel):
     delivery-attempt shape). `model_config` stays `extra: allow` so a document written before this release —
     whose `attempts[]` entries still carry `id`/`at`/`model`/`session_id`/`extra` on disk — still loads; those
     bytes are tolerated, never read back through a declared field."""
-    resource: Optional[str] = None      # per §4.6, moved onto the job entry in the migrated shape (`jobs[].resource`)
+    resource: Optional[str] = None      # moved onto the job entry in the migrated shape (`jobs[].resource`)
                                           # — optional so a document already on that shape still parses
     outcome: str = ""
     note: str = ""
     run_dir: Optional[str] = None
 
-    # the delivery-attempt shape the migration writes (§2.7): additive here, unused until the writer switch
+    # the delivery-attempt shape the migration writes: additive here, unused until the writer switch
     n: Optional[int] = None
     opened: Optional[str] = None
     closed: Optional[str] = None
@@ -262,10 +262,10 @@ class Task(BaseModel):
     approval_note: Optional[str] = None
     cost_category: CostCategory = CostCategory.claude
     status: TaskStatus = TaskStatus.NOT_STARTED
-    attempts: list[Attempt] = Field(default_factory=list)      # dispatch attempts only (retry budgets, §2.6)
+    attempts: list[Attempt] = Field(default_factory=list)      # dispatch attempts only (retry budgets)
     job_seq: int = 0                                           # highest job number allocated; 0 on a task
                                                                  # written before this field existed
-    counters: dict[str, Any] = Field(default_factory=dict)     # §2.3: {attempt, jobs: {<n>: {s,v,r,d}},
+    counters: dict[str, Any] = Field(default_factory=dict)     # {attempt, jobs: {<n>: {s,v,r,d}},
                                                                  # task_jobs: {<k>: n}} — tasks.allocate_job's own
                                                                  # block, monotonic, {} on a task with none yet
 

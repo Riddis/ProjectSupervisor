@@ -67,7 +67,7 @@ def test_g1a_refuses_imports_of_project_or_plugin_code(tmp_path, code, module):
     "from builtins import __import__ as imp\nimp('plugins.bench')\n",
 ])
 def test_g1a_sees_dynamic_imports_however_the_loader_is_named(tmp_path, code):
-    """Review of 1.9.0 (P2): an alias of import_module (`as load`, an assignment, getattr, partial) escaped G1a."""
+    """An alias of import_module (`as load`, an assignment, getattr, partial) escaped G1a."""
     found, _ = rules(framework(tmp_path, {"supervisor/mod.py": code}))
     assert any(r == "G1a" and p == "supervisor/mod.py" for r, p, _ in found), found
 
@@ -82,7 +82,7 @@ def test_g1a_sees_dynamic_imports_however_the_loader_is_named(tmp_path, code):
     ("import importlib\na = importlib.import_module\nb = a\na = b\nb('plugins.bench')\n", "dynamic import"),
 ])
 def test_g1a_alias_analysis_ends_on_rebinding_and_cycles(tmp_path, code, expected):
-    """Review of 1.9.0, second round (P2): a name rebound to different loaders never let the alias fixpoint settle.
+    """A name rebound to different loaders never let the alias fixpoint settle.
     A name that may be any of several loaders is judged as all of them: a path loader among them means a literal
     argument proves nothing, so the call is allowed only in a listed loader file."""
     report = boundary.check(framework(tmp_path, {"supervisor/mod.py": code}), user_names=[])
@@ -251,7 +251,7 @@ def test_module_entry_point_exit_codes(tmp_path):
 
 
 def test_a_root_without_the_package_cannot_pass(tmp_path):
-    """Review of 1.9.0 (P2): `--root` at a folder with boundary.toml but no supervisor/ scanned nothing and said OK."""
+    """`--root` at a folder with boundary.toml but no supervisor/ scanned nothing and said OK."""
     empty = tmp_path / "elsewhere"
     empty.mkdir()
     (empty / "boundary.toml").write_text(BASE_CONFIG, encoding="utf-8")

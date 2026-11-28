@@ -1,5 +1,5 @@
-"""Finding a plugin and reading its manifest without executing anything it ships (boundary plan phase 3;
-docs/PLUGIN_STANDARD.md, "Where the manifest lives").
+"""Finding a plugin and reading its manifest without executing anything it ships
+(docs/PLUGIN_STANDARD.md, "Where the manifest lives").
 
 For a name in project.yaml `plugins:`, `find()` looks in two places:
 - **Project-local:** `plugins/<name>.py` with `plugins/<name>.toml` beside it, or the package folder

@@ -166,9 +166,9 @@ def _clear_deferred(task: Task, role: str) -> None:
 def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int | None, str | None]:
     """(attempt, delivery job id) for the digest under review: the most recently dispatched verify job whose
     `verify_digest` matches names its own `verify_delivery` and carries the same `attempt` — the same join
-    §8.2's migration uses to place a review, read live instead of from history. `None, None` when no verify
-    job has ever recorded this digest (a task that declares no test commands is verified without one, §4.1 of
-    the attempt-identity design — in that case the review simply carries no attempt/parent of its own)."""
+    `migrations` uses to place a review, read live instead of from history. `None, None` when no verify
+    job has ever recorded this digest (a task that declares no test commands is verified without one — in that
+    case the review simply carries no attempt/parent of its own)."""
     if not digest:
         return None, None
     verifies = [r for r in jobs_mod.for_task(layout, task_id)
@@ -237,9 +237,9 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
                       for r in jobs_mod.for_task(layout, task.id))
     attempt, delivery_id = _delivery_for_digest(layout, task.id, digest)
     if attempt is None:
-        # No tracked verify job for this digest (a task with no declared test commands, §4.1 of the
-        # attempt-identity design): the review still belongs to the task's current attempt, it is only the
-        # exact delivery job id that cannot be named this way — never task-scoped (§2.5 is diagnosis-only).
+        # No tracked verify job for this digest (a task with no declared test commands): the review still
+        # belongs to the task's current attempt, it is only the exact delivery job id that cannot be named
+        # this way — never task-scoped, which only a diagnosis ever is.
         attempt = tasks_mod.current_attempt(layout, task.id)
     return supervisor.dispatch(review_task, adapter_name, note=note, kind="review", extra=extra,
                                cause="rereview" if prior_round else None, attempt=attempt, parent=delivery_id)
@@ -419,7 +419,7 @@ def _findings_block(layout, review) -> str:
 
 
 def _salvage_sort_key(r: dict) -> tuple:
-    """Newest first: `jobs.sort_key`'s own `(attempt, kind order, seq)` fields, no id-suffix fallback (§6) —
+    """Newest first: `jobs.sort_key`'s own `(attempt, kind order, seq)` fields, no id-suffix fallback —
     the same rule every reader of this step shares, not a second one of its own. `seq` alone cannot order
     these records: it is only the ordinal of a kind inside one attempt, so two attempts'
     review jobs for the same role and digest (a revision that re-delivers a byte-identical answer keeps the

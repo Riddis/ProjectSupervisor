@@ -1,6 +1,6 @@
 """tools/ci_package.py: the CI of the plugin packages kept in this repository under packages/<distribution>/
-(2.0.0, decision D2 of the boundary plan's phase 5). Each package is tested against the oldest framework release in
-its manifest's range, the newest *released* framework in that range (2.5.0's M2, deduplicated with the oldest when
+(the one place this framework keeps package source). Each package is tested against the oldest framework release in
+its manifest's range, the newest *released* framework in that range (deduplicated with the oldest when
 the two coincide) and against HEAD; a package's own tag (`<identity>-vX.Y.Z`) is never taken for a framework
 release. The `run` step (wheels, a fresh environment, the installed proof, the suite) runs in CI on a package
 scaffolded there; here, the matrix and the options it reads."""

@@ -1,6 +1,6 @@
 """The writers switch. `loop.dispatch` allocates
 every delivery/continuation/reroute/revision/verify/review/diagnosis job's identity through `tasks.allocate_job`
-instead of counting files; a conversation job is the one exception (§2.2: it backs no Task document for the
+instead of counting files; a conversation job is the one exception (it backs no Task document for the
 allocator to lock, so `dispatch` still counts `jobs.for_task`'s rows for it, by design, not by oversight). The
 start-up guard refuses to dispatch on a store holding a record that is neither migration-stamped nor
 allocator-written, and every suffix reader `jobs.attempt_no` fed (deleted in this same release) answers from
@@ -80,7 +80,7 @@ def _dispatched_delivery(layout, tid):
 
 
 def test_fresh_task_first_pass_one_attempt_three_new_shape_ids_and_flat_run_dirs(layout):
-    """`tests=[]` (no declared commands): verified inline the tick the worker claims COMPLETE (§4.1), so this
+    """`tests=[]` (no declared commands): verified inline the tick the worker claims COMPLETE, so this
     task's own evidence is a delivery and a review, both new-shape ids, both flat run directories — the review
     still correctly attaches to attempt 1 with no tracked verify job to join it through."""
     tid = "T-ONE"
@@ -98,7 +98,7 @@ def test_fresh_task_first_pass_one_attempt_three_new_shape_ids_and_flat_run_dirs
     assert kinds == {f"{tid}.a1.s1": "delivery", f"{tid}.a1.r1": "review"}
     for job_id in ids:
         run_dir = layout.runs / tid / job_id
-        assert run_dir.is_dir(), job_id                 # one flat run directory per job (§2.2)
+        assert run_dir.is_dir(), job_id                 # one flat run directory per job
         rec = jobs_mod.resolve(layout, job_id)
         assert rec["attempt"] == 1 and isinstance(rec["seq"], int)
 
@@ -197,7 +197,7 @@ def test_diagnosis_before_any_delivery_is_task_scoped(layout):
     assert rec is not None
     assert rec["attempt_id"] == f"{tid}.d1"
     assert rec.get("attempt") is None and rec.get("scope") == "task"
-    assert tasks_mod.load(layout, tid).attempts == []       # never folded into attempts[] (§2.5)
+    assert tasks_mod.load(layout, tid).attempts == []       # never folded into attempts[]
 
 
 # ---------------------------------------------------------------- 8. an old id and an old URL still resolve
@@ -279,7 +279,7 @@ def test_a_migrated_or_allocator_written_store_passes_the_guard(layout):
 
 
 def test_a_conversation_job_record_is_exempt_from_the_guard(layout):
-    """A conversation job backs no Task document and stays outside the attempt model entirely (§2.2): it never
+    """A conversation job backs no Task document and stays outside the attempt model entirely: it never
     gains `kind`/`seq` from the allocator and is never migration-stamped, and that is not a defect the guard
     should ever report."""
     from supervisor.loop import _check_writer_guard

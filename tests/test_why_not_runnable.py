@@ -333,7 +333,7 @@ def test_awaiting_review_names_a_capacity_hold_instead_of_only_not_yet_dispatche
 
 
 def test_a_twice_refused_plan_item_offers_only_the_choices_the_item_already_offered(layout):
-    """Guard against re-closing the existing step 9/§2.5 behaviour while wiring the new choice: a plan escalation's
+    """Guard against re-closing the existing plan-escalation behaviour while wiring the new choice: a plan escalation's
     own choice set (cancel_task, hold — never apply_plan) is unrelated to why_not_runnable and must keep working."""
     make_task(layout, "T")
     item = inbox.create(layout, for_role="owner", subject="s", summary="s", kind=inbox.DECISION_KIND,

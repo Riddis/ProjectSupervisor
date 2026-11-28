@@ -113,7 +113,7 @@ def test_empty_answer_rejected(layout, auth_client):
     assert inbox_mod.load(layout, item["id"])["status"] == "open"
 
 
-# ------------------------------------------------------------------ typed choices on the card (section 4.1)
+# ------------------------------------------------------------------ typed choices on the card
 
 
 def _choice_item(layout, choices, **over):
@@ -136,7 +136,7 @@ def test_a_choice_card_renders_its_buttons_from_the_effect_and_carries_the_diges
     for choice in item["choices"]:
         assert choice["label"] in r.text
     assert f'name="choices_digest" value="{item["choices_digest"]}"' in r.text
-    # the free-text box is its own form: it carries no choice and no digest, because it is a comment (section 4.1)
+    # the free-text box is its own form: it carries no choice and no digest, because it is a comment
     choice_form = r.text.split('class="inline-form choice-form"')[1].split("</form>")[0]
     assert 'name="text"' not in choice_form, "the free-text box is inside the choice form"
 
@@ -173,7 +173,7 @@ def test_a_choice_that_fails_to_apply_flashes_an_error_and_shows_it_on_the_card(
 
 def test_prose_typed_into_a_choice_cards_free_text_box_applies_no_effect(layout, auth_client):
     """Through the real route: a sentence that merely begins with a choice's derived keyword must not be that
-    choice. Free text is never an effect (section 4.1), so the task is untouched and nothing is applied."""
+    choice. Free text is never an effect, so the task is untouched and nothing is applied."""
     item = _choice_item(layout, [{"id": "cancel", "effect": {"op": "cancel_task", "task": "T1"}}])
     r = post(auth_client, f"/inbox/{item['id']}/answer", text="CANCEL the other one instead")
     assert r.status_code == 303

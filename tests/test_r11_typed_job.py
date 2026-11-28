@@ -1,5 +1,5 @@
 """`job` becomes a declared, typed contract field, carried
-by import, refresh and patch under a rule on who is writing (section 3.4) rather than on the field. Before this
+by import, refresh and patch under a rule on who is writing rather than on the field. Before this
 change `job` lived only in `model_extra`, so a misspelled key was silently ignored and a seed could not carry one
 at all (`tasks.py`'s old `job_not_applied` report)."""
 import pytest
@@ -80,7 +80,7 @@ def test_a_patch_carries_a_job_change(layout):
     assert tasks.load(layout, "A").job.argv == ["z"]
 
 
-# ---------------------------------------------------------------- the writer-authority rule (section 3.4)
+# ---------------------------------------------------------------- the writer-authority rule
 
 def test_a_writer_that_is_neither_owner_nor_plan_writes_no_job_at_all_via_patch(layout):
     make_task(layout, "A", cost_category="deterministic")
@@ -169,7 +169,7 @@ def test_a_wrong_type_on_a_framework_known_key_is_refused_at_the_write(layout):
         tasks.patch_task(layout, "A", {"job": {"adapter": "process", "timeout_s": "soon"}}, actor="owner")
 
 
-# ---------------------------------------------------------------- per-adapter schema: refuse vs warn (section 3.2)
+# ---------------------------------------------------------------- per-adapter schema: refuse vs warn
 
 SCHEMA_PLUGIN = '''
 from pydantic import BaseModel
@@ -229,7 +229,7 @@ def setup(registry):
     assert any("widget2" in w for w in r.get("warnings", []))
 
 
-# -------------------------------------------------- the built-in lanes declare their own schema too (section 3.2)
+# -------------------------------------------------- the built-in lanes declare their own schema too
 
 def test_a_built_in_lanes_own_documented_keys_draw_no_warning(layout):
     """claude_cli's documented keys (docs/TASK_CONTRACT.md) are typed by its own job_schema (one of the built-in
@@ -273,7 +273,7 @@ def test_the_human_lanes_own_documented_keys_draw_no_warning(layout):
     assert r.get("warnings", []) == []
 
 
-# ------------------------------------------- the create path is a job write path too (section 3.4, decision 7)
+# ------------------------------------------- the create path is a job write path too
 
 def test_a_non_owner_create_may_not_carry_a_literal_argv(layout):
     """A created row's job is the writer's own literal choice exactly like a refresh's or a patch's, so the same

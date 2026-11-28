@@ -181,7 +181,7 @@ def test_plan_review_job_kind_is_additive_to_the_existing_id_derivation(layout):
 
 
 def test_open_plan_review_job_is_attempt_scoped_when_the_subject_names_an_attempt(layout):
-    """§2.1's subject carries its own attempt (RF-19 already compares it with current_attempt); the plan_review
+    """The plan's subject carries its own attempt (RF-19 already compares it with current_attempt); the plan_review
     job must land inside that same attempt's own jobs[], not task-scoped like a diagnosis raised before any
     delivery exists — task scope is reserved for a plan whose subject names no attempt at all."""
     from tests.conftest import make_task

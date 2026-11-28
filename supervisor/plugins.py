@@ -22,7 +22,7 @@ path — never by putting the directory on `sys.path` — so two projects' `shar
 plugin called `json` is the project's file, not the stdlib. Modules inside one project's `plugins/` can
 import each other with relative imports (`from . import helpers`).
 
-Loading is transactional (1.12.0, boundary plan phase 3). setup() registers into a staging area: the process-wide
+Loading is transactional (since 1.12.0). setup() registers into a staging area: the process-wide
 tables (lanes, python jobs, command kinds) are written only by one commit after setup() returns, and the project's
 registry is put back as it was when anything fails. The failures are an exception in setup(), a registration the
 plugin's manifest (`supervisor-plugin.toml`, supervisor.manifest) does not declare, a manifest discovery refuses
@@ -761,8 +761,8 @@ def guard_refused(layout: Layout, plan: "Approval") -> None:
 
 
 def approval(layout: Layout) -> Approval:
-    """Import-free approval of every configured plugin, shared by the loader and `supervisor migrate` (review
-    1.12.0 R1). A name is refused for a discovery problem, an excluded framework range, a built-in or doubly claimed
+    """Import-free approval of every configured plugin, shared by the loader and `supervisor migrate`.
+    A name is refused for a discovery problem, an excluded framework range, a built-in or doubly claimed
     identifier or legacy section, an unlisted requirement, a requires cycle, or requiring a refused plugin. Setup
     failures are not decided here: they happen later, in load()."""
     entries = specs(layout)

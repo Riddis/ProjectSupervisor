@@ -449,7 +449,7 @@ def _agent_extend(layout, payload, actor):
             tasks_mod.log(layout, "job_extend_deduped", actor, task=rec.get("task_id"), attempt=attempt_id,
                           seconds=seconds)
             return {"skipped": "already extended", "deadline": deadline}
-    # RF-32: an Extend whose result would push the job's total duration (its own resolved cap, section 4.2,
+    # RF-32: an Extend whose result would push the job's total duration (its own resolved cap,
     # plus every extension granted including this one) past the lane's resolved ceiling is refused, naming the
     # ceiling -- a clamp would report success for a request it did not grant. Measured from the job's own
     # `spec["timeout_s"]` (the cap `timeout_s` is relative to at launch, `adapters.process.submit`) and the

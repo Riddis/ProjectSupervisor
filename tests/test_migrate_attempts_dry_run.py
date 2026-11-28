@@ -2,7 +2,7 @@
 `mapping.json` and `report.json` from the fields a store carries today, never writes to the store itself, takes an
 `overrides.yaml` as an input, and can be compared against an earlier run.
 
-The fixture store below holds one task per shape section 8.2 names: a continuation (`T-CONT`), a reroute
+The fixture store below holds one task per shape the mapping rules name: a continuation (`T-CONT`), a reroute
 (`T-REROUTE`), a revision (`T-CONT` and `T-AMBIG`), a re-verification of unchanged bytes (`T-REVERIFY`), an
 ambiguous digest (`T-AMBIG`), a review record carrying a continuation note (`T-REVCONT`), a diagnosis before any
 delivery (`T-DIAGFIRST`), a stall event (`T-STALL`) and a lost record (`T-LOST`, a review whose linking verify
@@ -361,7 +361,7 @@ def test_the_read_only_dry_run_works_while_another_process_holds_the_store_lock_
         assert checked.exit_code != 0 and "state/.lock" in checked.output, checked.output
 
 
-# ---- dispatch order on an un-migrated store (section 8.2) ----
+# ---- dispatch order on an un-migrated store ----
 #
 # `jobs.for_task` groups its result by kind, then by id string, for a record carrying none of `jobs.sort_key`'s
 # fields (no id-suffix fallback since the writers switch) -- which is exactly the shape of a record the

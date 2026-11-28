@@ -13,8 +13,8 @@ JSON, or writes `matrix=` and `count=` to `--github-output`.
 `run` tests one package as a project installs it, with no source on the path:
 1. the framework's wheel is built from that ref (`git archive`, never the working tree), with SOURCE_DATE_EPOCH set
    to that ref's own commit time; the package's wheel is built *twice*, from a copy of its folder, with
-   SOURCE_DATE_EPOCH set to the package's own last commit time - and `run` refuses if the two sha256 differ (2.5.0's
-   M1: a rebuild of one source, one toolchain, one run reproduces its own digest; it does not promise that a rebuild
+   SOURCE_DATE_EPOCH set to the package's own last commit time - and `run` refuses if the two sha256 differ (a
+   rebuild of one source, one toolchain, one run reproduces its own digest; it does not promise that a rebuild
    on another machine or another day reproduces a *published* digest - a toolchain, interpreter or platform change
    still moves one);
 2. a fresh virtual environment there gets the framework wheel with its `dev` and `ui` extras, then the package's;

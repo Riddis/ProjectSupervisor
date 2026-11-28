@@ -40,7 +40,7 @@ def _write(layout, attempt_id, task_id, phase="DONE", kind="delivery", **fields)
 # ---------------------------------------------------------------- 1. job sort (jobs.for_task)
 
 def test_for_task_sorts_by_attempt_field(layout):
-    # the suffix is misleading: a1 is really the later attempt. No fallback reads it (§6/§8.6): only the fields do.
+    # the suffix is misleading: a1 is really the later attempt. No fallback reads it: only the fields do.
     _write(layout, "B.a1", "B", attempt=2, seq=1, marker="second")
     _write(layout, "B.a2", "B", attempt=1, seq=1, marker="first")
     assert [r["marker"] for r in jobs.for_task(layout, "B")] == ["first", "second"]

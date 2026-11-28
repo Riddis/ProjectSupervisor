@@ -50,7 +50,7 @@ def _function_bodies(tree: ast.AST, names: tuple[str, ...]) -> list[ast.Function
 
 def test_the_five_fields_are_not_declared_any_more():
     assert not _REMOVED_ATTEMPT_ATTRS & set(Attempt.model_fields)
-    assert "at" not in Attempt.model_fields                    # renamed to `opened` (§4.6), not kept beside it
+    assert "at" not in Attempt.model_fields                    # renamed to `opened`, not kept beside it
     assert "opened" in Attempt.model_fields and "closed" in Attempt.model_fields
     assert "decisions" not in Task.model_fields
 
@@ -178,7 +178,7 @@ def test_the_task_page_model_column_reads_only_the_job_record(layout):
 def test_the_attempt_mapping_dry_run_reads_an_attempt_that_has_no_id(layout, tmp_path):
     """The attempt-mapping dry run walks every task in the store, with no filter for the
     shape its attempts are in, and its per-job note map is the last reader that joined on `Attempt.id`. An
-    allocator-written entry (§2.7) carries no `id` key at all, so that map has to read the stored dump: through a
+    allocator-written entry carries no `id` key at all, so that map has to read the stored dump: through a
     declared field the read raises instead of finding nothing, and the whole dry run dies on it."""
     make_task(layout, "A", status="IN_PROGRESS")
     job = tasks_mod.allocate_job(layout, "A", "delivery", new_attempt=True, cause="scheduled",

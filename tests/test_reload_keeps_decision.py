@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (role-change, round 2): `supervisor reload` turned a paused loop back on. The reload
+"""`supervisor reload` turned a paused loop back on. The reload
 command replaced the decision with RELOAD, and the loop set RUN when it came back, so a project kept PAUSED for the
 owner (as every maintenance window leaves it) started dispatching on a reload. The command now remembers the decision
 it replaced, and the loop restores it: PAUSE stays PAUSE, DRAIN stays DRAIN, RUN stays RUN."""

@@ -325,7 +325,7 @@ def test_create_task_owned_paths_inside_the_root_is_accepted(layout, good):
 
 
 # ------------------------------------------------------------------ a patch is checked against the
-# project root too, not only a created task's own (round 2, §4.1): `_monotonicity_refusals`'s `owned_paths`
+# project root too, not only a created task's own: `_monotonicity_refusals`'s `owned_paths`
 # branch checked a patched value for containment only when the task's *old* scope was already non-empty and
 # non-exclusive — a task the same plan creates has `owned_paths == []` (the default), so neither branch ran and
 # a `create_task` + `patch_contract` pair in one document validated clean.
@@ -526,7 +526,7 @@ def test_rf25_choice_stale():
     assert plans.choice_stale_refusal("abc", "abc") is None
 
 
-# ------------------------------------------------------------------ §1.3 normalisations: applied, reported, never
+# ------------------------------------------------------------------ normalisations: applied, reported, never
 # counted as a refusal
 
 def test_normalise_checks_to_tests(layout):
@@ -652,7 +652,7 @@ def test_rf03_a_relative_in_project_check_is_refused_too(layout):
 
 
 def test_prose_in_checks_is_still_normalised_not_refused(layout):
-    """The one recorded cause of a refused proposal keeps its repair: prose in `checks` moves to `tests` (§1.3)
+    """The one recorded cause of a refused proposal keeps its repair: prose in `checks` moves to `tests`
     before any refusal is computed, so what the new refusal sees is only ever a command."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
@@ -719,7 +719,7 @@ def test_prose_normalisation_keeps_the_check_it_does_not_mention(layout):
 
 
 def test_create_task_may_not_carry_a_job_block(layout):
-    """The other way a contract could name a program: `job` is not a contract field a plan may write (§2.2 — a
+    """The other way a contract could name a program: `job` is not a contract field a plan may write (a
     job is a separate `set_job`, so the template rule lives in one place)."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
@@ -873,7 +873,7 @@ def test_rf19_expected_rev_must_name_the_subject(layout):
 
 
 def test_owner_only_effect_does_not_truncate_the_refusal_list(layout):
-    """§2.5 grants one correction turn on the refusal list, so the list is whole: an owner-only effect reports
+    """A refused plan gets one correction turn on the refusal list, so the list is whole: an owner-only effect reports
     RF-26 and still reports every plan-level refusal the same document trips."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED", held={"by": "owner", "at": store.now_iso(), "note": "wait"})
@@ -923,7 +923,7 @@ def test_a_secret_shaped_operation_value_is_still_rf21_refused_beside_a_clean_re
 
 
 def test_a_secret_shaped_reason_carried_through_revise_is_screened_too(layout):
-    """§2.5's correction turn writes a fresh `reason` over a refused plan's own (`revise()`); the same screening
+    """The correction turn writes a fresh `reason` over a refused plan's own (`revise()`); the same screening
     must hold there, not only on the first `propose()`."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
@@ -955,14 +955,14 @@ def test_a_secret_shaped_reason_is_screened_out_of_the_owner_approval_summary(la
 def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_string_one(layout):
     """`_redacted_reason` passed any non-`str` value through unchanged and `_envelope_refusals` does not
     type `reason`, so a list-shaped `reason` carrying the same secret-shaped text was stored, replayed and quoted
-    verbatim — the non-string lookalike of the shape the cases above close for a string `reason`. The ruling
+    verbatim — the non-string lookalike of the shape the cases above close for a string `reason`. The rule
     above is redact, not refuse, so a non-string `reason` is screened the same way, not a new refusal."""
     from tests.conftest import make_task
     from supervisor import inbox as inbox_mod
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"actions": ["a2"]}}])
     doc["reason"] = [f"token {SECRET} leaked"]
-    assert plans.propose(layout, doc)["status"] == "awaiting_approval", "redact, not refuse — the same ruling as above"
+    assert plans.propose(layout, doc)["status"] == "awaiting_approval", "redact, not refuse — the same rule as above"
     on_disk = (layout.state / "plans" / "T1.d1.yaml").read_text(encoding="utf-8")
     assert SECRET not in on_disk, "a list-shaped reason reached state/plans/<id>.yaml with its secret"
     reloaded = plans.load_plan(layout, "T1.d1")

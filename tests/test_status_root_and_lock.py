@@ -1,4 +1,4 @@
-"""1.13.0, skill-trial findings (rehearsal, maintenance-window, runtime-diagnose): `supervisor status` did not say which
+"""`supervisor status` did not say which
 project it read, so a session working on a copy could not confirm `SUPERVISOR_ROOT`, and no command said whether a
 loop held `state/.lock`. The file stays after the loop stops, and its sidecar was the only clue. Status now prints
 the project root and the lock's holder (or that it is free). It still writes nothing."""

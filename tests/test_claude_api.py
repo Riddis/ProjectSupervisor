@@ -472,7 +472,7 @@ def test_a_reroute_interrupted_before_its_successor_is_repaired_at_any_attempt_n
     sup.repair_continuations()
     recs = jobs.for_task(layout, "CR")
     new = recs[-1]
-    # a reroute's successor is the next SESSION of the same attempt (§2.4), never a fresh attempt
+    # a reroute's successor is the next SESSION of the same attempt, never a fresh attempt
     assert new["attempt_id"] == f"CR.a{refused}.s2" and new["adapter"] == "claude_cli"
     assert new["rerouted_from"] == f"CR.a{refused}" and new["phase"] == "SUBMITTED"
     assert jobs.read(layout, f"CR.a{refused}")["continued"] is True

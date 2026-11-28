@@ -1,6 +1,6 @@
 """Typed choices on an inbox item: an item's
 `choices[]` carry the effect a button actually performs, each one checked and its label/detail rendered *from*
-that effect before it is ever offered (section 4.2 — never prose a caller writes beside it), `choices_digest`
+that effect before it is ever offered (never prose a caller writes beside it), `choices_digest`
 binds an answer to what was shown, `allowed_responses` is derived rather than stated, and the effect is applied
 through the same journalled applier `plans.apply` uses for a plan — a two-operation choice is one transaction,
 not two separate writes. No test here touches the plan validator's own refusal codes for their own sake
@@ -172,7 +172,7 @@ def test_free_text_still_opens_a_fresh_item_now_carrying_the_same_choices(layout
 
 
 def test_a_keyword_answer_carrying_the_shown_digest_still_applies_the_matching_choice(layout):
-    """Compatibility (section 4.1): the `inbox.answer` command keeps naming a choice by its derived keyword — but
+    """Compatibility: the `inbox.answer` command keeps naming a choice by its derived keyword — but
     on that path too, what makes the answer an effect is the digest of the choices it was shown."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "T1", status="BLOCKED")
@@ -200,7 +200,7 @@ def test_a_keyword_answer_without_the_shown_digest_is_refused_rf25_and_applies_n
 
 
 def test_prose_that_merely_begins_with_a_choice_keyword_is_a_comment_never_an_effect(layout):
-    """Free text is still never an effect (section 4.1), and `allowed_responses` being derived from the choice ids
+    """Free text is still never an effect, and `allowed_responses` being derived from the choice ids
     must not turn prose about a choice into that choice: a sentence whose first word happens to be a choice's
     keyword is recorded as a comment, and nothing is applied."""
     from supervisor import tasks as tasks_mod
@@ -260,7 +260,7 @@ def test_a_reopen_that_itself_fails_still_leaves_the_failure_on_the_answered_ite
 
 # ------------------------------------------------------------------ the owner-only tier, each effect applied
 #
-# Section 4.1's second tier is offered as a button only where the answer path can actually apply it, so each
+# The second tier is offered as a button only where the answer path can actually apply it, so each
 # offerable effect is exercised here through `inbox.answer` end to end — not only in its refusal branch.
 
 

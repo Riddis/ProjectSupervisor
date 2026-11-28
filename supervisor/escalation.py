@@ -491,7 +491,7 @@ def grant_continuations(layout: Layout, task_id: str, reason: str) -> None:
 def _newer_delivery_exists(layout: Layout, task_id: str, event: str) -> bool:
     """Whether a delivery session of a later attempt than `event`'s own already exists — the revision was
     dispatched before a crash replayed this decision. The `attempt` field of `event`'s own job record and of
-    each candidate, fields only (§6/§8.6: no id-suffix fallback); a record with no `attempt` at all (`event`
+    each candidate, fields only (no id-suffix fallback); a record with no `attempt` at all (`event`
     itself unresolvable, or a delivery dispatched before this field existed) reads as attempt 0, never a
     comparison between two `None`s."""
     event_attempt = jobs_mod.attempt_of(jobs_mod.resolve(layout, event) or {"attempt_id": event}) or 0

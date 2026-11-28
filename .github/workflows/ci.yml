@@ -139,7 +139,7 @@ jobs:
   package:
     # Per package and framework: both wheels built (the framework's from its tag or HEAD), a fresh environment, the
     # installed proof (found, loaded, G5, a task on its lane or python job) and the package's suite, with no source
-    # on the path. 2.5.0's M4: the os axis G3 suite already has, so every leg is proven on both platforms - this is
+    # on the path. The G3 suite's own os axis applies here too, so every leg is proven on both platforms - this is
     # a workflow change only (tools/ci_package.py run() already resolves Scripts/python.exe on win32). The dynamic
     # leg list is read into its own named axis (`leg`, not `include`) so it genuinely cross-multiplies with `os`:
     # an `include:` entry with no `os` key would merge into every existing os combination instead of multiplying.

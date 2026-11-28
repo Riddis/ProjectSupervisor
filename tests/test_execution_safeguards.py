@@ -33,7 +33,7 @@ def running_record(layout, task_id, adapter="claude_cli", kind="delivery", attem
                                "spec": {"kind": kind}, "handle": {}, "gpu": False, "created": "2026-01-01T00:00:00+00:00"})
 
 
-# ------------------------------------------------------------------ §1 ownership
+# ------------------------------------------------------------------ 1. ownership
 
 def test_a_model_lane_delivery_without_owned_paths_is_exclusive_by_default(layout):
     t = claude_task(layout, "T")
@@ -141,7 +141,7 @@ def test_dispatch_takes_a_snapshot_for_every_writing_job(layout, monkeypatch):
     assert (Path(rec["spec"]["run_dir"]) / "before_manifest.json").exists()
 
 
-# ------------------------------------------------------------------ §2 the contract is the floor
+# ------------------------------------------------------------------ 2. the contract is the floor
 
 def test_a_worker_cannot_narrow_the_declared_artifacts(layout):
     ptask(layout, "T", name="only.txt")                        # the job writes only.txt and reports it
@@ -189,7 +189,7 @@ def test_checks_accept_plain_strings_and_appear_in_the_brief(layout):
     assert "Exclusive" in packets.delivery_brief(layout, tasks.load(layout, "T"))
 
 
-# ------------------------------------------------------------------ §3 one launch gate
+# ------------------------------------------------------------------ 3. one launch gate
 
 def test_pause_holds_prepared_records_and_a_resume_launches_them(layout):
     """A PREPARED record found by reconcile() — a crashed dispatch or a revision queued mid-pause — must not launch
@@ -236,7 +236,7 @@ def test_finished_work_is_still_collected_under_pause(layout):
     assert jobs.resolve(layout, job_id)["phase"] == "DONE" and tasks.load(layout, "P").status == TaskStatus.COMPLETE
 
 
-# ------------------------------------------------------------------ §4 drain and shutdown
+# ------------------------------------------------------------------ 4. drain and shutdown
 
 @pytest.fixture
 def fake_os(monkeypatch):
@@ -313,7 +313,7 @@ def test_a_failed_shutdown_command_is_recorded_not_hidden(layout, monkeypatch):
     assert "access denied" in runtime.read(layout)["shutdown_error"]
 
 
-# ------------------------------------------------------------------ §5 bounded review failures
+# ------------------------------------------------------------------ 5. bounded review failures
 
 def test_a_review_that_keeps_failing_blocks_the_task_instead_of_looping(layout):
     from supervisor import review

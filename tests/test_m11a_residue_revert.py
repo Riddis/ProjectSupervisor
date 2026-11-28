@@ -110,7 +110,7 @@ def test_a_rejected_attempts_own_residue_is_reverted_and_quarantined(layout, sco
 
 
 def test_a_reverted_path_is_named_in_one_note_on_the_task_and_opens_no_owner_item(layout, scoped, repo):
-    """The other half of §5.2's Log row: the event alone is not enough. The next attempt reads the task, not
+    """The other half of what the log must carry: the event alone is not enough. The next attempt reads the task, not
     `state/log.jsonl`, and a tree that changed under it between attempts is otherwise unexplained - so one note on
     the task names the reverted paths and where their previous content is quarantined. No owner item, though: an
     automatic repair that files an inbox item against itself is not a repair."""
@@ -163,7 +163,7 @@ def test_the_retrys_own_cleanup_of_already_reverted_residue_is_not_charged(layou
 
 
 def test_a_human_edit_of_an_unowned_path_is_also_reverted(layout, scoped, repo):
-    """§5.1: the revert cannot tell a human's edit of an unowned path from an agent's - and must not pretend to. A
+    """The revert cannot tell a human's edit of an unowned path from an agent's - and must not pretend to. A
     change to `other/shared.txt` present in a rejected attempt's own manifest is reverted and quarantined the same
     way whatever made it, which is what makes the mechanism safe for a human edit too: nothing is deleted, so a
     wrongly reverted edit is recoverable from the attempt's own run directory."""

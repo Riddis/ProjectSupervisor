@@ -44,7 +44,7 @@ G5_KEYS = {"date", "framework"}
 
 def _ci_package():
     """tools/ci_package.py, loaded the same way its own test suite loads it: `releases()`, `oldest_in_range()` and
-    `manifest()` are reused here rather than reimplemented (the ruling's own words)."""
+    `manifest()` are reused here rather than reimplemented."""
     spec = importlib.util.spec_from_file_location("ci_package_for_catalog_check", Path(__file__).resolve().parent /
                                                    "ci_package.py")
     mod = importlib.util.module_from_spec(spec)

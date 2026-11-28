@@ -1,4 +1,4 @@
-"""2.4.0 G1: `Task.evidence` separates "what a reviewer judges" (`tests`, prose) from "must the delivery report a
+"""`Task.evidence` separates "what a reviewer judges" (`tests`, prose) from "must the delivery report a
 command". Invented task ids and paths throughout."""
 import sys
 

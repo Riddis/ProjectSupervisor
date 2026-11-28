@@ -12,7 +12,7 @@ generation-profile module; venv is that project's own environment layout) - this
 totals only from the single-value probe `supervisor.plugin.gpu` exposes, never a project's own multi-device
 topology, so a project with more than one card keeps its own role-aware checks and panels beside this one.
 
-Ported from a project-local extension of the same shape (boundary plan phase 5, step 3). Import only
+Ported from a project-local extension of the same shape. Import only
 `supervisor.plugin`, and `supervisor.testing` in tests; register only inside setup()."""
 from __future__ import annotations
 
@@ -696,7 +696,7 @@ def gpu_panel(layout: plugin.Layout) -> dict:
 
 def setup(registry) -> None:
     """The ComfyUI lane (holds the GPU slot), its generic doctor checks and overview panel. The `profiles` and
-    `venv` checks stay with the project that owns them (boundary plan phase 5, decision D4)."""
+    `venv` checks stay with the project that owns them."""
     registry.adapter(ADAPTER)
     for fn in (check_comfy_install, check_comfy_api, check_ffmpeg, check_gpu):
         registry.doctor_check(fn)

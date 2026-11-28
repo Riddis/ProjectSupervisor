@@ -1,6 +1,6 @@
 """supervisor/preflight.py and the gate's own refusal: a wrong
 path, a wrong port, an unknown python `fn` and an unparsable flag are each refused at write time, with their own
-code, under section 3.3's table; a literal `argv`/`fn` job declares no parameter slots at all; the probe runs
+code, under the match table; a literal `argv`/`fn` job declares no parameter slots at all; the probe runs
 under the declared base environment a dispatched job would get; and a stale or failed preflight never launches."""
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def _process_template(**extra):
     return out
 
 
-# ----------------------------------------------------------------------- section 3.3's table, one code each
+# ----------------------------------------------------------------------- the match table, one code each
 
 def test_wrong_path_refused(layout):
     _write_templates(layout, {"t": _process_template(
@@ -124,7 +124,7 @@ def test_template_unknown_refused(layout):
     assert out["detail"]["code"] == "template_unknown"
 
 
-# ----------------------------------------------------------------------- the literal-argv rule (section 1.4)
+# ----------------------------------------------------------------------- the literal-argv rule
 
 def test_literal_argv_declares_no_slots_and_preflights_clean(layout):
     """A job block carrying a literal `argv` declares no parameter slots: no element of it is treated as a
@@ -136,7 +136,7 @@ def test_literal_argv_declares_no_slots_and_preflights_clean(layout):
 
 def test_a_later_tasks_output_path_preflights_clean(layout):
     """Only a template's declared path parameters are checked for existence, and an output path an argument
-    names is not required to exist -- its own directory is (section 3.3's table: "every path parameter exists,
+    names is not required to exist -- its own directory is ("every path parameter exists,
     or its parent does, for an output"), which is what tells a file nobody has written yet from a typo."""
     (layout.root / "reports").mkdir(parents=True, exist_ok=True)
     _write_templates(layout, {"t": _process_template(
@@ -276,7 +276,7 @@ def test_gate_does_not_see_a_value_pydantic_coerces_as_a_change(layout):
     assert reason is None
 
 
-# ----------------------------------------------------------------------- section 3.3's table, the rows the first round skipped
+# ------------------------------------------------------------- the match table, the rows the first round skipped
 
 def test_undeclared_parameter_refused(layout):
     _write_templates(layout, {"t": _process_template(params={})})
@@ -446,7 +446,7 @@ def test_the_lower_of_the_template_cap_and_the_configured_lane_cap_binds(layout)
 # ------------------------------------------- an output path's own directory, and one code per refusal class
 
 def test_an_output_paths_parent_must_exist(layout):
-    """"every path parameter exists (or its parent does, for an output)" (section 3.3's table): a slot marked
+    """"every path parameter exists (or its parent does, for an output)" (the match table): a slot marked
     `must_exist: false` still names a directory something is about to write into, so a typo in it is the very
     failure class this preflight exists to catch rather than discover at run time."""
     _write_templates(layout, {"t": _process_template(
