@@ -66,6 +66,26 @@ def test_plan_approver_documented_with_authority_classes():
     assert "plan.approver" in architecture
     assert "class A" in architecture
     assert "class B" in architecture
+    # create_task is never class A -- metering (or an over-cap duration) raises it straight to the owner class,
+    # never to class A; only the four repair operations and a set_job on an existing task are class A.
+    assert "`create_task` is shaping work needing one approval session (class B)" in architecture
+    assert "raises that creation to the owner's own class" in architecture
+    assert "`set_job` on a task the plan does not itself create is a parameter diff and applies on the spot" in architecture
+    # the eight authority fields are refused outright by the validator, never routed to the owner, and no
+    # operation in the closed vocabulary can touch config/routing.yaml at all.
+    assert "are refused outright by the validator" in architecture
+    assert "none of the six operations can touch `config/routing.yaml` at all" in architecture
+    # class B does not yet have its own review dispatch, so it is routed exactly where the owner class is.
+    assert "that dispatch is not built yet" in architecture
+
+
+def test_resource_claim_write_check_documented_accurately():
+    architecture = _read("docs/ARCHITECTURE.md")
+    assert "A resource claim" in architecture
+    # the claimants list binds only a plan's write; an owner write is never restricted by it.
+    assert "the owner may claim any declared resource no matter what the list says" in architecture
+    # the launch gate's own check is a different question (who holds it now), not the claimants list.
+    assert "not who may hold this claim, but who holds it now" in architecture
 
 
 def test_claims_documented_with_their_rule():
@@ -87,6 +107,12 @@ def test_architecture_describes_this_heads_job_plan_and_claim_paths():
     assert "A resource claim" in text
     assert "plans.py" in text
     assert "why_not_runnable.py" in text
+    # the claim path resolves through these three too; the modules table should say so.
+    assert "capabilities.py" in text
+    assert "timeouts.py" in text
+    assert "leases.py" in text
+    # the job_templates.yaml row must agree with its own fuller rule below, not contradict it.
+    assert "shipped by the template, is a commented, empty skeleton with no project's recipe in it" in text
 
 
 def test_template_ships_a_job_template_skeleton_with_no_recipe():
@@ -96,6 +122,18 @@ def test_template_ships_a_job_template_skeleton_with_no_recipe():
     loaded = yaml.safe_load(text)
     assert not loaded, "the shipped template must be an empty skeleton, not an active recipe"
     assert "no command, no resource name" in text
+
+
+def test_template_skeleton_loads_as_no_templates_not_an_error(layout):
+    """A comment-only job_templates.yaml must load exactly like a missing file: a fresh project ships the
+    skeleton verbatim, and nothing in it is a command/python a project ever runs, so templates.load() must
+    never raise against it."""
+    from supervisor import templates
+
+    skeleton = (REPO_ROOT / "supervisor" / "template" / "config" / "job_templates.yaml").read_text(encoding="utf-8")
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "job_templates.yaml").write_text(skeleton, encoding="utf-8")
+    assert templates.load(layout) == {}
 
 
 def test_stuck_task_skill_names_why_not_runnable():
