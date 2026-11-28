@@ -99,18 +99,42 @@ RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][
 # pattern -- the letter before the hyphen is never bare `R` -- so it needs no exclusion: it is this repository's
 # own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
 FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
-# A design-section citation: a numbered section -- "I2 §1.2", a bare "(§2.5)", "§8.2's migration" -- of a design
-# document that lives only in a project's own planning tree. A bare "§<n>" is the same pointer as the
-# document-qualified form and is held the same way: nothing in this repository defines a section by number, so a
-# reader here cannot follow one at all. The single exception is the project-plan template's own eight numbered
-# headings, which a *new* project fills in as its own plan and which this repository's setup documentation cites
-# as "plan §<n>" / "the plan's §<n>" / "§<n> of the plan" -- that document and its section numbers do live here
-# (`supervisor/template/docs/plan/PROJECT_PLAN.md`), so that one form is allowed, and
-# `test_the_only_section_numbers_this_repository_allows_are_ones_it_defines` below holds the allowance to the
-# headings the template really has instead of taking it on trust.
-DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*")
-PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+§\s?\d+(?:\.\d+)*|§\s?\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
+# A design-section citation, in either notation: "I2 §1.2", a bare "(§2.5)", "§8.2's migration", "section 3.3",
+# "Section 8.5 note 6", "section 8, step 7" -- a numbered section of a design document that lives only in a
+# project's own planning tree. The bare and the word form are the same pointer as the document-qualified one and
+# are held the same way: a number is followable only where the document it numbers is here, and a design
+# document that commissions this framework's development is not.
+#
+# Two forms are allowed, each because the document really is in this repository, and each held below rather than
+# taken on trust:
+#  - "plan §<n>" / "the plan's §<n>" / "§<n> of the plan" -- the project-plan template's eight numbered headings,
+#    which a *new* project fills in as its own plan (`supervisor/template/docs/plan/PROJECT_PLAN.md`), cited that
+#    way by this repository's setup documentation. Held by
+#    `test_the_only_section_numbers_this_repository_allows_are_ones_it_defines`.
+#  - a flat "section <n>" inside a prose document (`.md`) that numbers that section itself -- a
+#    document referring to its own numbered parts, or to the same-numbered part of a sibling document written to
+#    the same shape (the skills do both). Never in code: a module has no numbered sections to refer to, so every
+#    "section <n>" in a `.py`, `.yaml` or `.toml` file points outside this repository.
+DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsections?\s+\d+(?:\.\d+)*)")
+PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+(?:§\s?|sections?\s+)\d+(?:\.\d+)*"
+                          r"|(?:§\s?|\bsections?\s+)\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
 PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJECT_PLAN.md"
+# A flat section number cited inside a prose document that numbers that section itself ("## 3. ..." in a
+# Markdown file, "   3. ..." in the licence). Sub-numbered forms ("section 3.3") are never self-references: no
+# document in this repository numbers a sub-section.
+PROSE_SUFFIXES = {".md"}
+OWN_SECTION_HEADING = re.compile(r"^\s{0,6}#{0,4}\s*(\d+)\.\s", re.M)
+FLAT_SECTION = re.compile(r"(?i:\bsections?\s+(\d+)(?:\s*-\s*(\d+))?)(?!\.\d)")
+# A project-only planning document named in prose rather than by filename: "the attempt-identity design", "the
+# design"/"the ruling" used as a definite reference to one, "boundary plan phase 3". `docs/BOUNDARY.md` states
+# where this framework's boundary sits, but it numbers no phases and records no decisions, so a phase or
+# decision number "of the boundary plan" resolves nowhere here either. Ordinary English about this codebase is
+# not this shape: "by design", "a design question", "a design error", and a role's own act of judgement
+# ("their ruling is binding") name no document at all.
+DOC_PHRASE = re.compile(r"(?i:\bthe\s+(?:\w+\s+)?(?:design|ruling)(?:'s)?\b"
+                        r"|\b[a-z]+-[a-z]+\s+design\b"
+                        r"|\bboundary\s+plan\b"
+                        r"|(?:\"\"\"|#\s*)rulings?\b)")
 # A phrase naming a specific past review round. A release version is how such a review is named, and the shape is
 # the version *tied to the review as its subject* -- by a preposition ("review of 1.9.0", "finding on 1.8.1"), by
 # a possessive ("2.6.1's review"), or by apposition ("review 1.12.0 R1", "the 2.7.0 review", "2.7.0 round 2",
@@ -207,6 +231,27 @@ def _repo_files() -> list[Path]:
     return files
 
 
+def _own_section_numbers(path: Path, text: str) -> set[str]:
+    """The section numbers this file itself defines: a prose document's own numbered headings. Empty for code --
+    a module defines no numbered sections, so nothing in it can be a self-reference."""
+    if path.suffix.lower() not in PROSE_SUFFIXES:
+        return set()
+    return set(OWN_SECTION_HEADING.findall(text))
+
+
+def _own_section_spans(line: str, own_sections: set[str]) -> list[tuple[int, int]]:
+    """The spans of `line` holding a flat section citation this file's own headings answer for (`sections 1-3`
+    needs both ends). Empty when the file numbers no sections of its own."""
+    if not own_sections:
+        return []
+    spans = []
+    for m in FLAT_SECTION.finditer(line):
+        cited = [n for n in m.groups() if n]
+        if all(n in own_sections for n in cited):
+            spans.append(m.span())
+    return spans
+
+
 def _changelog_unreleased_end_line() -> int:
     """The line number of the first version header after `## Unreleased` -- everything from there on is a
     shipped release's own history, never rewritten for a citation inside it (see the module docstring)."""
@@ -227,16 +272,20 @@ def _scan() -> list[str]:
         except (UnicodeDecodeError, OSError):
             continue
         is_changelog = p.resolve() == CHANGELOG
+        own_sections = _own_section_numbers(p, text)
         for no, line in enumerate(text.splitlines(), 1):
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
             if not shipped_changelog_history:
                 for m in FINDING_ID.finditer(line):
                     hits.append(f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
                 allowed_sections = [m.span() for m in PLAN_SECTION.finditer(line)]
+                allowed_sections += _own_section_spans(line, own_sections)
                 for m in DESIGN_SECTION.finditer(line):
                     if any(a <= m.start() and m.end() <= b for a, b in allowed_sections):
                         continue
                     hits.append(f"{rel}:{no}: a design-section citation {m.group(0)!r}: {line.strip()!r}")
+                for m in DOC_PHRASE.finditer(line):
+                    hits.append(f"{rel}:{no}: a document named in prose, {m.group(0)!r}: {line.strip()!r}")
                 for m in NAMED_REVIEW.finditer(line):
                     hits.append(f"{rel}:{no}: a phrase naming a review, {m.group(0)!r}: {line.strip()!r}")
                 for m in RELEASE_FINDING_CODE.finditer(line):
