@@ -15,8 +15,8 @@ skill reads, recommends, and acts only through the same commands the Control Cen
 
 - `supervisor task show <id>`: status, history, attempts, the delivery's verification and reviews, notes, guidance.
   A task that is not COMPLETE and not held also carries one computed `why_not_runnable` reason (shown on the
-  Overview and the task's own page) — one of ten codes such as `preflight_failed` (its job's `config/
-  job_templates.yaml` check failed or went stale), `resource_claimed` (held by another task's claim or limit) or
+  Overview and the task's own page) — one of ten codes such as `preflight_failed` (its job's
+  `config/job_templates.yaml` check failed or went stale), `resource_claimed` (held by another task's claim or limit) or
   `unmet_dependency`; read it before guessing.
 - The issue that names it (`state/issues/`), and its owner inbox item if one is open (`supervisor inbox list`).
 - The attempts' run folders (`runs/<id>/<attempt>/`):

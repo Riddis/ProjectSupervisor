@@ -1,5 +1,5 @@
-"""`config/job_templates.yaml`: project data, never shipped by the framework.
-A template is the executable line a plan may only *reference* (`template`, a plan's own
+"""`config/job_templates.yaml`: project data; the template ships a fresh project's own copy as a commented, empty
+skeleton, never a filled-in recipe. A template is the executable line a plan may only *reference* (`template`, a plan's own
 writer) — never author — so this loader is the one place that line's own shape is checked, before
 `supervisor.preflight` ever runs a job block against it.
 
@@ -109,8 +109,10 @@ def validate(data) -> list[str]:
 
 def load(layout: Layout) -> dict:
     """The validated `templates` mapping of `config/job_templates.yaml`; `{}` when the project declares none at
-    all (a fresh project, or one with no process/python work of its own). Raises `TemplateError` naming every
-    problem at once for a file that exists but does not validate -- never a partial, half-checked load."""
+    all -- a fresh project, one with no process/python work of its own, or the template's own shipped skeleton,
+    which is every line commented out and so loads as empty exactly like a missing file. Raises `TemplateError`
+    naming every problem at once for a file that exists, is not empty, and does not validate -- never a partial,
+    half-checked load."""
     path = layout.config / "job_templates.yaml"
     if not path.exists():
         return {}
@@ -118,6 +120,8 @@ def load(layout: Layout) -> dict:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise TemplateError(f"job_templates.yaml is not valid YAML: {exc}") from exc
+    if not data:
+        return {}
     errors = validate(data)
     if errors:
         raise TemplateError("; ".join(errors))

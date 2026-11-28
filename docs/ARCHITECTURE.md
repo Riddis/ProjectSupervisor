@@ -41,8 +41,11 @@ One Python package, one process per role of the system (loop, UI, CLI), one dire
 | `tasks.py` | the task store, `advance()`, delivery/verification/review/approval records, the single log path |
 | `gates.py` | phase/gate eligibility |
 | `scheduler.py`, `gate.py` | what to dispatch now; the one launch gate; ownership overlap |
-| `needs.py` | declared task `needs` (`duration_min`, `network`, `resource`, `resumable`) matched against a lane's declared capability data; named resource claims (`config/routing.yaml resources:`) |
-| `templates.py`, `preflight.py` | `config/job_templates.yaml` (project data, never shipped by the framework): loads and validates it; checks a `process`/`python` job block against it at write time and stores the result as `job.preflight` |
+| `needs.py` | declared task `needs` (`duration_min`, `network`, `resource`, `resumable`) matched against a lane's declared capability data (`capabilities.py`), the match's ceilings taken from `timeouts.py`; named resource claims (`config/routing.yaml resources:`, the same section a machine-wide `leases.py` lease lives under) |
+| `capabilities.py` | a lane's own declared capability data (what `needs.py`'s match reads) |
+| `timeouts.py` | the duration ceiling a `needs.duration_min` refusal and a job template's own `timeout_s` cap are both resolved against |
+| `leases.py` | the machine-wide lease `config/routing.yaml resources:` also carries |
+| `templates.py`, `preflight.py` | `config/job_templates.yaml` (project data; a fresh project's own copy, shipped by the template, is a commented, empty skeleton with no project's recipe in it): loads and validates it; checks a `process`/`python` job block against it at write time and stores the result as `job.preflight` |
 | `why_not_runnable.py` | one computed reason a non-terminal task is not running, from the same primitives the launch gate checks — read by the idle alert, the Overview and a task's own page |
 | `loop.py` | `Supervisor`: apply commands → honour decision → reconcile → settle → dispatch → render → sleep |
 | `jobs.py` | durable job records (`state/runtime/jobs/`), phases PREPARED → SUBMITTED → RUNNING → DONE/FAILED |
@@ -97,20 +100,42 @@ the diagram's own resolve step above only re-reads that stored verdict, it never
 A `defer` — the structural half of an escalation's diagnosis — names a `plan`: a reason plus `operations`, each one
 of six typed, closed steps (`create_task`, `add_dependency`/`remove_dependency`, `patch_contract`, `set_job`, and
 exactly one `resume`, always last). `supervisor.plans` validates the whole document, journals it, and applies it —
-the same applier an owner's own typed inbox choice uses. Whether a validated plan applies on its own or first needs
-one owner approval session follows its authority class (`config/routing.yaml`'s `plan.authority`/`plan.approver`):
-touching routing, authority or an existing task's own lane always reaches the owner; creating a task is class A
-(applies on the spot) or class B (one approval session) by its own lane's metering. A plan the validator refuses
-gets exactly one corrective session of the same diagnosis job before it reaches the owner as a refused document with
-both refusal lists.
+the same applier an owner's own typed inbox choice uses.
+
+Whether a validated plan applies on its own or first needs one owner decision follows its authority class, the
+highest of its own operations' (`config/routing.yaml`'s `plan.authority` may tighten any operation's class per
+project, never loosen one). `add_dependency`, `remove_dependency`, `patch_contract` and `resume` are routine
+repair and apply on the spot (class A). `create_task` is shaping work needing one approval session (class B)
+unless the task it creates names a metered lane or a declared duration past the lane's own policy cap, which
+raises that creation to the owner's own class instead.
+`set_job` on a task the plan does not itself create is a parameter diff and applies on the spot (class A); on a
+task the same plan creates it takes that creation's class.
+
+The eight authority fields (`human_approval`, `escalation`, `cost_category`, `owner_role`, `phase`, `priority`
+among them) are refused outright by the validator before any class is asked, and
+none of the six operations can touch `config/routing.yaml` at all — "reaches the owner" and "refused outright"
+are different outcomes, and routing/authority only ever gets the second.
+
+Today class B and the owner class both resolve to the same one typed `apply_plan` owner choice: `plan.approver`
+names a role for a dedicated review dispatch between a class B plan and the owner, but
+that dispatch is not built yet, so a class B plan is, for now, routed to the owner exactly as the owner class
+always is.
+
+A plan the validator refuses gets exactly one corrective session of the same diagnosis job before it reaches the
+owner as a refused document with both refusal lists.
 
 ## A resource claim
 
-A project may declare a named, exclusive resource under `config/routing.yaml`'s `resources:` section, each with its
-own `may_be_claimed_by` (default `["owner"]`). A task's effective `needs.resource` (its own `needs` merged with its
-job template's) is checked at write time against that list, and again by the launch gate at dispatch: a task
-claiming an already-held resource is not dispatched and not spent, reported as `why_not_runnable`'s
-`resource_claimed`, naming the resource and its current holder, until the holder's own job ends.
+A project may declare a named, exclusive resource under `config/routing.yaml`'s `resources:` section (the same
+section a machine-wide lease lives under), each with its own `may_be_claimed_by` (default `["owner"]`) saying who
+may *write* a `needs.resource` naming it. That list binds only a plan's own write — checked on the task's effective
+`needs.resource` (its own `needs` merged with its job template's) so a plan cannot reach an owner-only resource by
+selecting a template that declares it — the owner may claim any declared resource no matter what the list says.
+Naming a resource `config/routing.yaml` does not declare at all is refused outright, for owner and plan alike. That
+write-time check is separate from the launch gate's own, which binds every writer alike but asks a different
+question — not who may hold this claim, but who holds it now: while a task holding a claim is running, another task
+declaring the same resource is not dispatched and not spent, reported as `why_not_runnable`'s `resource_claimed`,
+naming the resource and its current holder, until the holder's own job ends.
 
 ## Data on disk (project)
 
