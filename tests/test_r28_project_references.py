@@ -12,8 +12,9 @@ not by an enumerated list of names: `MD_TOKEN` finds every `<name>.md` token (ba
 and `_scan` refuses it unless its basename is in `git ls-files`' own output (`TRACKED_BASENAMES`) or is one of
 the small, closed set of names this framework's own code writes as a run's output and never commits
 (`ALLOWED_RUNTIME_MD_NAMES`: `HANDOFF.md`, `OWNER_NOTE.md`, `STATE.md`, `TASKS.md`, `ISSUES.md`, `DECISIONS.md`,
-`HUMAN_INBOX.md`, `OWNER_TASKS.md`, `prompt.md`, `followup_prompt.md`, `summary.md` -- each a literal path
-component a module under `supervisor/` writes, checked by `test_runtime_md_names_are_still_the_ones_the_package_writes`
+`HUMAN_INBOX.md`, `OWNER_TASKS.md`, `REFERENCE.md`, `prompt.md`, `followup_prompt.md`, `summary.md` -- each a
+literal path component a module under `supervisor/` or `examples/` writes into a project's own tree, checked by
+`test_runtime_md_names_are_still_the_ones_the_package_writes`
 below), or a small, named set of invented, illustrative filenames this repository's own documentation and code
 already agree on for a legal-artifact-path or projection-path example (`ALLOWED_MD_PLACEHOLDERS`: `x.md`,
 `Report.md`/`report.md`, `WEEKLY.md`, `D-001-project-setup.md`). A list of refused names can always miss the
@@ -23,6 +24,15 @@ tracks, cannot. This check does not run over `tests/` (anywhere in the path, inc
 `out.md`, dozens more, one test apiece) and none of them is a citation, so holding "untracked implies a pointer"
 there would be the enumerated-list mistake in reverse -- an allow-list that could only ever grow. The other five
 shapes above carry no such noise and are held in `tests/` exactly as everywhere else.
+
+One kind of file is out of the whole scan rather than one shape of it: a third-party web asset this repository
+ships verbatim from upstream (`VENDORED_ASSETS`). Such a file's own text points at its own project's
+documentation, and there is no wording here that could fix it -- editing a vendored file to satisfy this check
+would fork it from the version it is a copy of. The exception is bounded instead of trusted: every entry must be
+tracked, live under `supervisor/ui/static/`, be a `.js` or `.css` asset, and not be one of the two assets this
+repository writes itself, so the list can never excuse a module, a document, a configuration file or a test --
+the places a citation of another project's records actually gets written
+(`test_vendored_assets_are_only_third_party_web_assets`).
 
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
 review-finding id (`R-20`, `C-1`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
@@ -103,6 +113,15 @@ THIS_FILE = Path(__file__).resolve()
 CHANGELOG = (REPO_ROOT / "CHANGELOG.md").resolve()
 
 TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json"}
+# Third-party web assets shipped verbatim: the next upstream version replaces such a file wholesale, so nothing
+# in it is this repository's own wording to restate (htmx's own extension header points a reader at htmx's own
+# documentation tree). Out of the scan entirely, and bounded by
+# `test_vendored_assets_are_only_third_party_web_assets` rather than taken on trust -- see the module docstring.
+VENDORED_ASSETS = {"supervisor/ui/static/htmx.min.js", "supervisor/ui/static/htmx-sse.js",
+                   "supervisor/ui/static/idiomorph.min.js"}
+# The two static assets this repository writes itself, named here only so the exception above cannot grow to
+# cover one of them.
+OWN_STATIC_ASSETS = {"supervisor/ui/static/live.js", "supervisor/ui/static/style.css"}
 
 TASK_ID = re.compile(r"\bT[1-9]-\d\d\d?(\.[a-z]\d+)*\b")
 DECISION_ID = re.compile(r"\bD-0\d\d\b")
@@ -273,13 +292,16 @@ ALLOWED_DECISION_IDS = {"D-001"}
 # stand-in document name, written and read inside that test alone.
 ALLOWED_RECORD_PATHS = {"PROJECT_PLAN.md", "NOTE.md"}
 # The bare filenames this framework's own code writes as a run's output -- a literal path component under
-# `supervisor/handoff.py`, `loop.py`, `conversations.py`, `render.py` or an adapter -- and so never a citation of
-# another project's document even though no such file is ever committed here (it lives only in a project's own
-# `state/`/`runs/` tree). Held equal to what the package actually writes by
-# `test_runtime_md_names_are_still_the_ones_the_package_writes`, so a name added here without a matching write
-# site (or removed from the package without being removed here) fails.
+# `supervisor/handoff.py`, `loop.py`, `conversations.py`, `render.py` or an adapter, or under `examples/`, where
+# the reference plugin writes the projection it declares -- and so never a citation of another project's document
+# even though no such file is ever committed here (it lives only in a project's own `state/`/`runs/` tree). Held
+# equal to what that code actually writes by `test_runtime_md_names_are_still_the_ones_the_package_writes`, so a
+# name added here without a matching write site (or removed from the code without being removed here) fails.
 ALLOWED_RUNTIME_MD_NAMES = {"HANDOFF.md", "OWNER_NOTE.md", "STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md",
-                            "HUMAN_INBOX.md", "OWNER_TASKS.md", "prompt.md", "followup_prompt.md", "summary.md"}
+                            "HUMAN_INBOX.md", "OWNER_TASKS.md", "REFERENCE.md", "prompt.md", "followup_prompt.md",
+                            "summary.md"}
+# The roots whose own code may write one of those names: the package, and the example plugin that ships with it.
+RUNTIME_WRITE_ROOTS = ("supervisor", "examples")
 # An invented, illustrative filename a docstring or a documentation table uses to show a legal artifact path or
 # a plugin-declared projection path -- never a citation, the same reasoning `NAMED_REVIEW`'s invented versions
 # and `DOC_PHRASE`'s invented document name already rest on. Each is the *one* name this repository's own
@@ -320,7 +342,7 @@ def _repo_files() -> list[Path]:
     out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
     files = []
     for rel in out.stdout.splitlines():
-        if not rel:
+        if not rel or rel in VENDORED_ASSETS:
             continue
         p = REPO_ROOT / rel
         if TEMPLATE_SAMPLES in p.parents:
@@ -332,6 +354,12 @@ def _repo_files() -> list[Path]:
         if p.suffix.lower() in TEXT_SUFFIXES and p.is_file():
             files.append(p)
     return files
+
+
+def _tracked_paths() -> set[str]:
+    """Every tracked file's own repository-relative path, the fact `VENDORED_ASSETS` is checked against."""
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
+    return {rel for rel in out.stdout.splitlines() if rel}
 
 
 def _tracked_basenames() -> set[str]:
@@ -458,17 +486,33 @@ def test_the_framework_repository_cites_no_other_project_history():
 
 
 def test_runtime_md_names_are_still_the_ones_the_package_writes():
-    """`ALLOWED_RUNTIME_MD_NAMES` is let through because the package really does write a file by that exact
-    name, not because the set says so: every name in it must be a quoted string literal somewhere under
-    `supervisor/` (outside `tests/`), and none of them is already a document this repository tracks -- a
-    tracked name needs no exception, since `TRACKED_BASENAMES` already lets it through. A name kept here after
-    the line that wrote it is gone, or a name added here that nothing ever writes, fails."""
-    blob = "\n".join(p.read_text(encoding="utf-8") for p in (REPO_ROOT / "supervisor").rglob("*.py")
+    """`ALLOWED_RUNTIME_MD_NAMES` is let through because this repository's own code really does write a file by
+    that exact name, not because the set says so: every name in it must be a quoted string literal somewhere
+    under one of `RUNTIME_WRITE_ROOTS` (outside `tests/`), and none of them is already a document this repository
+    tracks -- a tracked name needs no exception, since `TRACKED_BASENAMES` already lets it through. A name kept
+    here after the line that wrote it is gone, or a name added here that nothing ever writes, fails."""
+    blob = "\n".join(p.read_text(encoding="utf-8")
+                     for root in RUNTIME_WRITE_ROOTS for p in (REPO_ROOT / root).rglob("*.py")
                      if "__pycache__" not in p.parts and "tests" not in p.parts)
     missing = [name for name in ALLOWED_RUNTIME_MD_NAMES if f'"{name}"' not in blob and f"'{name}'" not in blob]
-    assert not missing, f"no literal write site found under supervisor/ for: {missing}"
+    assert not missing, f"no literal write site found under {'/, '.join(RUNTIME_WRITE_ROOTS)}/ for: {missing}"
     already_tracked = ALLOWED_RUNTIME_MD_NAMES & TRACKED_BASENAMES
     assert not already_tracked, f"already tracked, so no exception is needed: {already_tracked}"
+
+
+def test_vendored_assets_are_only_third_party_web_assets():
+    """`VENDORED_ASSETS` takes whole files out of the scan, so what may go on it is held here rather than left to
+    the next author's judgement: every entry is a tracked file, under `supervisor/ui/static/`, with a `.js` or
+    `.css` suffix, and is none of the static assets this repository writes itself. A module, a document, a
+    configuration file or a test can therefore never be excused this way -- for those, a citation is removed by
+    restating the rule it stood for, which is this module's whole subject."""
+    missing = sorted(rel for rel in VENDORED_ASSETS if rel not in _tracked_paths())
+    assert not missing, f"not tracked, so nothing is being excused: {missing}"
+    misplaced = sorted(rel for rel in VENDORED_ASSETS
+                       if not rel.startswith("supervisor/ui/static/") or not rel.endswith((".js", ".css")))
+    assert not misplaced, f"only a third-party web asset may be skipped whole: {misplaced}"
+    own = sorted(VENDORED_ASSETS & OWN_STATIC_ASSETS)
+    assert not own, f"this repository writes these itself, so their wording is its own to fix: {own}"
 
 
 def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():

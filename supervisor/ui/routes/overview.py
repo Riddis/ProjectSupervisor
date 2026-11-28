@@ -181,12 +181,13 @@ def unblocked_next(layout: Layout, tasks: dict, gate_data: dict) -> list[dict]:
 
 def overview_context(layout: Layout) -> dict:
     """Extends `overview_live_context()`'s own result with the slower, page-only parts: project panels, disk and
-    capacity, the event-log views, the unblocked-next list and the update banner — the ones C-1 took off the 5s
-    poll. Every key `partials/overview_live.html` reads is inherited unchanged from that call (not re-derived
+    capacity, the event-log views, the unblocked-next list and the update banner — the ones the 5s live poll
+    does not build, because building them every five seconds was most of the Overview's own cost. Every key
+    `partials/overview_live.html` reads is inherited unchanged from that call (not re-derived
     here), so the full page and the live fragment cannot drift apart: dropping a key from
     `overview_live_context()` breaks this page's own render too, not just the fragment's."""
     live_ctx = overview_live_context(layout)
-    tasks = tasks_mod.load_all(layout)              # served from the shared parse cache (C-1): not a second parse
+    tasks = tasks_mod.load_all(layout)              # served from the shared parse cache: not a second parse
     gate_data = gates_mod.load(layout)
     elig = tasks_mod.eligible(layout, tasks)
     rt, open_jobs = live_ctx["runtime"], live_ctx["open_jobs"]
@@ -230,7 +231,7 @@ def overview(request: Request, layout: Layout = Depends(require_auth)):
 
 def overview_live_context(layout: Layout) -> dict:
     """Only what `partials/overview_live.html` renders: "Now running"/"Up next", the Supervisor card, and the
-    metric cards (C-1). `overview_context()` also builds the project panels, disk usage, capacity windows, the
+    metric cards. `overview_context()` also builds the project panels, disk usage, capacity windows, the
     event-log views and the unblocked-next list — none of which this partial shows; building them on every 5s
     poll was most of the Overview's own cost."""
     tasks = tasks_mod.load_all(layout)

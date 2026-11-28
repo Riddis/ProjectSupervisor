@@ -192,7 +192,7 @@ def test_a_fresh_supervisor_recovers_a_submitted_turn_after_a_restart(layout):
     assert conversations.load(layout, thread_id)["turns"][-1]["text"] == "recovered reply"
 
 
-# ------------------------------------------------------------------ turn order past nine turns (C-3 deferral)
+# --------------------------------------------- turn order past nine turns (deferred, not fixed in `jobs.py`)
 
 
 def _conversation_job(layout, thread_id, turn):
@@ -206,7 +206,7 @@ def _conversation_job(layout, thread_id, turn):
 def test_jobs_for_task_mis_orders_a_conversation_thread_past_nine_turns(layout):
     """A conversation record is permanently exempt from the allocator (`loop.dispatch`'s own `kind ==
     "conversation"` branch), so it never carries `attempt`/`kind`/`seq`, and `jobs.sort_key` has no
-    id-suffix fallback since the writers switch (C-3): past the ninth turn every record ties at the same key
+    id-suffix fallback since the writers switch: past the ninth turn every record ties at the same key
     and the tie-break is a lexicographic compare of the id -- turn 10 sorts right after turn 1, before turn 2.
     Documented here, not fixed in `jobs.py`: a thread's order is the thread reader's own business
     (`conversations.turn_jobs`), never `jobs.for_task`'s -- this case must keep failing exactly this way."""

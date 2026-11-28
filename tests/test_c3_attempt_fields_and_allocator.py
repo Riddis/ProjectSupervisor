@@ -1,4 +1,5 @@
-"""C-3 (and its migration prerequisites): every job id used to be named by counting files, in two places, so a
+"""Stable attempt identity, and the migration it needs: every job id used to be named by counting files, in two
+places, so a
 lost job record could make the next dispatch reuse an existing id (the root cause reopened for every new
 kind) and an attempt number meant nothing. The first move: the fields the rest of the release keys on, and
 one allocator that mints a job's identity from a monotonic counter block kept in the task document, under the

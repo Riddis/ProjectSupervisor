@@ -170,7 +170,7 @@ def set_phase(layout: Layout, attempt_id: str, phase: str, *, release_reason: st
     return out
 
 
-# A read shared by every caller in the process, not only one turn's own snapshot (C-1): keyed by path, kept only
+# A read shared by every caller in the process, not only one turn's own snapshot: keyed by path, kept only
 # while a file's size and mtime match the stamp it was read at, same shape as tasks.py's `_PARSE_CACHE`. A finished
 # job's record never changes again, so a Control Center request that scans the whole job directory (`/agents`,
 # the Overview) pays for a stat per file, not a JSON parse, once the cache is warm.

@@ -96,7 +96,7 @@ async def agent_stream(attempt_id: str, request: Request, layout: Layout = Depen
     if run_dir is None:
         raise HTTPException(status_code=404, detail="no run directory for this attempt")
     path = run_dir / "stdout.jsonl"
-    # Replay the last lines whether the job is still running or already finished (C-2): a running transcript used
+    # Replay the last lines whether the job is still running or already finished: a running transcript used
     # to start empty, showing nothing until the next line arrived.
     return StreamingResponse(tail_file(request, path, from_end=False), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

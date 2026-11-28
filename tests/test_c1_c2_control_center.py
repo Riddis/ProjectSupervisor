@@ -1,5 +1,6 @@
-"""C-1/C-2: the Control Center re-parses the whole task store and the whole job directory on every expensive page,
-continuously on the Overview's own 5s poll; the page-wide refresh never applies while that poll is in flight; the
+"""The four Control Center costs this file holds fixed. Before them: the Control Center re-parses the whole task
+store and the whole job directory on every expensive page, continuously on the Overview's own 5s poll; the
+page-wide refresh never applies while that poll is in flight; the
 Agents "recent" list sorts by file name, not by when a job actually finished; a running job's transcript starts
 empty. Reuses the scale fixture from tests/test_r09_turn_snapshot.py (350 tasks, 1,400 job records, built by the
 test itself — no project data)."""
@@ -32,7 +33,7 @@ def scale_layout(layout):
 
 def _read_counts(monkeypatch):
     """Every real parse `_scan_disk`/`_cached_task` makes (`store.read`) and every real job-record read
-    `_cached_read` makes (`jobs.read_json`) — zero of either on a warm cache is the whole point of C-1's fix."""
+    `_cached_read` makes (`jobs.read_json`) — zero of either on a warm cache is the whole point of the caches."""
     counts = {"store_read": 0, "job_read": 0}
     real_store_read = store.read
     real_job_read = jobs_mod.read_json
@@ -198,7 +199,7 @@ def test_a_line_split_across_two_writes_arrives_whole():
 def test_page_refresh_applies_while_only_the_pages_own_poll_is_in_flight():
     """Runs the real live.js against a hand-written DOM/fetch stub (tests/js/live_dom_stub.js - no npm, no jsdom):
     the page's own 5s background poll of #now-running is the only thing in flight, nothing is dirty or selected,
-    and a new fingerprint is waiting. The refresh must still apply (C-2); before the fix any ".htmx-request"
+    and a new fingerprint is waiting. The refresh must still apply; before the fix any ".htmx-request"
     anywhere, including the page's own poll, counted as "the owner is busy" and the page stayed on "waiting"."""
     script = Path(__file__).parent / "js" / "live_poll_refresh_test.js"
     static_live_js = Path(__file__).resolve().parents[1] / "supervisor" / "ui" / "static" / "live.js"

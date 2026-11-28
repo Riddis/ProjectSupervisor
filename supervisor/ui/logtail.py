@@ -12,7 +12,7 @@ CHUNK_S = 8192
 
 def tail_bytes(path: Path, min_lines: int, chunk_size: int = CHUNK_S) -> bytes:
     """The bytes from the end of `path` that cover at least `min_lines` newlines, read by seeking backward in
-    chunks rather than loading the whole file (C-1: the Overview read the whole event log twice, and a 100- or
+    chunks rather than loading the whole file (the Overview read the whole event log twice, and a 100- or
     500-line tail read it whole too, just to show the last few lines; sse.tail_file's replay reuses this for the
     same reason on a long-running job's transcript). A file smaller than a few chunks is still read in full, in
     one or two reads."""

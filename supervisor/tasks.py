@@ -251,7 +251,7 @@ def turn_snapshot(tasks: dict[str, Task]):
         _TURN_SNAPSHOT.reset(token)
 
 
-# A parse shared by every caller in the process, not only one turn's own snapshot (C-1): keyed by path, kept only
+# A parse shared by every caller in the process, not only one turn's own snapshot: keyed by path, kept only
 # while a file's size and mtime match the stamp it was parsed at. A Control Center request that follows an
 # unchanged file pays for a stat, not a re-parse; the loop's own once-per-turn scan benefits the same way.
 # Unbounded for the life of the process, same tradeoff `ui.live`'s own fingerprint cache already makes — a finished

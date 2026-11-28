@@ -60,7 +60,7 @@ def test_noise_files_are_ignored(layout):
     (layout.runtime / "supervisor_ui_launch.log").write_text("x", encoding="utf-8")
     (layout.runtime / "ui_token").write_text("t", encoding="utf-8")
     (layout.tasks / ".T0-01.yaml.123.abc.tmp").write_text("half", encoding="utf-8")
-    (layout.commands_applied / "C-1.json").write_text("{}", encoding="utf-8")
+    (layout.commands_applied / "cmd-1.json").write_text("{}", encoding="utf-8")
     assert fresh(layout) == before
 
 
