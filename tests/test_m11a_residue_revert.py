@@ -1,4 +1,4 @@
-"""M11(a), first shape only (2.5.0): a write inside a verification window the attempt under verification did not
+"""A write inside a verification window the attempt under verification did not
 make. Of three shapes (the attempt's own cleanup of a previous attempt's edit of an unowned path; another attempt
 running concurrently; a human edit outside Settings), this release builds the loop's revert for the first shape
 only - its own recurrence ("two edits, two cleanups" in an earlier release): a rejected attempt's write outside its

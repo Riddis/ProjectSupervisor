@@ -115,7 +115,7 @@ def declared_environment(layout: Layout | None = None) -> dict[str, str]:
 def record_own_write(layout: Layout, rel: str, before: bytes | None, after: bytes | None, actor: str,
                      why: str = "") -> None:
     """Record that the supervisor replaces root-relative `rel`, holding `before` (None: absent), with `after`
-    (None: the write deletes `rel` rather than leaving content — M11(a)'s residue revert, 2.5.0). Called BEFORE the
+    (None: the write deletes `rel` rather than leaving content, as a residue revert does). Called BEFORE the
     write: a crash between the two leaves a transition nothing took, never a supervisor write that verification
     blames on an agent."""
     import hashlib
@@ -316,8 +316,8 @@ def test_argv(command: str) -> list[str]:
     """argv for a declared test command — no shell, quotes stripped (Windows paths keep their backslashes).
     `shlex.split(posix=False)` quotes a whole token (`"a b"` -> one token) but never unquotes one: an option's own
     value after its first `=` (`--basetemp="…"`) survives as one token whose own first character is `-`, not a
-    quote, so the old whole-token check never matched it and the inner quotes reached pytest's own argv (N6,
-    2.5.0). The part after the first `=` in an option token (one starting with `-`) is unquoted the same way the
+    quote, so the old whole-token check never matched it and the inner quotes reached pytest's own argv.
+    The part after the first `=` in an option token (one starting with `-`) is unquoted the same way the
     whole token already is."""
     tokens = shlex.split(command, posix=False)
     out = []
@@ -606,7 +606,7 @@ def _undeclared(before: dict, after: dict, declared: set[str], owned_paths: list
 
 
 def undeclared_residue(before: dict, after: dict, outside: list[str]) -> dict[str, dict]:
-    """M11(a), first shape (2.5.0): the `before`/`after` manifest entry for each of `_undeclared()`'s own `outside`
+    """The `before`/`after` manifest entry for each of `_undeclared()`'s own `outside`
     paths — a rejected attempt's writes to paths it did not own. `supervisor.loop` reverts these at the moment the
     attempt is rejected, before the retry dispatches, so there is nothing left to clean up (and be blamed for
     cleaning up). No second definition of "unowned change": `outside` is exactly what `verify()` already computed

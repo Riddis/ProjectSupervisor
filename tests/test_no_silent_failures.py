@@ -219,7 +219,7 @@ def test_sweep_leaves_an_owner_hold_alone(layout):
 
 
 def test_sweep_leaves_a_non_owner_hold_alone(layout):
-    """M11(b), 2.5.0: `held` is the durable identity, set by any actor the owner's workflow delegates to - not
+    """`held` is the durable identity, set by any actor the owner's workflow delegates to - not
     only one whose name starts with `owner`. The sweep must read `held` itself; guessing from the actor's name on
     the stop missed a manager's own Hold (`tasks.hold()` accepts any actor) and let the sweep retry/escalate a
     task that actor had deliberately stopped."""

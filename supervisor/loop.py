@@ -780,8 +780,9 @@ class Supervisor:
         return read_json(p) if p.exists() else None
 
     def _revert_residue(self, task_id: str, residue: dict[str, dict], run_dir: str | None) -> None:
-        """M11(a), first shape (2.5.0): restore the unowned paths a rejected attempt changed, now, before the retry's
-        own baseline is taken. Nothing is deleted: the path's current content is quarantined under
+        """Restore the unowned paths a rejected attempt changed, now, before the retry's
+        own baseline is taken, so a rejection's own cleanup is never itself charged as an undeclared write.
+        Nothing is deleted: the path's current content is quarantined under
         `<run dir>/undeclared/<path>` first — moved there when the attempt created the path, copied there when it
         changed one that already existed — so the owner can audit and undo every action. A path is restored only
         when `git`'s own content for it at HEAD hashes to the `before` digest the snapshot recorded (never guessed
@@ -1277,7 +1278,7 @@ class Supervisor:
         escalation; a worker that ended BLOCKED/FAILED/PARTIAL, or crashed, timed out or was lost, left the task
         FAILED with no retry, no diagnosis and no owner item.
 
-        M11(a), first shape (2.5.0): when the rejection is for writes outside owned paths, `outcome.report["residue"]`
+        When the rejection is for writes outside owned paths, `outcome.report["residue"]`
         (verify.undeclared_residue) names each one with its before/after entry. Reverted here, once, before the
         verification record is written — not at the retry's dispatch — so a rejected attempt's residue never reaches
         the next attempt's own `before_manifest.json` baseline at all; there is nothing left for it to clean up, and
@@ -1803,7 +1804,7 @@ class Supervisor:
                 continue
             if task.held:
                 continue                                          # a deliberate hold (F9/F11/F13's durable identity) by
-                                                                    # any actor, not just a guess at the actor's name (M11(b), 2.5.0)
+                                                                    # any actor, not just a guess at the actor's name
             if str((stop or {}).get("by") or "").startswith("owner"):
                 continue                      # a `set-status` stop by the owner leaves no `held`: their call too
             mine = [i for i in items if i.get("task_id") == task.id]
