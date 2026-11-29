@@ -164,8 +164,13 @@ RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][
 # or using a letter instead of a digit for the finding itself (`P3-R2-B`). Which letter stands in front of the
 # hyphen decides nothing: `C-1` is the same unfollowable pointer as `R-20`, so both are held, and a comment that
 # read "served from the shared parse cache (C-1)" now says what the cache is for instead. A refusal *code*
-# (`RF-\d+`) never matches this pattern -- the letter before the hyphen is never bare `R` or `C` -- so it needs
-# no exclusion: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
+# (`RF-\d+`) never matches *this* pattern -- the letter before the hyphen is never bare `R` or `C` -- so
+# `FINDING_ID` needs no exclusion for it: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md),
+# not a citation. `RELEASE_FINDING_CODE` below is a different pattern and makes no such promise: it reads any
+# `[A-Z]{1,2}-?\d+` beside a version, so "RF-16, added in 2.10.0" would be refused with no citation to remove.
+# Nothing in this repository is spelled that way today (a refusal code beside its own release always has a word
+# between them); a future one that drops the word between is fixed by putting one back, not by allow-listing the
+# code -- the same choice this module already makes for `sec` (seconds) and for `P\d+-\d+` (a part number) below.
 #
 # Two breadths here are wider than the citation they are after. `\bP\d+-\d+[a-z]?\b` matches any
 # `P<digits>-<digits>` token, so a part number, a pin label or a port range spelled that way would be refused
@@ -254,31 +259,77 @@ NAMED_REVIEW = re.compile(
     + r"|\bprobes?\s+[a-z]\d+\b"
     + r"|the framework review)"
 )
-# A finding code pinned to a release, in either word order ("0.1.0 G1", "0.2.0, F4", "0.3.0's M2", and the
-# reverse spelling the same pointer is written in just as often: "(G1, 0.1.0)", "G6, 0.2.0", "N6 (0.3.0)",
-# "(G1/G3/G5, 0.1.0)"): the review of that release is what numbered the finding, so the code can only be resolved
-# inside a review document that lives in a project's own history. Which side the version sits on says nothing
-# about whether the pointer can be followed, so the shape decides, not the order -- holding one order only is how
-# twenty of these survived a sweep that reported the shape clean.
+# A finding code pinned to a release, in any word order and any spelling the code and the release happen to
+# sit next to each other in -- not only adjacent ("0.1.0 G1", "(G1, 0.1.0)") but with a sub-point letter in
+# parentheses between the code and the digits ("M11(a), first shape (2.5.0)", "(M11(b), 2.5.0)") or the two split
+# across a line break inside the same parenthetical ("(N6,\n2.5.0)."): the review of that release is what numbered
+# the finding, so the code can only be resolved inside a review document that lives in a project's own history.
+# Held by proximity, not by one adjacency or spelling, the way `DATE_RECORD` above holds a date beside a record
+# noun -- scanned over the whole file's text, not line by line, with the code and the version allowed up to forty
+# characters apart in either order -- because the citation decides nothing about which side it sits on, how it is
+# punctuated, or whether a line break falls between the two; holding one adjacency only is how first twenty, then
+# eight more, of these survived a sweep that reported the shape clean.
 #
 # A *bare, unhyphenated* code with no release beside it (`F9`, `G1d`, `R4`, `M7`, and the
 # `test_f9_*.py`/`test_r28_*.py`/`test_c1_c2_*.py` file-naming convention `tests/test_file_naming.py` allows,
 # where a stable label is the one thing that does not go stale) is this repository's own shorthand for "the Nth
-# item of some past pass" and names no document at all; it is the release beside it that makes it a pointer.
-# The *hyphenated* families are a different thing and are held by `FINDING_ID` above with no release needed:
-# `R-20` and `C-1` are how a review document numbers a finding, so the hyphen, not the letter, is the line.
+# item of some past pass" and names no document at all; it is the release beside it that makes it a pointer. The
+# *hyphenated* families are a different thing and are held by `FINDING_ID` above with no release needed: `R-20`
+# and `C-1` are how a review document numbers a finding, so the hyphen, not the letter, is the line.
 #
-# This repository's own gate names (`G1`-`G7`, docs/BOUNDARY.md) are the reason the either-order shape matters
-# rather than a reason to carve them out: the gates and a project's own release-review labels share a spelling, so
-# "G6, 0.2.0" reads as a gate to anyone who follows it and lands somewhere unrelated -- worse than unfollowable.
-# The one place this framework legitimately writes a gate name beside a version of its own is the gate table's
-# "Since" column, and that is reworded to say the same thing in words rather than allow-listed, for the same
-# reason every other site here is: an allow-list entry is also a hiding place for the next citation.
-_FINDING_CODE = r"[A-Z]{1,2}-?\d+[a-z]?(?:/[A-Z]{1,2}-?\d+[a-z]?)*"
+# A forty-character window over whole-file text does not know a sentence from two unrelated ones sitting next to
+# it, so it needs three narrower guards the tight, single-spelling version this shape replaced did not:
+#  - This repository's own gate names (`G1`-`G7`, every one defined by `docs/BOUNDARY.md`'s own gate table) are
+#    the reason the either-order shape matters rather than a reason to carve them out in general -- the gates and
+#    a project's own release-review labels share a spelling, so "G6, 0.2.0" reads as a gate to anyone who follows
+#    it and lands somewhere unrelated. But that table's whole purpose is pairing a gate with the release that
+#    introduced or changed it ("**G5**... | 1.12.0", "G2 (from 1.11.0)"), in dozens of places this framework
+#    legitimately describes its own, already-public history -- rewording every one would not remove a citation,
+#    only reword a fact this repository already owns into something harder to read. `GATE_NAMES` is read from that
+#    table (`test_gate_names_are_the_table_this_repository_really_defines` holds it equal to what the table
+#    defines, so the set cannot silently grow past it), and `_is_gate_self_reference` skips a match only when
+#    every code in it (a slash-chain included) is a member of that set with nothing but an optional sub-point
+#    letter attached -- a mixed list, or a letter this table does not define, is still held.
+#  - `T` immediately followed by a hyphen-or-digit (`T0-13`, `T-01`) is excluded outright: `T<n>` and `T0-<nn>`
+#    are this repository's own task-id convention (`TASK_ID`, `ALLOWED_TASK_IDS` above), used constantly as
+#    fixture and illustrative data throughout `tests/`, and no real citation in this corpus has ever used `T` as
+#    its finding-code letter (the family seen in practice is `F`, `G`, `M`, `N`, `R` bare). Excluding one
+#    already-spoken-for letter is not the enumerated-name mistake this module refuses elsewhere -- the letter, not
+#    a string, is what is excluded, and it is excluded everywhere, not only at the sites a sweep happened to find.
+#  - The version side never matches inside a longer run of dot-separated numbers (`(?<!\d\.)` before it, `(?!\.\d)`
+#    after): a four-part address (`10.0.4.17`, `127.0.0.1`) reads as a three-part version on any three consecutive
+#    octets without this guard, and such addresses are routine fixture data in `tests/test_boundary.py` and
+#    `tests/test_migrations_plugin_config_sections.py`. No version in this repository's own history has ever had a
+#    fourth segment either, so the guard costs this shape nothing it needs.
+#
+# `[A-Z]{1,2}-?\d+` also matches a refusal code (`RF-16`) beside a version, with nothing in the shape to tell the
+# two apart -- "RF-16, added in 2.10.0" would be refused with no citation to remove. No site in this repository is
+# spelled that way today (a refusal code beside its own release always has a word between them, e.g. the sentence
+# just given); a future one that drops the word between is fixed by putting one back, the same choice this module
+# makes for `sec` (seconds) and `P\d+-\d+` (a part number) elsewhere in this file, never by allow-listing the code.
+_FINDING_CODE = (r"\b(?!T-?\d)[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?"
+                 r"(?:/[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?)*(?![A-Za-z0-9])")
+_RELEASE_VERSION = r"(?<!\d\.)\d+\.\d+\.\d+(?!\.\d)"
 RELEASE_FINDING_CODE = re.compile(
-    r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*" + _FINDING_CODE + r"\b"
-    r"|\b" + _FINDING_CODE + r"\s*,?\s*\(?\d+\.\d+\.\d+(?:\.\d+)?\b"
+    r"(?P<code1>" + _FINDING_CODE + r")[\s\S]{0,40}?\b" + _RELEASE_VERSION + r"\b"
+    r"|\b" + _RELEASE_VERSION + r"\b(?:'s)?[\s\S]{0,40}?(?P<code2>" + _FINDING_CODE + r")"
 )
+GATE_TABLE = (REPO_ROOT / "docs" / "BOUNDARY.md")
+GATE_NAMES = set(re.findall(r"\*\*G(\d+)\*\*", GATE_TABLE.read_text(encoding="utf-8")))
+GATE_NAMES = {f"G{n}" for n in GATE_NAMES}
+_GATE_CODE = re.compile(r"^(G\d+)(\([a-z]\)|[a-z])?$")
+
+
+def _is_gate_self_reference(code_text: str) -> bool:
+    """True when every code in `code_text` (a slash-chain included) names a gate this repository's own
+    `docs/BOUNDARY.md` table really defines, with nothing but an optional sub-point letter attached -- the
+    structural exclusion `RELEASE_FINDING_CODE`'s own comment explains, held equal to the table by
+    `test_gate_names_are_the_table_this_repository_really_defines` rather than trusted."""
+    for part in code_text.split("/"):
+        m = _GATE_CODE.match(part)
+        if not m or m.group(1) not in GATE_NAMES:
+            return False
+    return True
 
 # A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
 # document cannot resolve on its own: a step or phase pinned to a release ("2.8.0 step 14", "2.9.0's step 12" --
@@ -334,6 +385,15 @@ DATE_RECORD = re.compile(
 # matched or logged far more often than a citation (`for tid in "ABCDEFG"`, `is not named "delivery"`), and a
 # section heading is prose. That bound is why no allow-list is needed here; a one-word heading cited this way is
 # the shape's known blind spot, and is fixed by inspection like the other bare notations above.
+#
+# `in` is the widest of the eight trigger words -- it precedes a multi-word quoted phrase after almost any verb,
+# not only one that points at a place to read -- so a multi-word string literal logged or asserted right after
+# "in" (with no document behind it) would be refused the same as a real heading citation. No site in this
+# repository is spelled that way today, by the internal-space bound above and by this repository's own style of
+# quoting a short code literal, not a sentence, after "in"; a future one is fixed by rewording the sentence so the
+# quoted phrase does not immediately follow "in", not by narrowing the trigger word, which would also narrow the
+# citations it is here to catch ("in \"Needs your attention\"" is exactly how this repository's own documentation
+# points at a heading).
 QUOTED_HEADING = re.compile(
     r"(?i:\b(?:see|under|per|in|named|headed|titled|sections?)\s+\"([A-Za-z][^\"\n]*\s[^\"\n]{2,70})\")"
 )
@@ -496,8 +556,9 @@ def _scan() -> list[str]:
         is_changelog = p.resolve() == CHANGELOG
         is_test_file = "tests" in p.parts
         own_sections = _own_section_numbers(p, text)
-        # DATE_RECORD alone is matched against the whole file, not line by line: the pointer it holds can sit
-        # across a line break ("the owner's rule\n(2026-10-28): ..."), which a per-line scan would never join.
+        # DATE_RECORD and RELEASE_FINDING_CODE are matched against the whole file, not line by line: the pointer
+        # each holds can sit across a line break ("the owner's rule\n(2026-10-28): ...", "(N6,\n2.5.0)."), which a
+        # per-line scan would never join.
         for m in DATE_RECORD.finditer(text):
             date_no = text.count("\n", 0, m.start()) + 1
             if is_changelog and date_no >= changelog_cutoff:
@@ -505,6 +566,16 @@ def _scan() -> list[str]:
             snippet = m.group(0).replace("\n", " ")
             line_text = text.splitlines()[date_no - 1].strip()
             hits.append(f"{rel}:{date_no}: a project-only record dated {snippet!r}: {line_text!r}")
+        for m in RELEASE_FINDING_CODE.finditer(text):
+            code = m.group("code1") or m.group("code2")
+            if _is_gate_self_reference(code):
+                continue
+            code_no = text.count("\n", 0, m.start()) + 1
+            if is_changelog and code_no >= changelog_cutoff:
+                continue
+            snippet = m.group(0).replace("\n", " ")
+            line_text = text.splitlines()[code_no - 1].strip()
+            hits.append(f"{rel}:{code_no}: a finding code pinned to a release, {snippet!r}: {line_text!r}")
         for no, line in enumerate(text.splitlines(), 1):
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
             if not shipped_changelog_history:
@@ -520,9 +591,6 @@ def _scan() -> list[str]:
                     hits.append(f"{rel}:{no}: a document named in prose, {m.group(0)!r}: {line.strip()!r}")
                 for m in NAMED_REVIEW.finditer(line):
                     hits.append(f"{rel}:{no}: a phrase naming a review, {m.group(0)!r}: {line.strip()!r}")
-                for m in RELEASE_FINDING_CODE.finditer(line):
-                    hits.append(f"{rel}:{no}: a finding code pinned to a release, {m.group(0)!r}: "
-                                f"{line.strip()!r}")
                 for m in STEP_PHASE_PLAN.finditer(line):
                     hits.append(f"{rel}:{no}: a numbered step or phase of a project-only plan, {m.group(0)!r}: "
                                 f"{line.strip()!r}")
@@ -582,6 +650,14 @@ def test_the_framework_repository_cites_no_other_project_history():
     module docstring)."""
     hits = _scan()
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)
+
+
+def test_gate_names_are_the_table_this_repository_really_defines():
+    """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
+    instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,
+    rather than trusted: a gate added to that table without a matching change here would silently widen the
+    exclusion, and this assertion is what stops that happening unnoticed."""
+    assert GATE_NAMES == {"G1", "G2", "G3", "G4", "G5", "G6", "G7"}, GATE_NAMES
 
 
 def test_runtime_md_names_are_still_the_ones_the_package_writes():
