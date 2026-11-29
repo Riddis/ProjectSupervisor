@@ -1,6 +1,6 @@
 import yaml
 
-from supervisor import escalation, jobs as jobs_mod, scheduler, tasks
+from supervisor import commands as commands_mod, escalation, inbox as inbox_mod, jobs as jobs_mod, scheduler, tasks
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 
@@ -378,3 +378,112 @@ def test_reset_retries_clears_the_consecutive_streak_too(layout):
     escalation.reset_retries(layout, "T", reason="diagnosis granted a fresh start")
     outcome = escalation.record_failure(sup, "T", "worker_failed", "a completely different report this time")
     assert outcome["action"] == "retry"
+
+
+# ---- a non-ACCEPT owner answer on an approval must reach a worker, not dead-end ----
+#
+# `inbox.apply_approval` records the answer and `tasks.advance` moves the task back to IN_PROGRESS ("owner
+# response is MODIFY") — and used to stop there: the eligibility walk only takes NOT_STARTED/READY tasks, the
+# stall sweep only FAILED/BLOCKED ones, and the revision route was reached only through a recorded failure,
+# which this path never recorded. The owner's note stayed on the approval record and reached no worker.
+
+DIGEST = "d" * 64
+
+
+def _ready_for_approval(layout, tid="T", note=""):
+    """`tid` delivered, verified, with no reviewer, and an open approval card — exactly where a task sits
+    once `tasks.advance()` first parks it WAITING_FOR_HUMAN."""
+    _senior_routing(layout)
+    make_task(layout, tid, human="required")
+    tasks.set_status(layout, tid, "IN_PROGRESS")
+    tasks.record_delivery(layout, tid, DIGEST, actor="test", paths=[])
+    tasks.record_verification(layout, tid, DIGEST, ok=True)
+    tasks.advance(layout, tid)
+    assert tasks.load(layout, tid).status == TaskStatus.WAITING_FOR_HUMAN
+    return inbox_mod.create(layout, for_role="owner", subject="Approve delivery", summary="needs approval",
+                            kind=inbox_mod.APPROVAL_KIND, allowed_responses=inbox_mod.APPROVAL_RESPONSES,
+                            free_text=True, from_="loop", task_id=tid, approval_digest=DIGEST)
+
+
+def test_owner_modify_through_the_queued_command_dispatches_exactly_one_revision_with_the_note(layout):
+    item = _ready_for_approval(layout)
+    commands_mod.submit(layout, "inbox.answer",
+                        {"item_id": item["id"], "response": "MODIFY", "note": "rename the output file"},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+    # the record landed and the task moved, but — before the fix — nothing dispatches anything further
+    assert tasks.load(layout, "T").status == TaskStatus.IN_PROGRESS
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+    job = scheduler.job_spec(sup.calls[0]["task"])
+    assert "rename the output file" in job.get("prompt", "")
+    assert "owner" in job.get("prompt", "")
+
+
+def test_owner_modify_charges_no_retry_budget(layout):
+    item = _ready_for_approval(layout, note="")
+    commands_mod.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "MODIFY", "note": "tweak it"},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert escalation._load(layout, "T")["counters"] == {"substance": 0, "infra": 0, "stall": 0, "review": 0, "total": 0}
+
+
+def test_a_replayed_answer_launches_no_second_revision(layout):
+    item = _ready_for_approval(layout)
+    sup = FakeSupervisor(layout)
+    for _ in range(2):                            # the same command id, submitted and applied twice (a retry)
+        commands_mod.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "MODIFY", "note": "tweak it"},
+                            actor="owner", command_id="cmd-1")
+        commands_mod.apply_all(layout)
+        escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+
+
+def test_the_loops_own_collection_of_an_answered_item_gives_the_same_result(layout):
+    """The second route to the same place: an item already answered (e.g. by the Control Center) that the
+    loop itself collects and applies (`inbox.apply_approval`, as `Supervisor.request_approvals` does for an
+    item whose record never landed) must dispatch the identical, single revision."""
+    item = _ready_for_approval(layout)
+    answered = inbox_mod.answer(layout, item["id"], "MODIFY", "tweak it", by="owner")
+    assert answered["status"] == "answered"
+    # simulate the loop re-collecting an already-answered item, the same call request_approvals makes
+    inbox_mod.apply_approval(layout, answered, by="loop")
+    assert tasks.load(layout, "T").status == TaskStatus.IN_PROGRESS
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+    job = scheduler.job_spec(sup.calls[0]["task"])
+    assert "tweak it" in job.get("prompt", "")
+
+
+def test_owner_accept_is_unaffected(layout):
+    item = _ready_for_approval(layout)
+    commands_mod.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "ACCEPT"}, actor="owner")
+    commands_mod.apply_all(layout)
+    assert tasks.load(layout, "T").status == TaskStatus.COMPLETE
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert not sup.calls
+
+
+def test_owner_reject_ends_as_a_visible_owner_stop_not_in_progress_with_nothing_in_flight(layout):
+    item = _ready_for_approval(layout)
+    commands_mod.submit(layout, "inbox.answer",
+                        {"item_id": item["id"], "response": "REJECT", "note": "wrong approach entirely"},
+                        actor="owner")
+    commands_mod.apply_all(layout)
+    assert tasks.load(layout, "T").status == TaskStatus.IN_PROGRESS   # not yet routed
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    t = tasks.load(layout, "T")
+    assert t.status == TaskStatus.BLOCKED
+    assert t.held, "a REJECT must leave a durable, visible owner stop, the same a deliberate Hold always is"
+    assert not sup.calls, "a REJECT is a verdict on the approach, not a list of repairs — no revision is dispatched"
+    # the stall sweep's own convention for an owner's deliberate stop: `held` excludes it outright
+    assert t.held.get("by") == "owner"
