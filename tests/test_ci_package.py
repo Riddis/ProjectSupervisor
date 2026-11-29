@@ -87,6 +87,13 @@ def test_without_packages_the_matrix_is_empty(ci, repo):
     assert ci.matrix(repo) == {"include": []}
 
 
+def test_a_plugin_package_directory_with_no_project_file_fails_the_listing_rather_than_drops_its_legs(ci, repo):
+    add_package(repo, "alpha", ">=1.2,<2")
+    (repo / "packages" / "supervisor-plugin-broken").mkdir(parents=True)   # no pyproject.toml inside
+    with pytest.raises(SystemExit, match="supervisor-plugin-broken"):
+        ci.packages(repo)
+
+
 def test_the_github_output_carries_the_matrix_and_its_size(ci, repo, monkeypatch, tmp_path):
     add_package(repo, "alpha", ">=1.2,<2")
     monkeypatch.setattr(ci, "ROOT", repo)
