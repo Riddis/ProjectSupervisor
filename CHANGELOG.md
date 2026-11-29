@@ -3,7 +3,93 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
-## Unreleased
+## 2.10.0 — 2026-11-29
+
+- **A REVISE round can be imported again, and a phase handover states its own guard explicitly.** The writer
+  rule that lets only the owner write a literal `argv` used to block every round file's own created rows, which
+  carry one, from importing at all once a review sent a round back. A round file's own `job` key is now checked
+  against a narrower rule — only a plannable template reference, or a lane pin already declared in the
+  project's own routing configuration — against ten named refusals, then imported as a *derived* seed built
+  from them, never the round file's own literal shape, under its own distinct owner channel. A `--check` mode
+  runs every refusal plus the derived build with nothing queued, as a planning task's own evidence. A phase
+  handover's own seed is refused outright if any row carries a `job` key at all (such rows stay an
+  owner-attended import through the ordinary seed-import path), and a handover's recommendation file is now
+  refused unless it names, as a whole word, the gate it claims to pass — rather than being accepted by proxy
+  for naming any gate at all.
+
+- **Fixed: a worker that reported a structural failure the ordinary budget cannot fix was retried blind, a
+  deterministic job's own decided failure was treated as a lost process, and a crash during a job's own
+  recovery buried its real error.** A second consecutive worker-reported failure now escalates immediately,
+  ahead of the ordinary cause budget, instead of retrying again on a report that merely worded itself
+  differently each time; a recorded case that once cost eight attempts over two hours now costs two. A
+  `process`/`python` job whose own `result.json` already decided `status: FAILED` is no longer classified as a
+  lost or crashed handle and given an automatic retry; a deterministic job that reports COMPLETE and then fails
+  verification is no longer relaunched unchanged a second time, since its own output cannot change on an
+  unchanged rerun — a model-lane delivery keeps its usual retry. A crash between a `prepare()` failure's own
+  write and the next write that moves the record on now recovers the original error instead of a new one about
+  a stub's missing field; the adapter's own observed exit code is now logged for a human to audit.
+
+- **Fixed: the loop's own error breaker stopped with a bare heartbeat and no trace, and a record's own repeated
+  ingest exception replayed on every tick it stayed open.** The breaker's trip now logs its own event and opens
+  one owner item per distinct underlying cause, not only the first trip ever recorded; a record already closed
+  by the time a later call raises further down is left alone rather than reopened and mis-stamped FAILED; a
+  record whose own ingest call keeps raising is bounded at a small, fixed number of recorded outcomes by its
+  error's own normalized signature, not by exact byte match, before the job record closes FAILED; a breaker
+  item dropped by a full owner inbox is now logged rather than silently swallowed.
+
+- **Fixed: a diagnosis's own prose check could still be read as an authored command, decided against the
+  running process instead of the project.** The check that decides whether a diagnosis's proposed `checks`
+  entry is a real command or prose used to resolve a path against the process's own current working directory
+  and a word against the process's own `PATH`, so a prose line that happened to name a file or a tool beside
+  the process — not the project the plan is validated against — was kept and refused as an authored command
+  instead of moved to the plan's own test list. It now resolves through the same allow-list check live
+  verification itself uses, read from the project's own configuration; a prose line that cannot be parsed as a
+  command (a bare apostrophe, for instance) no longer crashes plan validation, matching its own documented
+  never-raises contract.
+
+- **Fixed: four small residues in plan validation.** A patched `artifacts` entry escaping the project root now
+  fails validation outright instead of only stalling at apply after an owner had already approved it; clearing
+  a scoped task's write scope to empty or null is now refused the same way widening it already was, rather than
+  silently dropping the scope; the parameter guard behind a path-typed template slot now catches the same
+  exception types its neighbouring monotonicity guard already does, instead of escaping validation's own
+  never-raises contract on two of them; and the idle alert's own docstring no longer names a stale count for
+  its reason code set.
+
+- **Added: a `checkpoint retry <task_id>` CLI subcommand**, queuing `checkpoint.retry` the way every other
+  owner command is queued; the existing `supervisor cmd checkpoint.retry` path is unchanged. **Added: a Reset
+  control for each configured lane on the Settings page**, beside `lane.reset`'s existing CLI verb. **Fixed:**
+  `migrate attempts --dry-run` no longer needs the single-writer lock a running supervisor holds, since it
+  writes nothing to the store (`--apply` and `--check` still do); a package generated by `supervisor plugin new
+  --package` now passes its own `tests/test_conformance.py` without a hand edit, in an environment where
+  `supervisor` and the package are importable only through an in-process `sys.path` change rather than an
+  inherited `PYTHONPATH`; a checkpoint of a status the owner forced now states that the status was forced,
+  rather than printing the ordinary acceptance wording that claims verification, review and approval all cover
+  the digest.
+
+- **Added: a shipped, commented skeleton for `config/job_templates.yaml`.** A fresh project created by
+  `supervisor init` now gets an empty, documented skeleton for its own job templates instead of no file at all;
+  the loader accepts that skeleton as "no templates declared" rather than raising against it. The last
+  release's own features — job templates and the preflight, the why-not-runnable codes, `checkpoint.retry`, the
+  own-writes ledger, plans and their authority classes, resource claims, and inbox's typed choices — are now
+  documented in `docs/TASK_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/runbooks/supervisor.md` and the shipped
+  skills, matching the behaviour the CHANGELOG already recorded; no behaviour changes beyond the loader fix.
+
+- **Added: a lint gate.** CI now runs an error-classes-only lint selection as its own required job; the two
+  scaffold folders (the project template and the plugin template) are excluded from the linter's own config
+  discovery, which previously crashed outright on a templated `pyproject.toml` that is not valid TOML. The
+  pre-existing findings this selection found (unused imports, redefinitions, unused variables, an f-string with
+  no placeholder — none of them a logic defect) are all cleared by editing, not by suppression.
+
+- **The plugin catalog's fourth entry: `llm_endpoint` (`supervisor-plugin-llm-endpoint`) 1.0.0** — a generic
+  OpenAI-compatible chat-completions lane with a server watchdog and a doctor check, tagged and released with
+  its wheel attached, checked by the installed-plugin gate against both ends of its declared framework range.
+
+- **Fixed: a non-ACCEPT owner answer on an approval now reaches a worker.** A request-for-changes answer
+  dispatches exactly one revision carrying the owner's own note — uncharged to the ordinary retry budget, kept
+  in the class a brief's size cap never drops, and retried on a later turn if the dispatch cannot land on this
+  one; a reject answer stops the task as a visible, durable owner hold. Neither answer is left in progress with
+  nothing in flight, as both used to be, and neither can raise into the loop's own turn or open a fresh attempt
+  on a task an operator already moved to a terminal status by hand.
 
 - **New, both off by default: a bound on context growth and a one-sentence request to batch independent tool
   calls, for the `claude_cli` adapter.** Setting `routing.yaml claude.autocompact_tokens` to a token count now
