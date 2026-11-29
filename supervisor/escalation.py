@@ -26,7 +26,7 @@ from . import policy, routing_config, scheduler, store
 from . import tasks as tasks_mod
 from ._vendor.contract import atomic_json, read_json
 from .locks import FileLock
-from .models.task import ALLOWED, ApprovalResponse, HumanApproval, Task, TaskStatus
+from .models.task import ALLOWED, TERMINAL, ApprovalResponse, HumanApproval, Task, TaskStatus
 from .paths import Layout
 
 ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "worker run failed repeatedly",
@@ -362,6 +362,50 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
     return rec
 
 
+def _apply_approval_answer(supervisor, task: Task, decision: dict) -> None:
+    """Carry out a recorded owner answer to an approval — the same "decided durably, finished idempotently"
+    shape `_apply`/`_mark_routed` already give a recorded failure, so a dispatch this call cannot complete
+    (the digest's own revision route already has an attempt open this turn, a gate hold, a human-lane delivery
+    still open while it waited on this very owner) leaves the event un-`routed` instead of silently swallowing
+    it: the next turn's sweep sees the same pending decision and tries again, exactly like a replayed
+    `record_failure` does.
+
+    Both branches guard the transition the way `refuse_packet` already guards `BLOCKED`: a task that reached
+    a terminal status between the answer and this call (an owner cancel, an owner force-complete, worked
+    around the very gap this closes) gets a note instead of a raised `TaskError` — the caller already keeps
+    such a task out of this sweep, this is the second, independent layer for the one case that is not (a
+    status change racing this exact turn)."""
+    layout = supervisor.layout
+    event = decision["event"]
+    note = decision.get("note", "")
+    status = tasks_mod.load(layout, task.id).status
+    if decision["action"] == "hold":
+        if status == TaskStatus.BLOCKED or TaskStatus.BLOCKED in ALLOWED.get(status, set()):
+            tasks_mod.hold(layout, task.id, actor="owner", note=note)
+        else:
+            tasks_mod.add_note(layout, task.id, f"owner rejected the approval: {note}", actor="owner")
+        _mark_routed(layout, task.id, event)
+        return
+    if status in TERMINAL:
+        # The caller already keeps a terminal task out of this sweep; this is only reached if one went
+        # terminal between that read and here. There is no worker left to revise, so this is a note, the
+        # same "note alone" ending `refuse_packet` gives a task already past the status it would otherwise set.
+        tasks_mod.add_note(layout, task.id, f"owner asked for a change on the approval: {note}", actor="owner")
+        _mark_routed(layout, task.id, event)
+        return
+    try:
+        rec = dispatch_revision(supervisor, task, "owner", note, False, event=event)
+    except policy.PolicyViolation as exc:
+        # Same refusal path `_apply` takes around the identical call: the revision packet (the prior
+        # delivery brief plus this owner's own note, quoted verbatim by packets.revision_brief) refused,
+        # never raised into the loop.
+        refuse_packet(supervisor, task, "revision packet", exc)
+        _mark_routed(layout, task.id, event)
+        return
+    if rec.get("attempt_id"):                        # a real attempt launched - otherwise (e.g. "attempt
+        _mark_routed(layout, task.id, event)         # already open") leave it pending for the next turn
+
+
 def route_approval_answers(supervisor) -> None:
     """A MODIFY/REDO/REJECT owner answer on an approval already left a non-ACCEPT ApprovalRecord and moved the
     task to IN_PROGRESS (`inbox.apply_approval` records it, `tasks.advance` moves it) — neither of that
@@ -376,11 +420,19 @@ def route_approval_answers(supervisor) -> None:
     answer. A REJECT is a verdict on the approach, not a list of repairs: it holds the task for the owner
     instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is — excluded from the
     stall sweep and from `why_not_runnable` by `task.held` itself, never left IN_PROGRESS with nothing in
-    flight. Both outcomes are decided once per digest, durably, before the side effect that acts on it: a
-    crash in between is a no-op on replay, same as every other decision this module records."""
+    flight. Both outcomes are decided once per digest, durably, before the side effect that acts on it, and the
+    side effect's own completion — not the mere presence of the decision — is what stops a later turn from
+    trying again (`_apply_approval_answer`): a crash, or a dispatch that could not land this turn, is a safe
+    retry on replay, never a silent drop of the owner's note.
+
+    A task already in a terminal status (CANCELLED, or force-completed) is skipped outright: there is no
+    worker left to hand a revision to and no in-progress stop to turn into a hold, and routing a terminal task
+    is what used to open a fresh attempt a launch gate then refused forever. See
+    docs/releases/2.10.0/approval-answer-routing.md for what an upgrade does about a task already stuck that
+    way."""
     layout = supervisor.layout
     for task in tasks_mod.load_all(layout).values():
-        if task.human_approval == HumanApproval.none or task.held:
+        if task.status in TERMINAL or task.human_approval == HumanApproval.none or task.held:
             continue
         digest = task.delivery.digest
         if not digest:
@@ -390,17 +442,17 @@ def route_approval_answers(supervisor) -> None:
             continue
         event = f"approval:{digest}"
         state = _load(layout, task.id)
-        if event in state["events"]:
+        decision = state["events"].get(event)
+        if decision and decision.get("routed"):
             continue
-        answer = live[-1]
-        note = answer.note or f"owner answered {answer.response.value} on the approval"
-        reject = answer.response == ApprovalResponse.REJECT
-        state["events"][event] = {"action": "hold" if reject else "retry", "at": store.now_iso(), "event": event}
-        _save(layout, task.id, state)
-        if reject:
-            tasks_mod.hold(layout, task.id, actor="owner", note=note)
-        else:
-            dispatch_revision(supervisor, task, "owner", note, False, event=event)
+        if decision is None:
+            answer = live[-1]
+            note = answer.note or f"owner answered {answer.response.value} on the approval"
+            reject = answer.response == ApprovalResponse.REJECT
+            decision = {"action": "hold" if reject else "retry", "at": store.now_iso(), "event": event, "note": note}
+            state["events"][event] = decision
+            _save(layout, task.id, state)
+        _apply_approval_answer(supervisor, task, decision)
 
 
 def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> dict:
