@@ -338,15 +338,19 @@ GATE_DEFINING_FILES = frozenset({
     "tests/test_ci_installed_plugin.py",
     "supervisor/boundary.py",
 })
-# The other side of that exclusion: files outside the gates' own home, where a gate name beside a version is
-# still held. Named here rather than left inline in the scoping assertion so it can be held to real, tracked
-# paths (`test_gate_self_reference_samples_are_tracked_paths_outside_the_gates_own_home`) instead of to whatever
-# string an author happened to type -- a path no file here has proves nothing about the module it misnames, and a
-# path belonging to a document that lives outside this repository is itself the pointer this module refuses.
+# The other side of that exclusion is held by shape, not by this list: every file this repository tracks and
+# `GATE_DEFINING_FILES` does not name must be refused, which is what
+# `test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined` asserts over `git ls-files` --
+# so no module, document, test or `CHANGELOG.md` section can sit outside both families and go unheld. This list
+# is the evidence beside that shape, not a substitute for it: the files that really carried a gate name beside a
+# version before this release restated them, each one held to be a path this repository still tracks and still
+# outside the gates' own home (`test_gate_self_reference_samples_are_tracked_paths_outside_the_gates_own_home`).
+# A path no file here has would prove nothing about the module it misnames, and a path belonging to a document
+# that lives outside this repository would itself be the pointer this module refuses.
 GATE_NON_DEFINING_SAMPLES = (
-    "supervisor/models/task.py", "supervisor/models/packets.py", "supervisor/verify.py",
+    "supervisor/models/task.py", "supervisor/packets.py", "supervisor/verify.py",
     "supervisor/tasks.py", "supervisor/gate.py", "supervisor/escalation.py", "supervisor/loop.py",
-    "tests/test_plans.py", "docs/releases/2.10.0/restate-the-rules-inline.md",
+    "tests/test_plans.py", "docs/PLUGIN_API.md",
 )
 
 
@@ -701,28 +705,37 @@ def test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined()
     in a test's prose is indistinguishable from a project's own release-review label and must still be held.
     `_is_gate_self_reference` therefore needs the citing file's own path, not the code text alone -- a two-line
     comment restating the exclusion in `supervisor/models/task.py`, say, is not one of these places and must not
-    be waved through."""
+    be waved through.
+
+    The complement is held by shape rather than by a list of example paths: every file this repository tracks
+    that `GATE_DEFINING_FILES` does not name is asserted to be refused, so there is no third family of paths in
+    neither set and no example that can go stale or be quietly chosen for being convenient. `_tracked_paths` is
+    what both sides are read from, so adding a file to `GATE_DEFINING_FILES` moves it between the two sides of
+    this one assertion instead of out of its reach."""
     for rel in GATE_DEFINING_FILES:
         assert _is_gate_self_reference("G1", rel), rel
         assert _is_gate_self_reference("G1/G3/G5", rel), rel
-    for rel in GATE_NON_DEFINING_SAMPLES:
+    others = sorted(_tracked_paths() - GATE_DEFINING_FILES)
+    assert len(others) > 100, f"only {len(others)} tracked files outside the gates' own home; is the scan working?"
+    for rel in others:
         assert not _is_gate_self_reference("G1", rel), rel
         assert not _is_gate_self_reference("G1/G3/G5", rel), rel
 
 
 def test_gate_self_reference_samples_are_tracked_paths_outside_the_gates_own_home():
-    """`GATE_NON_DEFINING_SAMPLES` is the complement side of the exclusion, and it is worth no more than the paths
-    it names: every entry must be a file this repository really tracks, and none of them may be in
-    `GATE_DEFINING_FILES`. An entry naming no file here satisfies the scoping assertion trivially while proving
-    nothing about the module it was meant to stand for, and an entry naming a document that lives outside this
-    repository is itself the pointer this module exists to refuse. Neither can be caught by the scoping
-    assertion, which only ever asks what `_is_gate_self_reference` answers, nor by the repository-wide scan,
-    which skips this file."""
+    """`GATE_NON_DEFINING_SAMPLES` records where a gate name beside a version actually sat before this release
+    restated those citations -- the only place in this repository that says so -- and it is worth no more than
+    the paths it names. Every entry must therefore be a file this repository really tracks and must be outside
+    `GATE_DEFINING_FILES`, which is exactly what puts it inside the complement the scoping assertion holds by
+    shape: a renamed or deleted module leaves a name here that stands for nothing, and an entry naming a
+    document that lives outside this repository would itself be the pointer this module exists to refuse.
+    Neither is caught anywhere else -- the scoping assertion reads `git ls-files`, not this list, and the
+    repository-wide scan skips this file."""
     tracked = _tracked_paths()
     missing = [rel for rel in GATE_NON_DEFINING_SAMPLES if rel not in tracked]
-    assert not missing, f"names no file this repository tracks, so it holds nothing: {missing}"
+    assert not missing, f"names no file this repository tracks, so it stands for nothing: {missing}"
     inside = sorted(set(GATE_NON_DEFINING_SAMPLES) & GATE_DEFINING_FILES)
-    assert not inside, f"the gates' own home, so not a sample of the complement: {inside}"
+    assert not inside, f"the gates' own home, so not where a restated citation sat: {inside}"
 
 
 def test_gate_self_reference_files_are_still_tracked():
