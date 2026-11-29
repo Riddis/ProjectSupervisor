@@ -270,8 +270,10 @@ else about taking this version changes.
   `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
   a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
   ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`)
-  is refused as evidence outright, and a pytest re-run whose own summary reports no test actually run is refused
-  even where its exit code is 0. A check narrowed by its own configuration until nothing can fire — ruff's own
+  is refused as evidence outright, and a pytest or `python -m unittest` re-run whose own summary reports no test
+  actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
+  marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
+  code is 0. A check narrowed by its own configuration until nothing can fire — ruff's own
   `--ignore` of the one code that would fire, or an equivalently empty `--select` — still passes as evidence
   exactly as before: no flag list can tell that narrowing apart from an honest one, so this refusal does not
   reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
@@ -282,7 +284,10 @@ else about taking this version changes.
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
   today:** drop the flag; none of the five is accepted as test evidence from this release on, each for one of two
   reasons (the first three rewrite files the task's own checks never do; the last two make a failing check
-  impossible to observe).
+  impossible to observe). **Migration for a declared command that is a module every test of which skips on the
+  platform the check runs on:** that command is refused as evidence from this release on, with the same message
+  a clean-exit command that runs nothing at all gets; declare a command that runs at least one test on that
+  platform, or carry that module's criteria as a reviewer's read instead of as a declared test.
 
 - **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
   names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
@@ -293,9 +298,9 @@ else about taking this version changes.
   `verification.allowed_test_commands`" message a command simply missing from the allow-list gets — which used to
   list every allowed tool, including the one the refused command's own argv names. **Migration for an allow-list
   or a task's own `checks`/`tests` that already name `python -m unittest` today:** no change unless the declared
-  discovery itself matches no file; that case now reports "test runner reported no test run" instead of passing.
-  A declared command already refused for a no-evidence flag now gets a different message naming the flag; no
-  change in which commands are accepted or refused.
+  discovery itself matches no file, or every test it discovers skips; either case now reports "test runner
+  reported no test run" instead of passing. A declared command already refused for a no-evidence flag now gets a
+  different message naming the flag; no change in which commands are accepted or refused.
 
 - **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
   Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
