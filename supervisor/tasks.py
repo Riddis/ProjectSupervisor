@@ -378,8 +378,8 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     Errors — structurally no file can ever satisfy the entry, so it would fail every delivery forever and a new or
     re-imported contract carrying one is refused: empty or padded entries, absolute or escaping paths, directories
     ("cycle_N/", or with `root` an existing directory), characters no file name can hold ("<id>"), and a path under
-    `runs/` or under `state/` outside `AUTHORED_STATE` — the loop drops both as evidence, never a deliverable
-    (G4, 2.4.0), so no artifact entry there can ever be satisfied.
+    `runs/` or under `state/` outside `AUTHORED_STATE` — the loop keeps both as a run's own evidence and never
+    as a deliverable, so no artifact entry there can ever be satisfied.
 
     Warnings — the spelling looks like prose or a placeholder ("runs contact sheets", "S1..S6", "EXP-1xx",
     "round_N") but is a legal file name, and real projects do name files "Final Report.md" or "out/xx.json". The
@@ -402,7 +402,7 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
                                                 and (root / a).is_dir()):
                 why = "is a directory — list its files or a glob such as dir/*"
             elif a.startswith("runs/") or (a.startswith("state/") and not a.startswith(AUTHORED_STATE)):
-                why = "is under runs/ or state/ (outside state/decisions/) — never a deliverable (G4, 2.4.0)"
+                why = "is under runs/ or state/ (outside state/decisions/) — a run's evidence, never a deliverable"
             elif _ILLEGAL.search(a):
                 why = "has a placeholder or a character no file name can hold (<...>, \", |) — use a glob such as out/*/summary.json"
             if why:
@@ -575,7 +575,8 @@ def _registered_lanes(layout: Layout) -> tuple[set[str], set[str], str]:
 
 
 def unmet_dependency(layout: Layout, task: Task, tasks: dict[str, Task] | None = None) -> str | None:
-    """The first entry of `task.depends_on` that is not COMPLETE, as "<id> (<status>)" (G6, 2.4.0) — a dependency
+    """The first entry of `task.depends_on` that is not COMPLETE, as "<id> (<status>)" — what the launch gate
+    refuses a dispatch with while the work this task depends on is unfinished. A dependency
     this project has no task for is reported as "<id> (missing)", and one whose file exists but `load_all` skipped
  as "<id> (unreadable)", so a task waiting on a broken file stays waiting rather than being released as
     though the dependency did not exist. `tasks` is an optional preloaded graph (`eligible()`'s own cache); without

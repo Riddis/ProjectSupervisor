@@ -19,7 +19,7 @@ from .verify import normalise_command  # the one normaliser the allow-list and t
 
 
 def result_contract_delivery(layout: Layout, task: Task, model_lane: bool = True) -> str:
-    """The `## Result contract` block, rendered for this task's own case (G1/G3/G5, 2.4.0): whether a command is
+    """The `## Result contract` block, rendered for this task's own case: whether a command is
     required, the project's configured limits, and its own allowed command list — never one constant string for
     every task."""
     requires = task.requires_commands(model_lane)
@@ -76,7 +76,7 @@ def _checks_block(task: Task) -> str:
 
 
 def _test_roots_note(layout: Layout, task: Task) -> str:
-    """Where a declared test command re-runs (G2, 2.4.0): named roots when the task sets any, else the one
+    """Where a declared test command re-runs: named roots when the task sets any, else the one
     sentence that is true when it does not. Either way, the pinned (interpreter, cwd, PATH) default triple
     (`verify.declared_environment`) is stated verbatim — the same values `verification.json` records —
     so a disagreement between what the brief promises and what actually ran is visible, not inferred."""
@@ -164,7 +164,7 @@ def review_guidance_block(task: Task, digest: str) -> str:
 
 
 def _tests_heading(task: Task) -> str:
-    """G1, 2.4.0: the Tests section heading names whether a command is required — delivery_brief is only ever
+    """The Tests section heading names whether a command is required — delivery_brief is only ever
     sent on a model lane (escalation.dispatch_revision, the claude_cli/claude_api adapters), so `model_lane=True`."""
     return ("## Tests (at least one of these must be a command the supervisor can re-run)" if task.requires_commands(True)
             else "## Tests (judged by reading the artifacts; no command is required)")

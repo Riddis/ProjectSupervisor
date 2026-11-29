@@ -197,8 +197,9 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
         except Exception as exc:                                # noqa: BLE001 - never silently. Whatever
             # the proposer raises (a validator bug, a store write failure, anything not already a refusal) must
             # not leave this diagnosis job DONE (it already is, by the time this runs) with no plan, no owner
-            # item and no note: see "what this task did not cover" for the one named exception this also covers
-            # without yet fixing (a `ValueError` the proposer itself raises for a symlinked path slot).
+            # item and no note. One case is caught here rather than fixed where it is raised, and is known: the
+            # `ValueError` the proposer itself raises for a symlinked path slot arrives as "the plan could not be
+            # proposed" instead of as the refusal it really is.
             why = f"the plan could not be proposed ({type(exc).__name__}: {str(exc)[:200]})"
             tasks_mod.log(layout, "diagnosis_plan_error", "escalation", task=task.id, role=role, error=why[:300])
             return None, why, False

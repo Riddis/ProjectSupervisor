@@ -355,7 +355,8 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
     rec = supervisor.dispatch(revision_task, adapter_name, note=note, reason=resolved.reason, extra=extra, cause="revision")
     dep = tasks_mod.unmet_dependency(layout, task)
     if dep and rec.get("attempt_id"):
-        # G6, 2.4.0: the record is queued either way (crash-safe, same spirit as a continuation's own note) - the
+        # An unmet dependency does not stop the queueing, only the launch: the record is queued either way
+        # (crash-safe, same spirit as a continuation's own note) - the
         # gate refuses it at launch time; this note says why, at queue time, so the owner is not left guessing.
         tasks_mod.add_note(layout, task.id, f"{rec['attempt_id']}: revision queued; waiting on {dep}", actor="escalation")
     return rec

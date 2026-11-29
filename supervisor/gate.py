@@ -306,7 +306,8 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
     if kind == "delivery" and task is not None:
         dep = tasks_mod.unmet_dependency(layout, task, tasks)
         if dep:
-            # G6, 2.4.0: a revision re-dispatched before the work it depends on is finished. The record stays
+            # A delivery is never launched while the work it depends on is unfinished -- including a revision
+            # re-dispatched past `tasks.eligible()`, which is how this case arises. The record stays
             # PREPARED (retried every reconcile()) instead of launching a worker against unfinished dependencies.
             return f"waiting on {dep}"
         if not gates_mod.phase_open(layout, task.phase):

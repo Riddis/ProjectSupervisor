@@ -635,7 +635,7 @@ class Supervisor:
         if t.held:
             return     # an owner Hold is durable on the task (F9) - the loop's own launch never reverses it (F11)
         if kind == "delivery" and tasks_mod.unmet_dependency(self.layout, t) is not None:
-            return     # G6, 2.4.0: the gate refuses the launch that follows; never flip FAILED/BLOCKED first
+            return     # the gate refuses the launch that follows an unmet dependency; never flip FAILED/BLOCKED first
         if kind == "delivery" and not gates_mod.phase_open(self.layout, t.phase):
             return     # mirrors the gate's own phase rule: never flip FAILED/BLOCKED ahead of a refused launch
         if t.status in (TaskStatus.NOT_STARTED, TaskStatus.READY, TaskStatus.FAILED, TaskStatus.BLOCKED):
@@ -1215,7 +1215,7 @@ class Supervisor:
                 tasks_mod.log(self.layout, "artifacts_dropped", "loop", task=task_id, dropped=volatile,
                               reason="state/ and rendered projections are not deliverables")
             in_run_dir = [f for f in files if f == "runs" or f.startswith("runs/")]
-            if in_run_dir:                                          # G4, 2.4.0: evidence (handoff, logs), never a
+            if in_run_dir:                                          # a run's own evidence (handoff, logs), never a
                 files = [f for f in files if f not in in_run_dir]  # deliverable — admitting it would make ownership
                 tasks_mod.log(self.layout, "artifacts_dropped", "loop", task=task_id, dropped=in_run_dir,
                               reason="run-directory files are evidence, not deliverables; cite them in notes")

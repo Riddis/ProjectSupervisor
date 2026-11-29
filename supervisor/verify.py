@@ -287,7 +287,7 @@ def containment_violations(paths: list[str], owned_paths: list[str], root: Path)
 
 
 def limits(layout: Layout) -> dict:
-    """The three test-evidence limits (G3, 2.4.0): `verification.per_command_timeout_s`, `budget_s` and
+    """The three test-evidence limits a project may configure: `verification.per_command_timeout_s`, `budget_s` and
     `max_commands`, each falling back to this module's own constant when unconfigured or malformed."""
     out = {"per_command_timeout_s": TEST_TIMEOUT_S, "budget_s": TEST_BUDGET_S, "max_commands": MAX_TEST_COMMANDS}
     v = routing_config.load(layout).get("verification") or {}
@@ -425,7 +425,7 @@ def _unittest_ran_a_test(output: str) -> bool:
 
 def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
     """Concurrent pytest runs (two agents, or an agent and this verifier) sharing a --basetemp wipe each other's temp
-    dirs on Windows; every run gets its own. (N6, 2.5.0) The vendored handoff text tells every agent to supply its
+    dirs on Windows; every run gets its own. The vendored handoff text tells every agent to supply its
     own `--basetemp` for its own run — right advice for that run, which stays unchanged — but this is the
     verifier's re-run of a declared command, in the verifier's own process, and an agent-supplied basetemp here
     would point back at the agent's own evidence directory, which pytest clears on use. So this always replaces
@@ -451,7 +451,7 @@ def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
 
 
 def _cwd_interpreter(cwd: Path) -> str:
-    """The interpreter a command's `cwd` runs under (G2, 2.4.0): that directory's own `.venv` if it has one, else
+    """The interpreter a command's `cwd` runs under: that directory's own `.venv` if it has one, else
     the supervisor's own — never whatever the declared command's argv[0] spells."""
     venv_py = cwd / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return str(venv_py) if venv_py.exists() else sys.executable
@@ -463,7 +463,7 @@ def _resolve_root_relative(p: str, root: Path) -> Path:
 
 
 def _cwd_allowed(resolved: Path, root: Path, roots: tuple[str, ...]) -> bool:
-    """True when `resolved` is the project root itself or lies inside one resolved entry of `roots` (G2)."""
+    """True when `resolved` is the project root itself or lies inside one resolved entry of `roots`."""
     if resolved == root:
         return True
     for r in roots:
@@ -480,8 +480,9 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
                        roots: tuple[str, ...] = (), timeout_s: int = TEST_TIMEOUT_S, budget_s: int = TEST_BUDGET_S,
                        max_commands: int = MAX_TEST_COMMANDS, layout: Layout | None = None) -> tuple[bool, list[dict]]:
     """Re-run each declared command; returns (all passed, observations). Bounded by `max_commands`, `timeout_s`
-    per command and `budget_s` overall (G3, 2.4.0 — defaults are the pre-2.4.0 constants). Each entry's own `cwd`,
-    when given, must resolve inside `roots` (the task's own `test_roots`, G2, 2.4.0) or the project root itself;
+    per command and `budget_s` overall (each limit is a project's own `verification` setting, falling back to this
+    module's constant). Each entry's own `cwd`, when given, must resolve inside `roots` (the task's own
+    `test_roots`) or the project root itself;
     otherwise the command is refused and never run. The supervisor is single-threaded and the owner's PAUSE/STOP
     cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base,
     never this process's own job-control variables) and its own observation names the interpreter, cwd
