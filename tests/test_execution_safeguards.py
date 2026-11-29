@@ -13,6 +13,7 @@ from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 from tests.test_loop import proc_task, ptask
 
 
@@ -142,6 +143,7 @@ def test_dispatch_takes_a_snapshot_for_every_writing_job(layout, monkeypatch):
 
 # ------------------------------------------------------------------ 2. the contract is the floor
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_worker_cannot_narrow_the_declared_artifacts(layout):
     ptask(layout, "T", name="only.txt")                        # the job writes only.txt and reports it
     tasks._update(layout, "T", lambda d: d.__setitem__("artifacts", ["only.txt", "also-required.txt"]))

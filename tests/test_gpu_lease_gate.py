@@ -11,11 +11,13 @@ import time
 from pathlib import Path
 
 import psutil
+import pytest
 
 from supervisor import jobs, leases, testing
 from supervisor.adapters.base import Adapter, Result
 from supervisor.loop import Supervisor
 from tests.conftest import make_task
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 
 
 class ControllableGpuLane(Adapter):
@@ -77,6 +79,7 @@ def log_lines(layout) -> list[dict]:
     return [json.loads(line) for line in layout.log.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_second_project_waits_for_the_first_to_let_go_of_the_gpu_lease(tmp_path):
     lease_file = tmp_path / "shared" / "gpu.lease"
     lay_a, lay_b = _project(tmp_path, "a", lease_file, "project-a"), _project(tmp_path, "b", lease_file, "project-b")
@@ -103,6 +106,7 @@ def test_a_second_project_waits_for_the_first_to_let_go_of_the_gpu_lease(tmp_pat
         assert jobs.read(lay_b, "B.a1.s1")["phase"] == "RUNNING"
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_running_gpu_job_renews_its_lease_entry_so_it_outlives_stale_after_s(tmp_path):
     """The loop must renew its own gpu lease entry on every
     reconcile() while the job it covers is still RUNNING, so stale_after_s never prunes a live hold out from
@@ -262,6 +266,7 @@ def test_a_refused_retake_is_logged_with_the_holder_it_found_and_leaves_the_reco
         holder_c.release()
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_the_retake_only_fires_for_a_record_still_running_not_once_it_has_left_running(tmp_path):
     """Keeps the re-take rule for the new re-take path too, half 1: _renew_gpu_lease_if_active's own gate (an open
     gpu job in gate.ACTIVE_PHASES) decides whether to renew AND, now, whether to re-take -- never one without

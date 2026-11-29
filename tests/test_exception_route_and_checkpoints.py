@@ -342,7 +342,7 @@ def test_commands_run_in_a_tracked_verify_job_and_pass(layout):
     assert report["tests"][0]["command"] == cmd and report["tests"][0]["exit_code"] == 0
 
 
-def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layout):
+def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layout, fake_claude):
     checked_task(layout, "T", "def test_no():\n    assert False\n")
     run_until(layout, lambda: tasks.load(layout, "T").delivery.verification is not None, timeout=60)
     t = tasks.load(layout, "T")
