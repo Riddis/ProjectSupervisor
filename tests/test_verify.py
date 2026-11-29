@@ -310,6 +310,38 @@ def test_ruff_fix_only_and_exit_zero_forms_are_refused(layout):
     assert verify.permitted("ruff check -e .", verify.ALLOWED_TEST_COMMANDS) is False
 
 
+def test_an_honest_ruff_check_still_runs_and_fails_on_an_unused_import(layout):
+    """The honest form - no rewriting, no always-0 exit - is unaffected by any of the no-evidence tokens: it
+    still runs and still reports the finding in the package it was pointed at."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
+def test_ruff_add_noqa_is_refused_and_leaves_the_file_untouched(layout):
+    """`--add-noqa` is a fourth file-rewriting ruff mode, one flag away from `--fix`/`--fix-only`/`format`: it
+    silences every finding in the file it is pointed at by adding a `# noqa` comment, in place, and exits 0 - the
+    worst of the four for this purpose, since it makes the finding invisible to every later honest check. It must
+    be refused exactly as the other three are, with the file it was pointed at left byte-identical."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --add-noqa pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "--add-noqa" in str(outcome.report["tests"])
+    assert mod.read_bytes() == before
+
+
 def test_nested_venv_and_git_dirs_are_still_pruned_at_any_depth(layout):
     """`.venv` and `.git` churn on their own while an attempt runs, the same property that keeps the four tool-
     cache names pruned at any depth; moving the project-level names (`state`, `models`, ...) to root-only must
