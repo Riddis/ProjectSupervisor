@@ -405,25 +405,35 @@ def permitted(command: str, allowed: list[str]) -> bool:
     return False
 
 
-_PYTEST_RAN_RE = re.compile(r"\b\d+\s+(?:passed|failed|errors?|skipped|xfailed|xpassed)\b")
+_PYTEST_RAN_RE = re.compile(r"\b\d+\s+(?:passed|failed)\b")
 _UNITTEST_RAN_RE = re.compile(r"\bRan\s+(\d+)\s+tests?\b")
+_UNITTEST_NOT_RAN_RE = re.compile(r"\b(?:skipped|expected failures|unexpected successes)=(\d+)\b")
 
 
 def _pytest_ran_a_test(output: str) -> bool:
-    """True when pytest's own summary reports at least one test actually run (passed, failed, erred, skipped or
-    an expected (x)fail/(x)pass) - never only collected or filtered out. A self-reported exit code of 0 is not
-    trusted alone: a plugin or a future pytest release could make "nothing ran" exit 0 the way `--collect-only`
-    already does, and this is the independent check against that, not a restatement of it."""
+    """True when pytest's own summary reports at least one test that actually passed or failed - a skip, an
+    expected (x)fail/(x)pass or a test merely collected and then filtered out is none of those, however many of
+    them the summary counts. A self-reported exit code of 0 is not trusted alone: a plugin or a future pytest
+    release could make "nothing ran" exit 0 the way `--collect-only` already does, and this is the independent
+    check against that, not a restatement of it."""
     return bool(_PYTEST_RAN_RE.search(output))
 
 
 def _unittest_ran_a_test(output: str) -> bool:
-    """True when unittest's own summary line ("Ran N test(s) in ...") reports at least one test actually run.
-    unittest's `main()` exits non-zero only on a failure or an error, never on a discovery that simply matches
-    no file, so a mistyped `-p` or an emptied-out discovery root reports the same clean exit a real run would -
-    this is the independent check against that, the same role `_pytest_ran_a_test` plays for the other runner."""
+    """True when unittest's own summary reports at least one test that actually passed or failed, the same
+    reading `_pytest_ran_a_test` gives the other runner. "Ran N test(s)" alone is not enough: a run every one of
+    whose N tests was skipped (or an expected (x)fail/(x)pass, named the same way `OK`'s own parenthetical names
+    them) reports that same N, so the skipped/expected-failure/unexpected-success counts are subtracted from it;
+    unittest's `main()` exits non-zero only on a genuine failure or error, never on a discovery that matches no
+    file or a module every test of which skips, so a mistyped `-p`, an emptied-out discovery root and an all-skip
+    module all report the same clean exit a real run would - this is the independent check against that, the
+    same role `_pytest_ran_a_test` plays for the other runner."""
     m = _UNITTEST_RAN_RE.search(output)
-    return bool(m) and int(m.group(1)) > 0
+    if not m:
+        return False
+    ran = int(m.group(1))
+    not_ran = sum(int(n) for n in _UNITTEST_NOT_RAN_RE.findall(output))
+    return ran > 0 and not_ran < ran
 
 
 def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
