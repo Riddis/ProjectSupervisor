@@ -52,12 +52,12 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
                          "python -m unittest", "ruff check"]
 # Flags and subcommands that make a command's own exit code no evidence about the delivery: each only reports a
 # version, prints help, or lists what pytest would run, without running or checking anything - or (ruff's
-# `--fix`, `--fix-only`, `format`) rewrites the files it is pointed at instead of only reporting on them, or
-# (ruff's `--exit-zero`, `-e`) makes its own exit code always 0 regardless of what it finds, so a clean exit is
-# no evidence the check even passed. Checked in `permitted()`, so none of these ever reaches a subprocess no
-# matter which allow-list entry would otherwise match.
+# `--fix`, `--fix-only`, `format`, `--add-noqa`) rewrites the files it is pointed at instead of only reporting on
+# them, or (ruff's `--exit-zero`, `-e`) makes its own exit code always 0 regardless of what it finds, so a clean
+# exit is no evidence the check even passed. Checked in `permitted()`, so none of these ever reaches a subprocess
+# no matter which allow-list entry would otherwise match.
 NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
-                      "--exit-zero", "-e"}
+                      "--exit-zero", "-e", "--add-noqa"}
 # Tool-managed trees the repo-wide scan prunes at ANY depth, however deeply a project nests one: a cache
 # regenerates itself, and a git object store or a virtual environment churns on its own, wherever either sits -
 # none of that is ever evidence about what an agent wrote, and pruning only the root copy would let a *nested*
