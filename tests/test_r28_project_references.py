@@ -660,6 +660,34 @@ def test_gate_names_are_the_table_this_repository_really_defines():
     assert GATE_NAMES == {"G1", "G2", "G3", "G4", "G5", "G6", "G7"}, GATE_NAMES
 
 
+def test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined():
+    """A gate name beside a version is this repository's own history only in the handful of places that define,
+    run or document the gates themselves (`docs/BOUNDARY.md`'s table, `docs/TASK_CONTRACT.md`,
+    `.github/workflows/ci.yml`, the release skill, gate G5's installed-package proof and its test, and
+    `supervisor/boundary.py`'s own docstring); the same spelling ("G1, 2.4.0") anywhere else in `supervisor/` or
+    in a test's prose is indistinguishable from a project's own release-review label and must still be held.
+    `_is_gate_self_reference` therefore needs the citing file's own path, not the code text alone -- a two-line
+    comment restating the exclusion in `supervisor/models/task.py`, say, is not one of these places and must not
+    be waved through."""
+    for rel in GATE_DEFINING_FILES:
+        assert _is_gate_self_reference("G1", rel), rel
+        assert _is_gate_self_reference("G1/G3/G5", rel), rel
+    for rel in ("supervisor/models/task.py", "supervisor/models/packets.py", "supervisor/verify.py",
+                "supervisor/tasks.py", "supervisor/gate.py", "supervisor/escalation.py", "supervisor/loop.py",
+                "tests/test_plans.py", "docs/releases/2.10.0/restate-the-rules-inline.md"):
+        assert not _is_gate_self_reference("G1", rel), rel
+        assert not _is_gate_self_reference("G1/G3/G5", rel), rel
+
+
+def test_gate_self_reference_files_are_still_tracked():
+    """`GATE_DEFINING_FILES` names the gates' own home, not a path trusted by assertion -- every entry must still
+    be a file this repository tracks, so a rename or removal that leaves a stale path here fails loudly instead
+    of silently widening the exclusion to nothing."""
+    tracked = _tracked_paths()
+    missing = sorted(rel for rel in GATE_DEFINING_FILES if rel not in tracked)
+    assert not missing, f"GATE_DEFINING_FILES names a path this repository no longer tracks: {missing}"
+
+
 def test_runtime_md_names_are_still_the_ones_the_package_writes():
     """`ALLOWED_RUNTIME_MD_NAMES` is let through because this repository's own code really does write a file by
     that exact name, not because the set says so: every name in it must be a quoted string literal somewhere
