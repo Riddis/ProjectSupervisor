@@ -279,17 +279,21 @@ NAMED_REVIEW = re.compile(
 #
 # A forty-character window over whole-file text does not know a sentence from two unrelated ones sitting next to
 # it, so it needs three narrower guards the tight, single-spelling version this shape replaced did not:
-#  - This repository's own gate names (`G1`-`G7`, every one defined by `docs/BOUNDARY.md`'s own gate table) are
-#    the reason the either-order shape matters rather than a reason to carve them out in general -- the gates and
-#    a project's own release-review labels share a spelling, so "G6, 0.2.0" reads as a gate to anyone who follows
-#    it and lands somewhere unrelated. But that table's whole purpose is pairing a gate with the release that
-#    introduced or changed it ("**G5**... | 1.12.0", "G2 (from 1.11.0)"), in dozens of places this framework
-#    legitimately describes its own, already-public history -- rewording every one would not remove a citation,
-#    only reword a fact this repository already owns into something harder to read. `GATE_NAMES` is read from that
-#    table (`test_gate_names_are_the_table_this_repository_really_defines` holds it equal to what the table
-#    defines, so the set cannot silently grow past it), and `_is_gate_self_reference` skips a match only when
-#    every code in it (a slash-chain included) is a member of that set with nothing but an optional sub-point
-#    letter attached -- a mixed list, or a letter this table does not define, is still held.
+#  - This repository's own gate names (`G1`-`G7`, every one defined by `docs/BOUNDARY.md`'s own gate table) share
+#    a spelling with a project's own release-review labels, so "G6, 0.2.0" reads as a gate to anyone who follows
+#    it and a citation to this scanner unless something tells them apart. The table's own purpose is pairing a
+#    gate with the release that introduced or changed it ("**G5**... | 1.12.0", "G2 (from 1.11.0)"), but only in
+#    the handful of places that actually define, run or document the gates: the table itself, the contract that
+#    describes what each gate checks, the CI workflow the gates run as, the release skill's own checklist, gate
+#    G5's installed-package proof and its test, and the gate module's own docstring (`GATE_DEFINING_FILES`).
+#    `GATE_NAMES` is read from the table (`test_gate_names_are_the_table_this_repository_really_defines` holds it
+#    equal to what the table defines, so the set cannot silently grow past it); `GATE_DEFINING_FILES` is held to
+#    the files this repository still tracks (`test_gate_self_reference_files_are_still_tracked`) and to every
+#    legitimate pairing actually being inside one of them (`test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined`).
+#    `_is_gate_self_reference` skips a match only when the citing file is one of those and every code in it (a
+#    slash-chain included) is a member of `GATE_NAMES` with nothing but an optional sub-point letter attached --
+#    the identical spelling anywhere else in `supervisor/`, the documentation or a test's prose (where the 20
+#    citations this shape was built to catch all sat) is still held, never waved through by spelling alone.
 #  - `T` immediately followed by a hyphen-or-digit (`T0-13`, `T-01`) is excluded outright: `T<n>` and `T0-<nn>`
 #    are this repository's own task-id convention (`TASK_ID`, `ALLOWED_TASK_IDS` above), used constantly as
 #    fixture and illustrative data throughout `tests/`, and no real citation in this corpus has ever used `T` as
@@ -318,13 +322,32 @@ GATE_TABLE = (REPO_ROOT / "docs" / "BOUNDARY.md")
 GATE_NAMES = set(re.findall(r"\*\*G(\d+)\*\*", GATE_TABLE.read_text(encoding="utf-8")))
 GATE_NAMES = {f"G{n}" for n in GATE_NAMES}
 _GATE_CODE = re.compile(r"^(G\d+)(\([a-z]\)|[a-z])?$")
+# The only places a gate name beside a version is this repository's own already-public history rather than a
+# citation: the gate table itself, the contract row that describes what each gate checks, the CI workflow the
+# gates run as, the release skill's own gate checklist, gate G5's installed-package proof and its test, and the
+# boundary module's own docstring (gate G1's home). Held to the files this repository still tracks by
+# `test_gate_self_reference_files_are_still_tracked`, and to every pairing this corpus actually has being inside
+# one of them by `test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined` -- not trusted by
+# the file list alone.
+GATE_DEFINING_FILES = frozenset({
+    "docs/BOUNDARY.md",
+    "docs/TASK_CONTRACT.md",
+    ".github/workflows/ci.yml",
+    ".claude/skills/framework-release/SKILL.md",
+    "tools/ci_installed_plugin.py",
+    "tests/test_ci_installed_plugin.py",
+    "supervisor/boundary.py",
+})
 
 
-def _is_gate_self_reference(code_text: str) -> bool:
-    """True when every code in `code_text` (a slash-chain included) names a gate this repository's own
-    `docs/BOUNDARY.md` table really defines, with nothing but an optional sub-point letter attached -- the
-    structural exclusion `RELEASE_FINDING_CODE`'s own comment explains, held equal to the table by
-    `test_gate_names_are_the_table_this_repository_really_defines` rather than trusted."""
+def _is_gate_self_reference(code_text: str, rel_path: str) -> bool:
+    """True when `rel_path` is one of `GATE_DEFINING_FILES` and every code in `code_text` (a slash-chain
+    included) names a gate this repository's own `docs/BOUNDARY.md` table really defines, with nothing but an
+    optional sub-point letter attached -- the structural exclusion `RELEASE_FINDING_CODE`'s own comment explains.
+    The identical spelling in any other file is not a self-reference: it is held exactly as any other finding
+    code pinned to a release, which is why `GATE_NAMES` by itself was never enough to decide this."""
+    if rel_path not in GATE_DEFINING_FILES:
+        return False
     for part in code_text.split("/"):
         m = _GATE_CODE.match(part)
         if not m or m.group(1) not in GATE_NAMES:
@@ -568,7 +591,7 @@ def _scan() -> list[str]:
             hits.append(f"{rel}:{date_no}: a project-only record dated {snippet!r}: {line_text!r}")
         for m in RELEASE_FINDING_CODE.finditer(text):
             code = m.group("code1") or m.group("code2")
-            if _is_gate_self_reference(code):
+            if _is_gate_self_reference(code, rel):
                 continue
             code_no = text.count("\n", 0, m.start()) + 1
             if is_changelog and code_no >= changelog_cutoff:
