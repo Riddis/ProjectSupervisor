@@ -2,8 +2,8 @@
 
 The framework stays generic only if the boundary is checked by code, not by memory. `FRAMEWORK_VS_PLUGIN.md`
 says where a change goes; this document says how that is enforced: the layers, the rules that decide hard cases,
-and the gates every change passes. This document states that plan's own rules directly, so nothing here depends
-on a record kept elsewhere; its rollout ran across framework releases 1.9.0 onward.
+and the gates every change passes. The layers, the hard-case rules and the gates below are the whole of it, with
+nothing here depending on a record kept elsewhere; its rollout ran across framework releases 1.9.0 onward.
 
 ## Layers
 
@@ -52,7 +52,7 @@ walk contributors through them; no gate depends on a skill being used.
 | Phase or skill | Gates that apply | Excluded, and why |
 |---|---|---|
 | 1.9.0 | G1, G3 without the plugin part, G4 through `framework-release`, G6 as today's doctor, G7 | G2 and G5: built in 1.11.0 and 1.12.0 |
-| 1.10.0, 1.10.1 | as 1.9.0: a feature release (and its patch) ahead of phase 2, which moved to 1.11.0 (plugin packages to 1.12.0) | G2 and G5: built in 1.11.0 and 1.12.0 |
+| 1.10.0, 1.10.1 | as 1.9.0: a feature release (and its patch) ahead of the plugin-API and package work, which moved to 1.11.0 (plugin packages to 1.12.0) | G2 and G5: built in 1.11.0 and 1.12.0 |
 | 1.11.0 | G1, G2 (introduced: this release records the first contract), G3, G4, G6 with the internal-import warning, G7 | G5: built in 1.12.0 |
 | 1.12.0 onward | all seven | — |
 | `framework-change`, `framework-release` | G1, G2 (from 1.11.0), G3, G7; G4 for a release | G5 and G6 apply only through the reference plugins G3 loads |
