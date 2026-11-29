@@ -484,6 +484,12 @@ _REPORT_REF_CAP = 200
 # had never actually been shown.
 BLOCKING_LINE_MARKER = "BLOCKING"
 REPORT_LINE_MARKER = "report:"
+# A human's own answer, carried into a brief as the thing that brief exists to carry out — the same standing a
+# blocking finding has, and lost for the same reason if it is dropped for size: a revision whose instruction
+# went missing is a worker told that someone asked for something and not what. Unlike a review, this route
+# records no report anywhere, so the drop note cannot even say where the whole text is.
+OWNER_LINE_MARKER = "owner:"
+MANDATORY_LINE_MARKERS = (BLOCKING_LINE_MARKER, REPORT_LINE_MARKER, OWNER_LINE_MARKER)
 
 
 def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
@@ -496,15 +502,24 @@ def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
     return f"\n... ({', '.join(what)} at this brief's size cap; {where})\n"
 
 
+def mark_owner_note(note: str) -> str:
+    """A human's note as a `cap_detail` detail: every non-blank line marked, not only the first, because the
+    mandatory test reads one line at a time — mark only the opening line and the rest of a pasted paragraph is
+    still the droppable part of it. The marker stays in the text the worker reads, the way the report line's
+    does: it says whose words these are."""
+    return "\n".join(f"{OWNER_LINE_MARKER} {line}" if line.strip() else line for line in note.splitlines())
+
+
 def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_CAP) -> str:
     """Bounds `detail` without ever cutting one of its lines in half, and never silently. Two bounds, because
     the two classes of line are not equally droppable:
 
-    `cap` bounds the droppable class. A line beginning with `BLOCKING_LINE_MARKER` (a blocking finding) or
-    `REPORT_LINE_MARKER` (the review report's own path) is not in it: those are kept, in full, in their
-    original place, however far over `cap` they run on their own — the soft cap bounds the advisory tail and
-    the header lines around them, never the blocking findings a revision exists to fix. Every other line is
-    kept, in original order, only while the running total still fits in `cap`.
+    `cap` bounds the droppable class. A line beginning with one of `MANDATORY_LINE_MARKERS` — a blocking
+    finding, the review report's own path, or a human's own note (`mark_owner_note`) — is not in it: those are
+    kept, in full, in their original place, however far over `cap` they run on their own — the soft cap bounds
+    the advisory tail and the header lines around them, never the blocking findings a revision exists to fix
+    nor the instruction it was asked to carry out. Every other line is kept, in original order, only while the
+    running total still fits in `cap`.
 
     `hard_cap` is the ceiling on the result, and is what the mandatory class degrades against: a single
     mandatory line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the reader sees it), and
@@ -528,7 +543,7 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
         stripped = line.lstrip()
         if stripped.startswith(REPORT_LINE_MARKER) and report_ref is None:
             report_ref = stripped[len(REPORT_LINE_MARKER):].strip()[:_REPORT_REF_CAP] or None
-        if stripped.startswith(BLOCKING_LINE_MARKER) or stripped.startswith(REPORT_LINE_MARKER):
+        if stripped.startswith(MANDATORY_LINE_MARKERS):
             body = line.rstrip("\r\n")
             kept = line
             if len(body) > MANDATORY_LINE_CAP:

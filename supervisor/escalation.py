@@ -394,10 +394,14 @@ def _apply_approval_answer(supervisor, task: Task, decision: dict) -> None:
         _mark_routed(layout, task.id, event)
         return
     try:
-        rec = dispatch_revision(supervisor, task, "owner", note, False, event=event)
+        # The note is marked as the owner's own (packets.mark_owner_note) so the brief's own size cap keeps it
+        # ahead of every droppable line and shortens it in place if it alone is over-long, rather than leaving
+        # it out: it is the whole instruction this revision exists to carry out, and this route records it
+        # nowhere a dropped line could point the worker at.
+        rec = dispatch_revision(supervisor, task, "owner", packets_mod.mark_owner_note(note), False, event=event)
     except policy.PolicyViolation as exc:
         # Same refusal path `_apply` takes around the identical call: the revision packet (the prior
-        # delivery brief plus this owner's own note, quoted verbatim by packets.revision_brief) refused,
+        # delivery brief plus this owner's own note, quoted by packets.revision_brief) refused,
         # never raised into the loop.
         refuse_packet(supervisor, task, "revision packet", exc)
         _mark_routed(layout, task.id, event)
@@ -414,8 +418,10 @@ def route_approval_answers(supervisor) -> None:
     for every task whose current digest carries one:
 
     a request for a change takes exactly the revision route a reviewer's own REVISE already takes
-    (`dispatch_revision`, the owner named as its source and the note as its detail, quoted verbatim in the next
-    brief) — charged to none of `record_failure`'s substance/infra/stall/total budget, since the owner already
+    (`dispatch_revision`, the owner named as its source and the note as its detail, quoted in the next brief in
+    the class that brief's size cap never drops — a note longer than the cap's own per-line bound is shortened
+    in place and marked, never left out) — charged to none of `record_failure`'s
+    substance/infra/stall/total budget, since the owner already
     decided this is worth another try; that budget exists to cap the automatic loop, not an explicit human
     answer. A REJECT is a verdict on the approach, not a list of repairs: it holds the task for the owner
     instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is — excluded from the
