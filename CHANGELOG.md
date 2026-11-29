@@ -132,6 +132,21 @@ else about taking this version changes.
   as the reason for a behaviour instead of just stating the behaviour; the prose now says the same rule with no
   such pointer. No signature, type, shape or error case changed.
 
+- **The refusal-code table now matches what this package can actually raise, and shipped text states a rule
+  instead of pointing at the round that decided it.** `docs/TASK_CONTRACT.md`'s refusal-code table (33 `RF-nn`
+  codes, the sentence each one carries on a refusal) and `supervisor.plans.REFUSAL_RULES` are now held equal to
+  each other *and* to the codes this package itself names — a check that could not fail before, because the
+  scan behind it read the rule table's own literal as proof that a code was reachable. Once it could fail, it
+  surfaced one real fact now written down: six of the codes are enforced outside plan validation (the needs
+  matcher's own refusal dict, a model's forbidden-extra validation error, and a refusal raised by the command
+  bus), and each is cross-referenced where it is actually enforced rather than implying a plan-validation call
+  site that does not exist. `RF-16`'s own sentence gained the case it had omitted — a contract patch that
+  touches `acceptance` at all is refused, in either direction, not only one that loosens `checks`,
+  `test_roots`, `evidence` or `owned_paths` — which is what the code already did. Separately, wherever shipped
+  documentation, a role card, a skill or a code comment stated a rule by naming the particular past review
+  round, finding or design section that decided it, the rule itself is now written out in plain words with no
+  such pointer. No behaviour, signature or refusal changed with any of it.
+
 - **Fixed: a review verdict charged the same retry budget as a worker or verification failure, a capacity
   deferral for a review was logged every turn, and a job record archived mid-scan was logged as an error.**
   `worker_failed`, `worker_blocked`, a failed verification and a REVISE/REJECT review all spent one `substance`
