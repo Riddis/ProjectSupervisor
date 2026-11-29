@@ -28,6 +28,9 @@ alternative you tried, the expected improvement, your recommendation. The defaul
 Inbox items are short. State what is being decided, attach the evidence as paths, list the allowed responses, and
 never imply a deadline — nothing proceeds past a human gate on a timeout.
 
+Any proposal or write-up you produce stays inside a stated length budget, and cites the section of a longer
+document it rests on rather than quoting that document whole.
+
 ## Deliver
 
 A `delivery` result (`agents/schemas/delivery.json`); a `review` result when you are the named reviewer; an

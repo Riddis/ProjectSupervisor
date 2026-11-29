@@ -361,13 +361,17 @@ class ClaudeCliAdapter(ProcessAdapter):
 
     def command(self, spec):
         """`dontAsk` auto-denies anything that would prompt, so every tool the role may use is pre-allowed explicitly
-        (Edit/Write/WebFetch prompt by default); Bash only through the BASH_ALLOW patterns, never git mutations."""
+        (Edit/Write/WebFetch prompt by default); Bash only through the BASH_ALLOW patterns, never git mutations.
+        `--disable-slash-commands` keeps the project's own operator skills (each one also a slash command) out of
+        this session: they are written for an interactive, owner-run session, never for a dispatched worker, and
+        every one of them was otherwise loaded into every worker's context for nothing."""
         effort = ["--effort", spec["effort"]] if spec.get("effort_flag", True) else []
         if spec.get("resume"):
             return [spec["executable"], "-p", "--resume", spec["resume"], "--model", spec["model"], "--tools", "",
-                    "--strict-mcp-config", "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+                    "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "dontAsk",
+                    "--output-format", "stream-json", "--verbose"]
         argv = [spec["executable"], "-p", "--model", spec["model"], *effort, "--tools", ",".join(spec["tools"]),
-                "--strict-mcp-config", "--permission-mode", "dontAsk",
+                "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "dontAsk",
                 "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"]]
         allow = [t for t in spec["tools"] if t != "Bash" and not (spec.get("write_confined") and t in WRITE_TOOLS)]
         if spec.get("write_confined") and spec.get("write_scope"):      # review lane: writes only inside the scope

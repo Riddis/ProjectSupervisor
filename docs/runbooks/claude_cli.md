@@ -1,9 +1,11 @@
 # Runbook — `claude_cli` adapter
 
 - Spawns the official `claude` binary (PATH, `~/.local/bin/claude.exe`, or `claude.executable` in
-  `config/routing.yaml`) with `-p --model <m> [--effort <e>] --tools <list> --strict-mcp-config --permission-mode
-  dontAsk --output-format stream-json --verbose --session-id <uuid> [--allowedTools … --disallowedTools …]
-  --add-dir <root>`; the packet goes in on stdin.
+  `config/routing.yaml`) with `-p --model <m> [--effort <e>] --tools <list> --strict-mcp-config
+  --disable-slash-commands --permission-mode dontAsk --output-format stream-json --verbose --session-id <uuid>
+  [--allowedTools … --disallowedTools …] --add-dir <root>`; the packet goes in on stdin.
+  `--disable-slash-commands` keeps the project's own operator skills (each one also a slash command, meant for an
+  interactive, owner-run session) out of a dispatched worker's context; it is on the `--resume` follow-up too.
 - Role → model/effort/tools from `config/routing.yaml roles.<role>`; a task's `job` block may override `model`,
   `effort`, `tools`, `prompt`/`prompt_file`, `timeout_s`, `result_kind`, `write_scope`.
 - Tools: `writer` (Read/Write/Edit/Glob/Grep/Bash), `reader`, `reviewer` (reads everything, writes only the run
