@@ -175,6 +175,23 @@ def test_cap_detail_shortens_one_over_long_blocking_line_instead_of_dropping_it(
     assert "runs/some-task/some-task.a1.r1/review_report.json" in capped
 
 
+def test_an_owner_marked_line_is_mandatory_too_and_every_line_of_a_note_can_carry_the_marker():
+    """The third mandatory marker: a human's own instruction, which a brief exists to carry out as much as it
+    exists to fix a blocking finding. Each line of a multi-line note carries the marker on its own, because the
+    mandatory test reads one line at a time — so the second paragraph of a long note is not the droppable part
+    of it."""
+    note = packets.mark_owner_note("first, rename the output\n\nsecond, " + "and keep the old one. " * 300)
+    detail = "\n".join([note] + [f"filler {i}: {'z' * 200}" for i in range(60)])
+    assert len(detail) > packets.DETAIL_CAP
+
+    capped = packets.cap_detail(detail)
+    assert len(capped) <= packets.DETAIL_HARD_CAP
+    assert "first, rename the output" in capped
+    assert "second, and keep the old one." in capped, "the note's long line survives as the mandatory class"
+    assert packets.MANDATORY_LINE_TRUNCATION.strip() in capped, "shortened in place, with the marker that says so"
+    assert "filler 59" not in capped, "and it is the droppable class that paid for it"
+
+
 def test_cap_detail_says_how_many_lines_it_left_out_on_plain_text_with_no_findings_at_all():
     """The other call shape: a verification or infra failure, no markers anywhere, no report line to soften
     it. This is the case that was exactly as silently lossy as a bare slice - the text came back short with

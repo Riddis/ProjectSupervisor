@@ -1,6 +1,7 @@
 import yaml
 
-from supervisor import commands as commands_mod, escalation, inbox as inbox_mod, jobs as jobs_mod, scheduler, tasks
+from supervisor import (commands as commands_mod, escalation, inbox as inbox_mod, jobs as jobs_mod,
+                        packets as packets_mod, scheduler, tasks)
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 
@@ -420,6 +421,28 @@ def test_owner_modify_through_the_queued_command_dispatches_exactly_one_revision
     job = scheduler.job_spec(sup.calls[0]["task"])
     assert "rename the output file" in job.get("prompt", "")
     assert "owner" in job.get("prompt", "")
+
+
+def test_a_long_owner_note_is_shortened_in_the_brief_rather_than_dropped_out_of_it(layout):
+    """The owner's note is the whole instruction the revision exists to carry out, so it belongs to the class
+    `packets.cap_detail` never drops for size, beside a blocking review finding. Carried as ordinary droppable
+    text it was dropped whole once it ran past the soft cap — and in the realistic shape of that, a pasted
+    paragraph with no newline anywhere in it, the brief's quoted block came back holding nothing but the "left
+    out at this brief's size cap" note: the worker is told the owner asked for something and not what, with no
+    report path to read it at either. Shortened and marked is a bound; dropped whole is not."""
+    item = _ready_for_approval(layout)
+    note = "rename every output file and keep the old one beside it. " * 120   # one physical line, over the cap
+    assert len(note) > packets_mod.DETAIL_CAP
+    commands_mod.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "MODIFY", "note": note},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+    prompt = scheduler.job_spec(sup.calls[0]["task"]).get("prompt", "")
+    assert note[:1500] in prompt, "an over-long owner note must reach the brief shortened, never dropped whole"
+    assert packets_mod.MANDATORY_LINE_TRUNCATION in prompt, "and the brief must say where it was cut"
 
 
 def test_owner_modify_charges_no_retry_budget(layout):
