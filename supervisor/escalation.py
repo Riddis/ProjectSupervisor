@@ -420,16 +420,15 @@ def route_approval_answers(supervisor) -> None:
     a request for a change takes exactly the revision route a reviewer's own REVISE already takes
     (`dispatch_revision`, the owner named as its source and the note as its detail, quoted in the next brief in
     the class that brief's size cap never drops — a note longer than the cap's own per-line bound is shortened
-    in place and marked, never left out) — charged to none of `record_failure`'s
-    substance/infra/stall/total budget, since the owner already
-    decided this is worth another try; that budget exists to cap the automatic loop, not an explicit human
-    answer. A REJECT is a verdict on the approach, not a list of repairs: it holds the task for the owner
-    instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is — excluded from the
-    stall sweep and from `why_not_runnable` by `task.held` itself, never left IN_PROGRESS with nothing in
-    flight. Both outcomes are decided once per digest, durably, before the side effect that acts on it, and the
-    side effect's own completion — not the mere presence of the decision — is what stops a later turn from
-    trying again (`_apply_approval_answer`): a crash, or a dispatch that could not land this turn, is a safe
-    retry on replay, never a silent drop of the owner's note.
+    in place and marked, never left out) — charged to none of `record_failure`'s substance/infra/stall/total
+    budget, since the owner already decided this is worth another try; that budget exists to cap the automatic
+    loop, not an explicit human answer. A REJECT is a verdict on the approach, not a list of repairs: it holds
+    the task for the owner instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is —
+    excluded from the stall sweep and from `why_not_runnable` by `task.held` itself, never left IN_PROGRESS
+    with nothing in flight. Both outcomes are decided once per digest, durably, before the side effect that
+    acts on it, and the side effect's own completion — not the mere presence of the decision — is what stops a
+    later turn from trying again (`_apply_approval_answer`): a crash, or a dispatch that could not land this
+    turn, is a safe retry on replay, never a silent drop of the owner's note.
 
     A task already in a terminal status (CANCELLED, or force-completed) is skipped outright: there is no
     worker left to hand a revision to and no in-progress stop to turn into a hold, and routing a terminal task
