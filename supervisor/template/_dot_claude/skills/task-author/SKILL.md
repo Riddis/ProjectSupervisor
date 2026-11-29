@@ -27,9 +27,9 @@ Find the framework with the project's own environment, from the project folder a
   - Each entry must be able to match a file.
   - The list is the floor: list the worker's own tests, notes and evidence too. A file the worker writes outside
     its artifacts is not delivered, so it is neither verified nor committed when the task is accepted.
-  - An action or acceptance line that needs a worker to read something existing names the heading it actually
+  - An action or acceptance line that needs a worker to read something existing names the section it actually
     needs (`docs/x.md`, its own heading; `ARCHITECTURE.md "Jobs"`) rather than "read X whole": a worker re-reads
-    a cited heading as it works, but a whole long document, read once at the start, sits in context for every
+    a cited section as it works, but a whole long document, read once at the start, sits in context for every
     turn after. A task that asks for a written record of its own — a design note, a diagnosis, anything beyond code
     and tests — states that record's own length budget in `acceptance` or `actions` (e.g. "under 500 words"),
     the same way a decision record is already short-form.
