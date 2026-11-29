@@ -328,7 +328,9 @@ class ClaudeCliAdapter(ProcessAdapter):
         prompt_text = packets_mod.worker_prompt(task, job, prompt_text)     # owner/diagnosis guidance, any prompt source
         rk = job.get("result_kind", "delivery")
         kind = rk if rk in packets_mod.NON_DELIVERY_KINDS else "delivery"
-        prompt_text += "\n\n" + handoff_instructions(run_dir, prior=resolve_handoff(layout, task.id, attempt_id, kind))
+        batch_hint = bool((routing(layout).get("claude") or {}).get("batch_tool_calls", False))
+        prompt_text += "\n\n" + handoff_instructions(run_dir, prior=resolve_handoff(layout, task.id, attempt_id, kind),
+                                                      batch_hint=batch_hint)
         if job.get("result_kind", "delivery") != "conversation":   # a one-shot chat turn has nothing to check between steps
             from .. import conversations as conversations_mod
             note = conversations_mod.owner_note_instructions(layout, run_dir)
@@ -353,7 +355,8 @@ class ClaudeCliAdapter(ProcessAdapter):
                 "executable": job.get("executable") or executable(layout), "result_kind": job.get("result_kind", "delivery"),
                 "add_dirs": job.get("add_dirs") or extra_dirs(layout, task, prof),
                 "bash_allow": list((routing(layout).get("claude") or {}).get("bash_allow") or []),
-                "effort_flag": bool((routing(layout).get("claude") or {}).get("supports_effort", True))}
+                "effort_flag": bool((routing(layout).get("claude") or {}).get("supports_effort", True)),
+                "autocompact_tokens": (routing(layout).get("claude") or {}).get("autocompact_tokens")}
 
     def default_brief(self, layout, task, run_dir) -> str:
         from .. import packets
@@ -367,16 +370,19 @@ class ClaudeCliAdapter(ProcessAdapter):
         worker's `--tools` list carries nothing that could run one, so what they put in its context was never a
         skill body -- only the short frontmatter description the CLI indexes per skill it knows about. A modest
         saving, then, and one fewer wrong turn on offer. A chat turn keeps them: that lane comes through here too,
-        and it is the owner asking a role a question, which is what the skills are for."""
+        and it is the owner asking a role a question, which is what the skills are for.
+        `--autocompact` is added only when `routing.yaml claude.autocompact_tokens` is set (absent otherwise, so
+        an unconfigured project behaves exactly as before the key existed)."""
         effort = ["--effort", spec["effort"]] if spec.get("effort_flag", True) else []
         skills = [] if spec.get("result_kind") == "conversation" else ["--disable-slash-commands"]
+        autocompact = ["--autocompact", str(spec["autocompact_tokens"])] if spec.get("autocompact_tokens") else []
         if spec.get("resume"):
             return [spec["executable"], "-p", "--resume", spec["resume"], "--model", spec["model"], "--tools", "",
                     "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
-                    "--output-format", "stream-json", "--verbose"]
+                    "--output-format", "stream-json", "--verbose", *autocompact]
         argv = [spec["executable"], "-p", "--model", spec["model"], *effort, "--tools", ",".join(spec["tools"]),
                 "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
-                "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"]]
+                "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"], *autocompact]
         allow = [t for t in spec["tools"] if t != "Bash" and not (spec.get("write_confined") and t in WRITE_TOOLS)]
         if spec.get("write_confined") and spec.get("write_scope"):      # review lane: writes only inside the scope
             # write_scope() has returned a list since an earlier fix, but a job record prepared before

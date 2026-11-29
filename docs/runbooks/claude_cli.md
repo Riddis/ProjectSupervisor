@@ -35,3 +35,6 @@
 - Diagnostics are matched only against stderr, `system`/`error` events and an `is_error` result — never against the
   model's ordinary answer.
 - `--effort` is gated by `routing.yaml claude.supports_effort`.
+- `--autocompact <tokens>` is added only when `routing.yaml claude.autocompact_tokens` is set (off by default); the
+  dispatched instructions carry one extra sentence asking for batched independent tool calls only when
+  `routing.yaml claude.batch_tool_calls` is true (off by default). Both are off until a project measures them.

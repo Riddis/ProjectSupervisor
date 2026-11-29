@@ -13,8 +13,10 @@ from .contract import atomic_json
 HANDOFF_LIMIT = 6000
 
 
-def instructions(out: Path, prior: str | None = None, reserve_percent: int = 10) -> str:
+def instructions(out: Path, prior: str | None = None, reserve_percent: int = 10, batch_hint: bool = False) -> str:
     prior_line = f"Read {prior} first and verify its claims against the referenced files. " if prior else ""
+    batch_line = (" When tool calls do not depend on each other, batch independent tool calls into one message "
+                  "rather than spending one turn per call." if batch_hint else "")
     return (
         "Continuity protocol: this is a fresh, NON-INTERACTIVE session (`claude -p`): nobody answers questions, no "
         "notification ever arrives, and every background task or child process you leave running is killed or "
@@ -34,6 +36,7 @@ def instructions(out: Path, prior: str | None = None, reserve_percent: int = 10)
         "blockers, next action — no transcript. If you stop before finishing, start HANDOFF.md with the line "
         "`CAPACITY HANDOFF: INCOMPLETE`. Read-only reviewers return the same concise handoff as prose before a "
         "final BLOCKED review JSON with empty findings (an interruption is not a finding)."
+        f"{batch_line}"
     )
 
 

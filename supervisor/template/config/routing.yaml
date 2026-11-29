@@ -121,6 +121,12 @@ claude:
   bash_allow: []                    # extra Bash permission rules for agent runs, e.g. ["Bash(npm *)", "Bash(docker compose *)"]
   add_dirs_by_cost: {}              # folders outside the repo a task's session may work in, per cost_category, e.g.
                                     # {local: ["../tools/renderer"]} (relative = from the project root); a role can also set add_dirs
+  # autocompact_tokens: null         # off by default; set a token count (e.g. 150000) to pass --autocompact <n>
+                                    # and bound context growth instead of letting it run to the window limit -
+                                    # measure on a few tasks before moving this default
+  # batch_tool_calls: false          # off by default; true adds one sentence to the dispatched instructions asking
+                                    # the model to batch independent tool calls into one message - measure on a
+                                    # few tasks before moving this default
 codex:                              # executable auto-discovered (PATH, %LOCALAPPDATA%\Programs\OpenAI\Codex)
   model: gpt-5-codex                # verify with the app-server model/list; the setup skill records what the account accepts
   sandbox: workspace-write          # default for builder roles; review roles get read-only
