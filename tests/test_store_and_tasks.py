@@ -7,6 +7,13 @@ from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 
 
+def test_store_re_exports_cannotkeep_for_migrations_py_to_catch():
+    """migrations.py writes `except store.CannotKeep`; if store.py ever drops the re-export, that line raises
+    AttributeError instead of catching anything, masking whatever real exception a migration step is handling."""
+    from supervisor._vendor.contract import CannotKeep
+    assert store.CannotKeep is CannotKeep
+
+
 def test_cas_concurrent_updates_lose_nothing(layout):
     p = layout.state / "counter.yaml"
     store.write_new(p, {"n": 0})
