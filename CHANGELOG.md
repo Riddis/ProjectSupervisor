@@ -72,7 +72,9 @@ else about taking this version changes.
   documented in `docs/TASK_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/runbooks/supervisor.md` and the shipped
   skills, matching the behaviour the CHANGELOG already recorded; no behaviour changes beyond the loader fix.
 
-- **Added: a lint gate.** CI now runs an error-classes-only lint selection as its own required job; the two
+- **Added: a lint gate.** CI now runs an error-classes-only lint selection as its own job (a job of its own,
+  not yet a context the base branch's own protection requires, which is a repository setting rather than a
+  change to this repository's files); the two
   scaffold folders (the project template and the plugin template) are excluded from the linter's own config
   discovery, which previously crashed outright on a templated `pyproject.toml` that is not valid TOML. The
   pre-existing findings this selection found (unused imports, redefinitions, unused variables, an f-string with
