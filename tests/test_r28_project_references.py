@@ -68,6 +68,12 @@ date-only `at` value, say) would be refused the same as a real citation. Nothing
 today only because this repository's own stores always write the full timestamp; if one ever wrote a bare date
 there, the fix is to write the timestamp the store already writes everywhere else, not to allow-list the site.
 
+A ninth shape names the record not by its filename, its id, its version or its date but by one of its own
+*section headings*, quoted in prose ("see \"<heading>\""). Held by `QUOTED_HEADING` and the same question the
+bare-filename shape asks: a quoted phrase after a word that points at a place to read is refused when that
+phrase occurs nowhere in this repository except at the citing site, and passes when it is a heading of a
+document this repository really holds.
+
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
 out-of-repository file (`SUPERVISOR_PROJECT_TERMS`, gate G1d), never in this repository, on the same rule this
@@ -248,15 +254,31 @@ NAMED_REVIEW = re.compile(
     + r"|\bprobes?\s+[a-z]\d+\b"
     + r"|the framework review)"
 )
-# A finding code pinned to a release ("0.1.0 G1", "0.2.0, F4", "0.3.0 R1", "0.3.0's M2"): the review of that
-# release is what numbered the finding, so the code can only be resolved inside a review document that lives in a
-# project's own history. A *bare, unhyphenated* code with no release attached (`F9`, `G1d`, `R4`, `M7`, and the
+# A finding code pinned to a release, in either word order ("0.1.0 G1", "0.2.0, F4", "0.3.0's M2", and the
+# reverse spelling the same pointer is written in just as often: "(G1, 0.1.0)", "G6, 0.2.0", "N6 (0.3.0)",
+# "(G1/G3/G5, 0.1.0)"): the review of that release is what numbered the finding, so the code can only be resolved
+# inside a review document that lives in a project's own history. Which side the version sits on says nothing
+# about whether the pointer can be followed, so the shape decides, not the order -- holding one order only is how
+# twenty of these survived a sweep that reported the shape clean.
+#
+# A *bare, unhyphenated* code with no release beside it (`F9`, `G1d`, `R4`, `M7`, and the
 # `test_f9_*.py`/`test_r28_*.py`/`test_c1_c2_*.py` file-naming convention `tests/test_file_naming.py` allows,
 # where a stable label is the one thing that does not go stale) is this repository's own shorthand for "the Nth
-# item of some past pass" and names no document at all; it is the release in front of it that makes it a pointer.
+# item of some past pass" and names no document at all; it is the release beside it that makes it a pointer.
 # The *hyphenated* families are a different thing and are held by `FINDING_ID` above with no release needed:
 # `R-20` and `C-1` are how a review document numbers a finding, so the hyphen, not the letter, is the line.
-RELEASE_FINDING_CODE = re.compile(r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*[A-Z]{1,2}-?\d+[a-z]?\b")
+#
+# This repository's own gate names (`G1`-`G7`, docs/BOUNDARY.md) are the reason the either-order shape matters
+# rather than a reason to carve them out: the gates and a project's own release-review labels share a spelling, so
+# "G6, 0.2.0" reads as a gate to anyone who follows it and lands somewhere unrelated -- worse than unfollowable.
+# The one place this framework legitimately writes a gate name beside a version of its own is the gate table's
+# "Since" column, and that is reworded to say the same thing in words rather than allow-listed, for the same
+# reason every other site here is: an allow-list entry is also a hiding place for the next citation.
+_FINDING_CODE = r"[A-Z]{1,2}-?\d+[a-z]?(?:/[A-Z]{1,2}-?\d+[a-z]?)*"
+RELEASE_FINDING_CODE = re.compile(
+    r"\b\d+\.\d+\.\d+(?:\.\d+)?(?:'s)?\s*,?\s*" + _FINDING_CODE + r"\b"
+    r"|\b" + _FINDING_CODE + r"\s*,?\s*\(?\d+\.\d+\.\d+(?:\.\d+)?\b"
+)
 
 # A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
 # document cannot resolve on its own: a step or phase pinned to a release ("2.8.0 step 14", "2.9.0's step 12" --
@@ -297,6 +319,23 @@ DATE_NOT_FILENAME = r"(?!\.[a-z]{2,4}\b)"
 DATE_RECORD = re.compile(
     r"(?i:\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r"[\s\S]{0,40}\d{4}-\d{2}-\d{2}\b(?!T\d)"
     r"|\d{4}-\d{2}-\d{2}\b(?!T\d)[\s\S]{0,40}\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r")"
+)
+
+# A ninth shape cites a document by one of its own section headings instead of by its filename, its id or its
+# date: a quoted phrase after a word that points at a place to read ("see", "under", "per", "named", "headed",
+# "titled", "section", "in"). It is held by the same question the bare-filename shape asks -- "is that text
+# anywhere in this repository?" -- and not by a list of headings: `QUOTED_HEADING` finds the quoted phrase and
+# `_scan` refuses it only when it occurs nowhere in the repository but at the citing site itself. A heading of a
+# document this repository really holds therefore passes untouched ("under \"Recovery plan refusal codes\" in
+# docs/TASK_CONTRACT.md", "under \"Needs your attention\"", a heading of a sibling document), while a heading
+# that exists only in a project's own release record resolves nowhere and is refused.
+#
+# The phrase must carry an internal space: a single quoted token in code is a string literal being compared,
+# matched or logged far more often than a citation (`for tid in "ABCDEFG"`, `is not named "delivery"`), and a
+# section heading is prose. That bound is why no allow-list is needed here; a one-word heading cited this way is
+# the shape's known blind spot, and is fixed by inspection like the other bare notations above.
+QUOTED_HEADING = re.compile(
+    r"(?i:\b(?:see|under|per|in|named|headed|titled|sections?)\s+\"([A-Za-z][^\"\n]*\s[^\"\n]{2,70})\")"
 )
 
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
@@ -400,6 +439,19 @@ def _tracked_basenames() -> set[str]:
 TRACKED_BASENAMES = _tracked_basenames()
 
 
+def _repo_text() -> str:
+    """Every scanned file's text, lowercased, as one blob -- the fact a `QUOTED_HEADING` citation is checked
+    against ("is that heading anywhere in this repository?"). This test's own file is not in it, so a citation
+    can never be excused by quoting the heading in the docstring that describes the shape."""
+    parts = []
+    for p in _repo_files():
+        try:
+            parts.append(p.read_text(encoding="utf-8").lower())
+        except (UnicodeDecodeError, OSError):
+            continue
+    return "\n".join(parts)
+
+
 def _own_section_numbers(path: Path, text: str) -> set[str]:
     """The section numbers this file itself defines: a prose document's own numbered headings. Empty for code --
     a module defines no numbered sections, so nothing in it can be a self-reference."""
@@ -434,6 +486,7 @@ def _changelog_unreleased_end_line() -> int:
 def _scan() -> list[str]:
     hits = []
     changelog_cutoff = _changelog_unreleased_end_line()
+    repo_text = _repo_text()
     for p in _repo_files():
         rel = p.relative_to(REPO_ROOT).as_posix()
         try:
@@ -473,6 +526,14 @@ def _scan() -> list[str]:
                 for m in STEP_PHASE_PLAN.finditer(line):
                     hits.append(f"{rel}:{no}: a numbered step or phase of a project-only plan, {m.group(0)!r}: "
                                 f"{line.strip()!r}")
+                for m in QUOTED_HEADING.finditer(line):
+                    heading = m.group(1).lower()
+                    # Resolvable when the heading is written somewhere other than this citation itself: the
+                    # citing line is in `repo_text` too, so its own occurrences are discounted first.
+                    if repo_text.count(heading) > line.lower().count(heading):
+                        continue
+                    hits.append(f"{rel}:{no}: a section heading no file here holds, {m.group(1)!r}: "
+                                f"{line.strip()!r}")
                 if not is_test_file:
                     for m in MD_TOKEN.finditer(line):
                         name = m.group(0).rsplit("/", 1)[-1]
@@ -508,9 +569,9 @@ def _scan() -> list[str]:
 def test_the_framework_repository_cites_no_other_project_history():
     """The framework repository never holds another project's files or information. A task id, a decision id, an
     inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
-    a phrase naming a specific past review round, a finding code pinned to a release, a numbered step or phase of
-    a project-only plan, a project-only record pinned to a bare date, or a named identity credited with a record,
-    found anywhere in
+    a phrase naming a specific past review round, a finding code pinned to a release in either word order, a
+    numbered step or phase of a project-only plan, a project-only record pinned to a bare date, a section heading
+    no document here holds, or a named identity credited with a record, found anywhere in
     this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
     and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
     only in that other project's own state -- never something this repository may cite as its own evidence.
