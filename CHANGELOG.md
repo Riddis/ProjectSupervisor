@@ -268,9 +268,13 @@ else about taking this version changes.
   own `src/models/`) is reported as an undeclared write instead of being invisible; the tool-managed trees that
   churn on their own wherever they sit (`__pycache__`, `.pytest_cache`, `.ruff_cache`, `node_modules`, `.git`,
   `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
-  a version, prints help, lists what it would run, or (ruff) exits 0 regardless of what it finds (`--exit-zero`,
-  `-e`) is refused as evidence outright, and a pytest re-run whose own summary reports no test actually run is
-  refused even where its exit code is 0. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
+  a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
+  ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`)
+  is refused as evidence outright, and a pytest re-run whose own summary reports no test actually run is refused
+  even where its exit code is 0. A check narrowed by its own configuration until nothing can fire — ruff's own
+  `--ignore` of the one code that would fire, or an equivalently empty `--select` — still passes as evidence
+  exactly as before: no flag list can tell that narrowing apart from an honest one, so this refusal does not
+  reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
   can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
   are refused even once `ruff check` itself matches. **Migration for an allow-list or a task's own
   `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
