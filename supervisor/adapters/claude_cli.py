@@ -362,16 +362,20 @@ class ClaudeCliAdapter(ProcessAdapter):
     def command(self, spec):
         """`dontAsk` auto-denies anything that would prompt, so every tool the role may use is pre-allowed explicitly
         (Edit/Write/WebFetch prompt by default); Bash only through the BASH_ALLOW patterns, never git mutations.
-        `--disable-slash-commands` keeps the project's own operator skills (each one also a slash command) out of
-        this session: they are written for an interactive, owner-run session, never for a dispatched worker, and
-        every one of them was otherwise loaded into every worker's context for nothing."""
+        `--disable-slash-commands` (the CLI's own one-line help for it: *disable all skills*) keeps the project's
+        own operator skills out of a dispatched worker. They are written for a session the owner drives, and a
+        worker's `--tools` list carries nothing that could run one, so what they put in its context was never a
+        skill body -- only the short frontmatter description the CLI indexes per skill it knows about. A modest
+        saving, then, and one fewer wrong turn on offer. A chat turn keeps them: that lane comes through here too,
+        and it is the owner asking a role a question, which is what the skills are for."""
         effort = ["--effort", spec["effort"]] if spec.get("effort_flag", True) else []
+        skills = [] if spec.get("result_kind") == "conversation" else ["--disable-slash-commands"]
         if spec.get("resume"):
             return [spec["executable"], "-p", "--resume", spec["resume"], "--model", spec["model"], "--tools", "",
-                    "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "dontAsk",
+                    "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
                     "--output-format", "stream-json", "--verbose"]
         argv = [spec["executable"], "-p", "--model", spec["model"], *effort, "--tools", ",".join(spec["tools"]),
-                "--strict-mcp-config", "--disable-slash-commands", "--permission-mode", "dontAsk",
+                "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
                 "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"]]
         allow = [t for t in spec["tools"] if t != "Bash" and not (spec.get("write_confined") and t in WRITE_TOOLS)]
         if spec.get("write_confined") and spec.get("write_scope"):      # review lane: writes only inside the scope

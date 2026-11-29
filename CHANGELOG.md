@@ -11,14 +11,16 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   artifacts and the paths it may touch; `CLAUDE.md` then repeated `AGENTS.md`'s whole body instead of pointing at
   it, so every worker loaded the same rules twice. `AGENTS.md` now says a projection is read only for the section
   the packet names, never whole and never first; `CLAUDE.md` is a one-line pointer at `AGENTS.md` plus a note
-  that nothing below it should repeat what that file already says. Separately, the `claude_cli` adapter's
-  `command()` now passes `--disable-slash-commands` (on both the ordinary and the `--resume` follow-up argv),
-  so a dispatched, non-interactive worker no longer loads every operator skill — each one also exposed as a
-  slash command, written for an interactive, owner-run session — into its own context; nothing about how an
-  interactive session runs changed. Last, the `task-author` skill and two role cards (Chief Architect, Senior PM)
-  now ask a contract, and a written record a session produces under it, to cite the section of a document it
-  needs rather than say "read it whole", and to give any written record (a decision, a diagnosis, a design note)
-  its own length budget.
+  that nothing below it should repeat what that file already says, and no role card sends its reader to a
+  projection either. Separately, the `claude_cli` adapter's `command()` now passes `--disable-slash-commands`
+  (on both the ordinary and the `--resume` follow-up argv) for a dispatched worker, so the project's operator
+  skills, written for a session the owner drives, are not available in one; a chat turn
+  (`result_kind: conversation`) comes through the same adapter and keeps them, and an interactive session never
+  reaches it at all. What that saves a worker is the frontmatter description the CLI indexes per skill, not a
+  skill body: no role's tool list carries a tool that could run one, so no body ever loaded. Last, the
+  `task-author` skill and two role cards (Chief Architect, Senior PM) now ask a contract, and a written record a
+  session produces under it, to cite the section of a document it needs rather than say "read it whole", and to
+  give any written record (a decision, a diagnosis, a design note) a length budget naming a number.
 
 - **Plugin API: `ProcessAdapter`, `Result`, `job_spec` and `submit_command`'s own doc corrected, not changed
   (editorial).** `docs/PLUGIN_API.md`'s sections for these four named a specific past review round or finding

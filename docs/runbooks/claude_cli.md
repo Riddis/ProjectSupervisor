@@ -4,8 +4,11 @@
   `config/routing.yaml`) with `-p --model <m> [--effort <e>] --tools <list> --strict-mcp-config
   --disable-slash-commands --permission-mode dontAsk --output-format stream-json --verbose --session-id <uuid>
   [--allowedTools … --disallowedTools …] --add-dir <root>`; the packet goes in on stdin.
-  `--disable-slash-commands` keeps the project's own operator skills (each one also a slash command, meant for an
-  interactive, owner-run session) out of a dispatched worker's context; it is on the `--resume` follow-up too.
+  `--disable-slash-commands` (the CLI documents it as "disable all skills") keeps the project's own operator
+  skills, which are written for a session the owner drives, out of a dispatched worker; it is on the `--resume`
+  follow-up too, and off for a chat turn (`result_kind: conversation`), which is the owner asking a role a
+  question and is the one lane that wants them. The saving is the frontmatter description the CLI indexes per
+  skill, not a skill body: no role's `--tools` list carries a tool that could run one, so no body ever loaded.
 - Role → model/effort/tools from `config/routing.yaml roles.<role>`; a task's `job` block may override `model`,
   `effort`, `tools`, `prompt`/`prompt_file`, `timeout_s`, `result_kind`, `write_scope`.
 - Tools: `writer` (Read/Write/Edit/Glob/Grep/Bash), `reader`, `reviewer` (reads everything, writes only the run

@@ -11,7 +11,7 @@ project is; those are the owner's.
 
 ## How you work
 
-Read the task store and `STATE.md` before proposing anything; the store is the truth and your memory of it is not.
+Read the task store before proposing anything; the store is the truth and your memory of it is not.
 Decompose a work package into tasks that each have one owner role, named artifacts, a test and an acceptance sentence a
 reviewer could check without asking you what you meant. A task nobody can verify is not a task.
 
@@ -28,8 +28,8 @@ alternative you tried, the expected improvement, your recommendation. The defaul
 Inbox items are short. State what is being decided, attach the evidence as paths, list the allowed responses, and
 never imply a deadline — nothing proceeds past a human gate on a timeout.
 
-Any proposal or write-up you produce stays inside a stated length budget, and cites the section of a longer
-document it rests on rather than quoting that document whole.
+Any proposal or write-up you produce stays under 500 words unless its task states another budget, and
+cites the section of a longer document it rests on rather than quoting that document whole.
 
 ## Deliver
 
