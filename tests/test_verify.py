@@ -342,6 +342,53 @@ def test_ruff_add_noqa_is_refused_and_leaves_the_file_untouched(layout):
     assert mod.read_bytes() == before
 
 
+def test_ruff_show_files_and_show_settings_check_nothing_and_are_refused(layout):
+    """`--show-files` and `--show-settings` are ruff's own "list what I would run" and "print configuration"
+    modes - the same class pytest's `--collect-only` is already refused as - and check nothing about the package
+    they are pointed at. Each must be refused, naming its own flag, exactly as the file-rewriting and
+    always-0-exit forms already are."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    for flag, command in (("--show-files", "ruff check --show-files pkg"),
+                          ("--show-settings", "ruff check --show-settings pkg")):
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        detail = str(outcome.report["tests"])
+        assert flag in detail, command
+
+
+def test_ruff_show_files_and_show_settings_are_refused_for_their_own_flag(layout):
+    """The refusal must read as a no-evidence flag, not as the allow-list miss a command simply outside
+    `ALLOWED_TEST_COMMANDS` gets - the two messages differ, and a reviewer reads the message to tell a mode that
+    checks nothing apart from one that was merely mis-spelled or never allow-listed."""
+    for flag, command in (("--show-files", "ruff check --show-files ."), ("--show-settings", "ruff check --show-settings .")):
+        assert verify.permitted(command, verify.ALLOWED_TEST_COMMANDS) is False, command
+        make_task(layout, f"T-{flag.strip('-')}")
+        task = tasks.load(layout, f"T-{flag.strip('-')}")
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        detail = str(outcome.report["tests"])
+        assert flag in detail, command
+        assert "allowed_test_commands" not in detail, command
+
+
+def test_ruff_statistics_with_an_honest_select_still_runs_and_fails(layout):
+    """A control beside the two refusals above: `--statistics` narrows nothing and names no no-evidence token,
+    so a declared check carrying it still runs and still reports the finding in the package it was pointed at."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --statistics --select F pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
 def test_nested_venv_and_git_dirs_are_still_pruned_at_any_depth(layout):
     """`.venv` and `.git` churn on their own while an attempt runs, the same property that keeps the four tool-
     cache names pruned at any depth; moving the project-level names (`state`, `models`, ...) to root-only must
