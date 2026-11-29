@@ -2050,6 +2050,7 @@ class Supervisor:
                 self.dispatch_conversations()
                 self.settle()                                             # synchronous adapters finish at once
                 self.request_approvals()
+                escalation_mod.route_approval_answers(self)
                 self.request_owner_decisions()
                 self.resume_plans()                                       # a crashed or stalled plan finishes here
                 self.preflight_backfill()                                 # the preflight's own one-time sweep

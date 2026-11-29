@@ -26,7 +26,7 @@ from . import policy, routing_config, scheduler, store
 from . import tasks as tasks_mod
 from ._vendor.contract import atomic_json, read_json
 from .locks import FileLock
-from .models.task import ALLOWED, Task, TaskStatus
+from .models.task import ALLOWED, ApprovalResponse, HumanApproval, Task, TaskStatus
 from .paths import Layout
 
 ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "worker run failed repeatedly",
@@ -360,6 +360,47 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
         # gate refuses it at launch time; this note says why, at queue time, so the owner is not left guessing.
         tasks_mod.add_note(layout, task.id, f"{rec['attempt_id']}: revision queued; waiting on {dep}", actor="escalation")
     return rec
+
+
+def route_approval_answers(supervisor) -> None:
+    """A MODIFY/REDO/REJECT owner answer on an approval already left a non-ACCEPT ApprovalRecord and moved the
+    task to IN_PROGRESS (`inbox.apply_approval` records it, `tasks.advance` moves it) — neither of that
+    function's two callers (the queued `inbox.answer` command, which runs with no supervisor to dispatch with;
+    this loop's own self-heal of an already-answered item) launches anything further. This does, once a turn,
+    for every task whose current digest carries one:
+
+    a request for a change takes exactly the revision route a reviewer's own REVISE already takes
+    (`dispatch_revision`, the owner named as its source and the note as its detail, quoted verbatim in the next
+    brief) — charged to none of `record_failure`'s substance/infra/stall/total budget, since the owner already
+    decided this is worth another try; that budget exists to cap the automatic loop, not an explicit human
+    answer. A REJECT is a verdict on the approach, not a list of repairs: it holds the task for the owner
+    instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is — excluded from the
+    stall sweep and from `why_not_runnable` by `task.held` itself, never left IN_PROGRESS with nothing in
+    flight. Both outcomes are decided once per digest, durably, before the side effect that acts on it: a
+    crash in between is a no-op on replay, same as every other decision this module records."""
+    layout = supervisor.layout
+    for task in tasks_mod.load_all(layout).values():
+        if task.human_approval == HumanApproval.none or task.held:
+            continue
+        digest = task.delivery.digest
+        if not digest:
+            continue
+        live = [a for a in task.delivery.approvals if a.digest == digest and not a.superseded]
+        if not live or live[-1].response == ApprovalResponse.ACCEPT:
+            continue
+        event = f"approval:{digest}"
+        state = _load(layout, task.id)
+        if event in state["events"]:
+            continue
+        answer = live[-1]
+        note = answer.note or f"owner answered {answer.response.value} on the approval"
+        reject = answer.response == ApprovalResponse.REJECT
+        state["events"][event] = {"action": "hold" if reject else "retry", "at": store.now_iso(), "event": event}
+        _save(layout, task.id, state)
+        if reject:
+            tasks_mod.hold(layout, task.id, actor="owner", note=note)
+        else:
+            dispatch_revision(supervisor, task, "owner", note, False, event=event)
 
 
 def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> dict:
