@@ -1033,7 +1033,7 @@ def _check_preconditions(layout: Layout) -> None:
     from . import runtime as runtime_mod
     status = runtime_mod.read(layout).get("status")
     if status == "RUNNING":
-        raise MigrationError(f"the runtime status is RUNNING: stop the loop before applying the attempts migration")
+        raise MigrationError("the runtime status is RUNNING: stop the loop before applying the attempts migration")
 
 
 def _load_mapping(mapping_path: Path | str | None) -> dict[str, dict]:

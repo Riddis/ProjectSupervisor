@@ -22,7 +22,7 @@ import sys
 import yaml
 
 from supervisor import inbox as inbox_mod
-from supervisor import plans, store
+from supervisor import plans
 from supervisor import tasks as tasks_mod
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task

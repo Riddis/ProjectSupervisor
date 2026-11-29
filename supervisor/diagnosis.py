@@ -29,7 +29,6 @@ import re
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
 
 from . import inbox as inbox_mod
 from . import jobs as jobs_mod

@@ -11,7 +11,7 @@ import json
 import pytest
 import yaml
 
-from supervisor import diagnosis, escalation, inbox, jobs, plans, store, tasks
+from supervisor import diagnosis, escalation, inbox, jobs, plans, tasks
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
@@ -78,7 +78,8 @@ def test_a_normalised_proposal_applies_with_no_owner_item(layout):
     assert escalation.current_grant(layout, "T") == 1
 
 
-def test_a_refused_proposal_gets_exactly_one_more_session_of_the_same_job(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_refused_proposal_gets_exactly_one_more_session_of_the_same_job(layout):
     stopped(layout)
     original = diag_rec(layout)
     out = defer(layout, rec=original, **out_of_scope_proposal())
@@ -96,7 +97,8 @@ def test_a_refused_proposal_gets_exactly_one_more_session_of_the_same_job(layout
     assert seen_causes <= {None, "diagnose", "continuation"}     # no new cause value anywhere in the tree
 
 
-def test_the_correction_sessions_own_brief_carries_only_the_frozen_evidence_the_refused_plan_and_its_refusals(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_the_correction_sessions_own_brief_carries_only_the_frozen_evidence_the_refused_plan_and_its_refusals(layout):
     stopped(layout)
     original = diag_rec(layout, diag_source="verification", diag_detail="the parser rejected valid input")
     defer(layout, rec=original, **out_of_scope_proposal())
@@ -114,7 +116,8 @@ def test_the_correction_sessions_own_brief_carries_only_the_frozen_evidence_the_
     assert continuation is not None
 
 
-def test_a_corrected_plan_validates_and_proceeds(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_corrected_plan_validates_and_proceeds(layout):
     stopped(layout)
     original = diag_rec(layout)
     defer(layout, rec=original, **out_of_scope_proposal())
@@ -131,7 +134,8 @@ def test_a_corrected_plan_validates_and_proceeds(layout, fake_claude):
     assert len(diag_records(layout)) == 2, "a second correction is never attempted"
 
 
-def test_a_twice_refused_plan_reaches_the_owner_with_both_versions_and_never_offers_apply_plan(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_twice_refused_plan_reaches_the_owner_with_both_versions_and_never_offers_apply_plan(layout):
     stopped(layout)
     original = diag_rec(layout)
     defer(layout, rec=original, **out_of_scope_proposal())
@@ -206,7 +210,8 @@ def test_a_correction_lane_with_no_registered_adapter_reaches_the_owner_once_ref
     assert len(diag_records(layout)) == 1, "no correction session was ever dispatched"
 
 
-def test_route_plan_to_owner_is_idempotent_like_plans_own_owner_routes(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_route_plan_to_owner_is_idempotent_like_plans_own_owner_routes(layout):
     """`_route_plan_to_owner` follows the dedup_key + owner_item convention `plans._open_owner_choice` already
     uses for a plan's own owner item: a replay returns the SAME item instead of opening a second one."""
     stopped(layout)
@@ -278,7 +283,8 @@ def test_a_proposer_exception_inside_defer_becomes_a_visible_owner_item_not_a_lo
     assert t.status == TaskStatus.BLOCKED            # not silently released; the owner item is the visible stop
 
 
-def test_a_proposer_exception_during_the_correction_session_also_reaches_the_owner(layout, monkeypatch, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_proposer_exception_during_the_correction_session_also_reaches_the_owner(layout, monkeypatch):
     """The same guard on `revise()`'s own call, the correction-session half of `_defer_plan`."""
     stopped(layout)
     original = diag_rec(layout)

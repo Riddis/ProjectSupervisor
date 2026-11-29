@@ -5,7 +5,6 @@ framework review's "Compatibility shims that a migration already covers"), and t
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 
 import pytest

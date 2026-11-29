@@ -146,7 +146,7 @@ def test_attempts_table_groups_by_attempt_and_shows_a_kind_column_old_shape(layo
     page = auth_client.get("/tasks/T0-11").text
     assert "<th>Kind</th>" in page
     assert "delivery" in page and "verify" in page
-    assert f"T0-11.a1" in page and f"T0-11.a2" in page         # job ids still drive the open-run-dir forms
+    assert "T0-11.a1" in page and "T0-11.a2" in page           # job ids still drive the open-run-dir forms
     assert "Attempt 2" not in page                             # a2 is a verify job, not a second delivery attempt
     assert "Job T0-11.a2" in page
 

@@ -197,7 +197,7 @@ def test_import_is_idempotent(layout, tmp_path):
 
 
 def test_cross_process_lock(layout):
-    import subprocess, sys, time
+    import subprocess, sys
     code = ("import sys,time; sys.path.insert(0, %r); from supervisor.locks import FileLock; "
             "l=FileLock(%r, owner='other').acquire(); print('held', flush=True); time.sleep(3)") % (str(layout.root.parent / "x"), str(layout.lock))
     import pathlib

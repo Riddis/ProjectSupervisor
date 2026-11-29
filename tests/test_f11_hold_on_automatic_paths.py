@@ -25,14 +25,16 @@ Hold history entry is never overwritten, and `sweep_stalled` correctly leaves it
 import time
 from unittest.mock import patch
 
-from supervisor import diagnosis, escalation, gate, jobs, tasks
+import pytest
+
+from supervisor import diagnosis, gate, jobs, tasks
 from supervisor.adapters import REGISTRY
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 from tests.test_exception_route_and_checkpoints import diag_records, fake_claude  # noqa: F401
-from tests.test_f9_owner_hold_identity import _answer, _hold, _history
+from tests.test_f9_owner_hold_identity import _answer, _hold
 
 
 def _notes(layout, tid):
@@ -140,7 +142,8 @@ def test_requeue_still_queues_a_held_tasks_continuation_but_says_so_in_a_note(la
 # ------------------------------------------------------------------ the full interleaving, end to end
 
 
-def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_started(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_started(layout):
     """Production port of round 5's `held_then_launch` probe: the owner Holds an IN_PROGRESS task through the
     real `/hold` route while its delivery is RUNNING; the delivery reports a capacity DEFERRED through production
     `requeue()`; the continuation's deferral window resets and production `launch()` runs it; the chain then
@@ -198,7 +201,8 @@ def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_
     assert task.history[-1]["to"] == "BLOCKED" and task.history[-1]["by"] == "owner-ui"
 
 
-def test_an_unheld_recovery_window_is_unaffected(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_an_unheld_recovery_window_is_unaffected(layout):
     """The unheld control for the same shape of chain: an ordinary (never held) capacity-exhaustion chain still
     caps, dispatches a manager and reaches READY exactly as F6/F9 left it."""
     make_task(layout, "T")

@@ -7,8 +7,6 @@ task lock. Nothing calls it yet — this file is the proof that it works before 
 """
 from __future__ import annotations
 
-import pytest
-
 from supervisor import jobs as jobs_mod
 from supervisor import tasks as tasks_mod
 from supervisor.models.task import Task

@@ -226,7 +226,6 @@ def test_crashed_requeue_is_repaired(layout):
 
 
 def test_max_turns_is_failure_not_limit(layout, tmp_path):
-    from supervisor.adapters import claude_cli
     ad = REGISTRY["claude_cli"]
     ctask(layout)
     spec = ad.prepare(layout, tasks.load(layout, "C"), "C.a1")

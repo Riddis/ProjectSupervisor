@@ -130,8 +130,7 @@ def test_repo_scan_runs_for_an_exclusive_task(layout):
 
 
 def test_dispatch_takes_a_snapshot_for_every_writing_job(layout, monkeypatch):
-    from supervisor.adapters import process as procad
-    t = claude_task(layout, "T")                               # no owned_paths → exclusive → snapshot
+    claude_task(layout, "T")                                    # no owned_paths → exclusive → snapshot
     sup = Supervisor(layout, sleep_s=0)
     monkeypatch.setitem(REGISTRY, "claude_cli", REGISTRY["process"])
     tasks._update(layout, "T", lambda d: d.__setitem__("job", {"adapter": "claude_cli", "argv": [sys.executable, "-c", "pass"]}))

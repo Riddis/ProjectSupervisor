@@ -37,7 +37,7 @@ def _write_routing(layout, doc: dict) -> None:
 def test_description_is_removed_nothing_reads_it_and_an_old_file_still_loads_with_a_warning(tmp_path):
     lay = testing.project(tmp_path)
     _write_project_yaml(lay, {"name": "proj", "description": "what this project is"})
-    doc = project.load(lay)                              # loads, no exception
+    project.load(lay)                                     # loads, no exception
     assert "description" not in project.DEFAULTS
     check = doctor.check_project(lay)
     assert check.ok

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import psutil
 
-from supervisor import jobs, leases, tasks, testing
+from supervisor import jobs, leases, testing
 from supervisor.adapters.base import Adapter, Result
 from supervisor.loop import Supervisor
 from tests.conftest import make_task

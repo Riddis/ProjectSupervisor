@@ -9,7 +9,7 @@ import ast
 import tomllib
 from pathlib import Path
 
-from supervisor import plugins, policy, project, tasks
+from supervisor import plugins, project, tasks
 from supervisor.adapters.base import Result
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task

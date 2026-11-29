@@ -4,6 +4,7 @@
 # required checks on main through branch protection, so a pull request that fails one cannot merge.
 # A local run gives the same verdict:
 #   python -m supervisor.boundary        python -m supervisor.api_contract check        python -m pytest -q
+#   ruff check --select F .
 name: ci
 
 on:
@@ -51,6 +52,23 @@ jobs:
         run: python -m pip install -e ".[ui]"
       - name: supervisor.api_contract check (against the last release tag)
         run: python -B -m supervisor.api_contract check
+
+  lint:
+    # The error classes only (unused imports, redefinitions, unused variables, and their neighbours in the same
+    # pyflakes family) - not every style rule ruff knows, so a contributor's formatting taste never blocks a merge.
+    name: lint (ruff, error classes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: install
+        run: python -m pip install "ruff>=0.5"
+      - name: ruff check --select F
+        run: ruff check --select F .
 
   suite:
     name: G3 suite (${{ matrix.os }})

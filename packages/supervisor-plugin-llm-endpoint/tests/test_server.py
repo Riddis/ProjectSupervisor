@@ -140,7 +140,7 @@ def test_run_acquires_the_lease_starts_the_child_and_stops_on_idle(tmp_path, fak
 def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_health):
     lease_file = tmp_path / "lease" / "gpu.lease"
     root = tmp_path / "proj"
-    lay = testing.project(root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "demo"}}}})
+    testing.project(root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "demo"}}}})
     other_root = tmp_path / "other"
     other_lay = testing.project(other_root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "other"}}}})
     cfg = {"base_url": fake_health, "health_path": "/health", "start_timeout_s": 5, "idle_stop_s": 60,

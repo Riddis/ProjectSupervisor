@@ -1,7 +1,7 @@
-import json, os, subprocess, sys, time
+import json, sys, time
 import pytest
 
-from supervisor import commands, diagnosis, inbox, jobs, runtime, store, tasks, testing
+from supervisor import commands, diagnosis, inbox, jobs, runtime, tasks, testing
 from supervisor.adapters import python as pyad
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
@@ -71,7 +71,7 @@ def test_python_graph_completes_in_order(layout):
 
 def test_crash_before_submit_redispatches_same_attempt(layout):
     ptask(layout, "A")
-    sup = Supervisor(layout, sleep_s=0)
+    Supervisor(layout, sleep_s=0)
     task = tasks.load(layout, "A")
     from supervisor.adapters import REGISTRY
     spec = REGISTRY["python"].prepare(layout, task, "A.a1")
@@ -249,7 +249,7 @@ def test_direct_command_when_no_loop(layout):
 
 def test_crash_between_submit_and_submitted_record_adopts_not_duplicates(layout, monkeypatch):
     proc_task(layout, "P", seconds=1.5)
-    sup = Supervisor(layout, sleep_s=0)
+    Supervisor(layout, sleep_s=0)
     task = tasks.load(layout, "P")
     from supervisor.adapters import REGISTRY
     spec = REGISTRY["process"].prepare(layout, task, "P.a1")

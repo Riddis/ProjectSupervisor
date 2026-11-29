@@ -1,4 +1,4 @@
-import pathlib, shutil, sys
+import pathlib, sys
 sys.dont_write_bytecode = True   # bytecode from the Linux dev VM must never be reused on Windows (and vice versa)
 import os, tempfile
 os.environ.setdefault("SUPERVISOR_UPDATE_CHECK", "0")   # no origin fetches (network, git subprocesses) from the suite

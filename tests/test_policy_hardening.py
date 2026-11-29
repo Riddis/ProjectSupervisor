@@ -1,17 +1,13 @@
 """The policy boundary, hardened: fail-closed credential scanning, numeric credentials, key-aware redaction and
 the screening of a log record's actor and event. Complements tests/test_policy.py."""
-import importlib
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from supervisor import packets, policy, tasks
-from supervisor.adapters import REGISTRY, claude_api
-from supervisor.adapters.process import scrub_env
 from tests.conftest import make_task
 
 # A key-shaped string (matches policy's anthropic pattern) and a value that looks like nothing at all: the

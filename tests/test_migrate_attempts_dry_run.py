@@ -12,7 +12,6 @@ same store), so the fixture is the shape a real, un-migrated store carries, not 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 import yaml

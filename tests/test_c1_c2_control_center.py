@@ -17,7 +17,6 @@ from fastapi.testclient import TestClient
 
 from supervisor import jobs as jobs_mod
 from supervisor import store
-from supervisor import tasks as tasks_mod
 from supervisor.ui.app import create_app
 from supervisor.ui.sse import tail_file
 from tests.test_r09_turn_snapshot import _build_scale_fixture

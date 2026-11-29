@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from supervisor import checkpoint, diagnosis, escalation, gate, inbox, jobs, runtime, store, tasks, verify
+from supervisor import checkpoint, diagnosis, escalation, gate, inbox, jobs, runtime, store, tasks
 from supervisor.adapters import REGISTRY, python as pyad
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor

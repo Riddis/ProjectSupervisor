@@ -108,7 +108,7 @@ def test_issue_resolve_refuses_a_contained_record_that_is_not_shaped_like_an_iss
     open/resolved `status`) — the write must still be refused on identity/type, not just on the path string."""
     layout.issues.mkdir(parents=True, exist_ok=True)
     bogus = layout.issues / "I-500.yaml"
-    before = store.write_new(bogus, {"id": "I-500", "note": "not an issue", "status": "NOT_STARTED"})
+    store.write_new(bogus, {"id": "I-500", "note": "not an issue", "status": "NOT_STARTED"})
     before_bytes = bogus.read_bytes()
     out = commands.submit_or_apply(layout, "issue.resolve",
                                    {"issue_id": "I-500", "resolution": "probe only"}, actor="probe-reviewer")

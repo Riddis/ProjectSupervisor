@@ -166,8 +166,6 @@ def _manifest_paths(store: Path, alias: str) -> list[Path]:
 
 
 def check_ollama(layout: plugin.Layout) -> plugin.Check:
-    import requests
-
     try:
         cfg = local_llm_config(layout)
     except plugin.PluginError as exc:
