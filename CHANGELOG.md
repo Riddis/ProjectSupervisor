@@ -5,18 +5,6 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## 2.10.0 — 2026-11-29
 
-- **A REVISE round can be imported again, and a phase handover states its own guard explicitly.** The writer
-  rule that lets only the owner write a literal `argv` used to block every round file's own created rows, which
-  carry one, from importing at all once a review sent a round back. A round file's own `job` key is now checked
-  against a narrower rule — only a plannable template reference, or a lane pin already declared in the
-  project's own routing configuration — against ten named refusals, then imported as a *derived* seed built
-  from them, never the round file's own literal shape, under its own distinct owner channel. A `--check` mode
-  runs every refusal plus the derived build with nothing queued, as a planning task's own evidence. A phase
-  handover's own seed is refused outright if any row carries a `job` key at all (such rows stay an
-  owner-attended import through the ordinary seed-import path), and a handover's recommendation file is now
-  refused unless it names, as a whole word, the gate it claims to pass — rather than being accepted by proxy
-  for naming any gate at all.
-
 - **Fixed: a worker that reported a structural failure the ordinary budget cannot fix was retried blind, a
   deterministic job's own decided failure was treated as a lost process, and a crash during a job's own
   recovery buried its real error.** A second consecutive worker-reported failure now escalates immediately,
