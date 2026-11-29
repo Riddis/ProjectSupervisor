@@ -277,6 +277,68 @@ def test_a_pytest_run_that_reports_no_test_is_refused_even_at_exit_0(layout, mon
     assert outcome.ok is False
 
 
+def test_an_all_skipped_pytest_module_is_refused_as_no_evidence(layout):
+    """A module every test of which skips exits 0 and used to report its own count of skips (`"1 skipped"`),
+    which the check counted as a run; it must instead read that no test actually passed or failed, and refuse the
+    command with the same "test runner reported no test run" message a clean-exit, nothing-collected command
+    already gets."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_all_skip.py",
+                           "import pytest\npytestmark = pytest.mark.skip(reason='probe')\n\n"
+                           "def test_one():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
+def test_one_pass_beside_three_skips_is_still_accepted(layout):
+    """Control: a module is not refused merely for containing a skip - only a run whose summary shows no pass
+    and no failure at all is."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_mixed_skip.py",
+                           "import pytest\n\n"
+                           "def test_pass():\n    assert True\n\n"
+                           "@pytest.mark.skip(reason='probe')\ndef test_skip_one():\n    assert False\n\n"
+                           "@pytest.mark.skip(reason='probe')\ndef test_skip_two():\n    assert False\n\n"
+                           "@pytest.mark.skip(reason='probe')\ndef test_skip_three():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+
+
+def test_a_failing_pytest_run_is_still_a_failure_not_a_no_evidence_refusal(layout):
+    """Control: the no-evidence refusal only ever applies to a clean exit (`code == 0`); a run that actually
+    fails must stay a declared-test failure, reported with its own exit code, never relabelled as "no test run"."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_fail_control.py", "def test_no():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    detail = str(outcome.report["tests"])
+    assert "no test run" not in detail
+    assert any(r.get("exit_code") not in (0, None) for r in outcome.report["tests"])
+
+
+def test_an_all_skipped_selection_inside_a_module_with_a_passing_test_is_refused_on_the_runs_own_summary(layout):
+    """A `-k` selection that matches only the skipped test in a module that also has a passing one must be
+    judged on this run's own summary, not on what the rest of the file contains - refused exactly as a wholly
+    skipped module is."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    base = _pytest_file(layout, "t_select_skip.py",
+                        "import pytest\n\n"
+                        "def test_pass():\n    assert True\n\n"
+                        "@pytest.mark.skip(reason='probe')\ndef test_skip_only():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": base + " -k test_skip_only", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
 def test_bare_ruff_is_refused_but_its_check_form_still_passes(layout):
     """`ruff` with no subcommand can format or fix instead of only checking; the allow-list drops it while
     keeping the `check` form it was standing in for."""
@@ -424,6 +486,38 @@ def test_a_real_unittest_discovery_that_finds_nothing_is_refused_even_at_exit_0(
     outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
                             require_tests=True)
     assert outcome.ok is False
+
+
+def test_an_all_skipped_unittest_module_is_refused_as_no_evidence(layout):
+    """The same shape through the other runner: every test in the module skips, `unittest.main()`'s own summary
+    ("Ran N tests ... OK (skipped=N)") reports the same count of skips as tests run, and exits 0 - "Ran N tests"
+    alone is not enough; the check must read that none of the N actually passed or failed."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "t_all_skip_ut.py").write_text(
+        "import unittest\n\nclass T(unittest.TestCase):\n"
+        "    @unittest.skip('probe')\n    def test_one(self):\n        self.fail()\n",
+        encoding="utf-8")
+    command = f"{sys.executable} -m unittest t_all_skip_ut"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
+def test_one_pass_beside_one_skip_in_unittest_is_still_accepted(layout):
+    """Control, the unittest side of the same boundary: a module is not refused merely for containing a skip."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "t_mixed_skip_ut.py").write_text(
+        "import unittest\n\nclass T(unittest.TestCase):\n"
+        "    def test_pass(self):\n        pass\n\n"
+        "    @unittest.skip('probe')\n    def test_skip(self):\n        self.fail()\n",
+        encoding="utf-8")
+    command = f"{sys.executable} -m unittest t_mixed_skip_ut"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
 
 
 def test_no_evidence_token_refusal_names_the_offending_token(layout):
