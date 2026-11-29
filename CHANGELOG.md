@@ -9,11 +9,12 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
 nothing extra. Three entries below carry their own **Migration** note, and none of the three is a step
 `supervisor migrate` runs or could run — each asks a project to change something it owns itself: how it creates
-a task or scopes one, and how its own verification allow-list (or a task's own declared `checks`/`tests`)
-spells a `ruff` or a `unittest` command. Read those three notes if a project's own configuration or task text
-names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`, `python -m unittest`, a task created
-directly at a status only a delivery or a review can reach, or a write scope outside the project root; nothing
-else about taking this version changes.
+a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
+`ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
+project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`,
+`python -m unittest`, a declared test command that is a module every test of which skips on the platform it runs
+on, a task created directly at a status only a delivery or a review can reach, or a write scope outside the
+project root; nothing else about taking this version changes.
 
 - **Fixed: a worker that reported a structural failure the ordinary budget cannot fix was retried blind, a
   deterministic job's own decided failure was treated as a lost process, and a crash during a job's own
