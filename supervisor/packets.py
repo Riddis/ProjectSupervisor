@@ -503,7 +503,7 @@ def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
 
 
 def mark_owner_note(note: str) -> str:
-    """A human's note as a `cap_detail` detail: every non-blank line marked, not only the first, because the
+    """An owner's note as a `cap_detail` detail: every non-blank line marked, not only the first, because the
     mandatory test reads one line at a time — mark only the opening line and the rest of a pasted paragraph is
     still the droppable part of it. The marker stays in the text the worker reads, the way the report line's
     does: it says whose words these are."""
