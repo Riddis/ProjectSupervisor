@@ -487,3 +487,102 @@ def test_owner_reject_ends_as_a_visible_owner_stop_not_in_progress_with_nothing_
     assert not sup.calls, "a REJECT is a verdict on the approach, not a list of repairs — no revision is dispatched"
     # the stall sweep's own convention for an owner's deliberate stop: `held` excludes it outright
     assert t.held.get("by") == "owner"
+
+
+# ---- a dispatch this turn could not land must not be recorded as done ----
+#
+# The first routing fix recorded the decision, then called dispatch_revision and threw its return value away.
+# `dispatch_revision` returns {"skipped": ...} whenever another delivery attempt of this task is already open —
+# a human-lane delivery still open while it waits on this very owner, a gate hold, or the same turn
+# scheduler.plan() already dispatched one. Because the event was already in state["events"], the next turn's
+# sweep saw it and skipped straight past it, forever: the owner's note never reached a worker.
+
+def test_a_dispatch_that_cannot_land_this_turn_still_lands_on_a_later_one(layout):
+    item = _ready_for_approval(layout)
+    jobs_mod.write(layout, {"attempt_id": "T.a1", "task_id": "T", "phase": "RUNNING", "spec": {"kind": "delivery"}})
+    commands_mod.submit(layout, "inbox.answer",
+                        {"item_id": item["id"], "response": "MODIFY", "note": "rename the output file"},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert not sup.calls, "a second open delivery attempt means dispatch_revision could not launch one yet"
+    assert escalation.event_outcome(layout, "T", f"approval:{DIGEST}") == "pending", \
+        "a dispatch that could not land must not be marked done, or the note is lost for good"
+
+    jobs_mod.write(layout, {"attempt_id": "T.a1", "task_id": "T", "phase": "DONE", "spec": {"kind": "delivery"}})
+    escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+    job = scheduler.job_spec(sup.calls[0]["task"])
+    assert "rename the output file" in job.get("prompt", "")
+    assert escalation.event_outcome(layout, "T", f"approval:{DIGEST}") == "routed"
+
+    # a third turn (the open attempt long gone, the decision already routed) dispatches nothing further
+    escalation.route_approval_answers(sup)
+    assert len(sup.calls) == 1
+
+
+# ---- neither side effect may raise into the loop ----
+#
+# `tasks.hold` raises TaskError on a transition BLOCKED does not allow (COMPLETE allows none; CANCELLED allows
+# only NOT_STARTED) — exactly the state of a task the owner REJECTed and someone then cancelled or
+# force-completed. `packets.revision_brief` raises PolicyViolation on owner-authored note text that trips the
+# packet screener. Both must end the way `_apply`/`refuse_packet` already end them for every other failure
+# source, never as an uncaught exception out of the loop's own turn.
+
+def test_a_reject_on_a_task_since_cancelled_leaves_a_note_not_a_raise(layout):
+    _ready_for_approval(layout)
+    decision = {"action": "hold", "event": "approval:x", "note": "wrong approach entirely"}
+    state = escalation._load(layout, "T")
+    state["events"]["approval:x"] = decision          # the decision record() itself already makes durable
+    escalation._save(layout, "T", state)
+    tasks.set_status(layout, "T", "CANCELLED", actor="owner", note="cancelled by the owner")
+    sup = FakeSupervisor(layout)
+    escalation._apply_approval_answer(sup, tasks.load(layout, "T"), decision)   # must not raise TaskError
+    t = tasks.load(layout, "T")
+    assert t.status == TaskStatus.CANCELLED
+    assert any("wrong approach entirely" in n.get("note", "") for n in (t.notes or []))
+    assert escalation.event_outcome(layout, "T", "approval:x") == "routed"
+
+
+def test_a_modify_whose_revision_packet_is_refused_ends_blocked_not_raised(layout, monkeypatch):
+    from supervisor import packets as packets_mod, policy
+
+    item = _ready_for_approval(layout)
+    commands_mod.submit(layout, "inbox.answer",
+                        {"item_id": item["id"], "response": "MODIFY", "note": "tweak it"},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+
+    def _refuse(*a, **kw):
+        raise policy.PolicyViolation("a matched pattern")
+    monkeypatch.setattr(packets_mod, "revision_brief", _refuse)
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)       # must not raise PolicyViolation
+    t = tasks.load(layout, "T")
+    assert t.status == TaskStatus.BLOCKED
+    assert not sup.calls
+    assert escalation.event_outcome(layout, "T", f"approval:{DIGEST}") == "routed"
+
+
+# ---- a task already terminal when the sweep runs is left alone ----
+#
+# With no status filter, `tasks.load_all` hands the sweep every task, including one an operator moved out of
+# IN_PROGRESS as a workaround (CANCELLED, or an owner-forced COMPLETE) while this gap stood open. Dispatching a
+# revision into it opens a fresh attempt the launch gate then refuses forever; holding it raises. Skip it
+# outright, the same way `gate.check` already treats a terminal task as refused rather than retried.
+
+def test_a_cancelled_task_is_skipped_outright_by_the_sweep(layout):
+    item = _ready_for_approval(layout)
+    commands_mod.submit(layout, "inbox.answer",
+                        {"item_id": item["id"], "response": "MODIFY", "note": "tweak it"},
+                        actor="owner", command_id="cmd-1")
+    commands_mod.apply_all(layout)
+    tasks.set_status(layout, "T", "CANCELLED", actor="owner", note="worked around by hand")
+
+    sup = FakeSupervisor(layout)
+    escalation.route_approval_answers(sup)
+    assert not sup.calls, "a cancelled task gets no fresh attempt dispatched into it"
+    assert tasks.load(layout, "T").status == TaskStatus.CANCELLED
