@@ -44,12 +44,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = "packages"
 RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+PACKAGE_DIR = re.compile(r"^supervisor-plugin-")
 SKIP = shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__", ".pytest_cache", "runs")
 
 
 def packages(root: Path | None = None) -> list[Path]:
+    """Every `packages/supervisor-plugin-<name>/` folder - a plugin package directory by its own naming
+    convention (docs/PLUGIN_STANDARD.md, "Where a package lives"). One with no `pyproject.toml` fails here rather
+    than being dropped from the list with no trace: a package the listing silently skips never gets a CI job for
+    it, which is a worse failure mode than a loud one at the one place that would have caught it."""
     folder = (root or ROOT) / PACKAGES
-    return sorted(d for d in folder.iterdir() if (d / "pyproject.toml").is_file()) if folder.is_dir() else []
+    if not folder.is_dir():
+        return []
+    found = []
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir() or not PACKAGE_DIR.match(d.name):
+            continue
+        if not (d / "pyproject.toml").is_file():
+            raise SystemExit(f"{d}: a plugin package directory with no pyproject.toml")
+        found.append(d)
+    return found
 
 
 def manifest(package: Path) -> dict:

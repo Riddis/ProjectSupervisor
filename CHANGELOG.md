@@ -5,6 +5,19 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## Unreleased
 
+- **CI: a superseded run is now cancelled, every job is bounded, and a plugin package directory with no project
+  file now fails the listing instead of dropping its legs silently.** `.github/workflows/ci.yml` had no
+  top-level `concurrency` group, so a later push to the same branch or pull request left the earlier run's jobs
+  all still running instead of replacing them; it now groups by ref and cancels the superseded run outright for
+  a pull request (a branch push's superseded run still serialises behind the newer one and spends its own
+  runner minutes, since `main` has no later run to report a result against once it is gone, but it no longer
+  runs alongside the newer one). No job carried `timeout-minutes` either, so a hung step held its runner for the
+  platform's own multi-hour default; every job now has one, sized to the work it actually does (the suite
+  longest, a single gate check shortest). Separately, `tools/ci_package.py`'s `packages()` only ever listed a
+  folder under `packages/` that already had a `pyproject.toml`, so a folder that already looked like a plugin
+  package by name but had not finished being scaffolded lost its CI job with nothing in the listing step's own
+  output to say so; it now raises on one of those instead.
+
 - **The template's two agent-entry files no longer contradict the packet, and a dispatched worker no longer
   auto-loads the project's own operator skills.** `AGENTS.md` told every agent to read `README.md`, `STATE.md`
   and `TASKS.md` before its own packet, even though the packet already names the role, the contract, the
