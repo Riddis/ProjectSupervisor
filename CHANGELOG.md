@@ -96,8 +96,8 @@ else about taking this version changes.
   passes `--autocompact <n>` on the dispatched command line; setting `claude.batch_tool_calls: true` adds one
   sentence to the dispatched instructions asking the model to batch independent tool calls into one message
   rather than spending one turn per call. Neither key is set by the template, and an unconfigured project
-  dispatches exactly what it did before this change — both are estimates from a token-savings review, trialled
-  on a handful of tasks before either default moves.
+  dispatches exactly what it did before this change — both are estimates from a token-savings review, still
+  to be trialled on a handful of tasks before either default moves.
 
 - **CI: a superseded run is now cancelled, every job is bounded, and a plugin package directory with no project
   file now fails the listing instead of dropping its legs silently.** `.github/workflows/ci.yml` had no
