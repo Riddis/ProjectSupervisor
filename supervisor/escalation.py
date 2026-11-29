@@ -427,9 +427,14 @@ def route_approval_answers(supervisor) -> None:
 
     A task already in a terminal status (CANCELLED, or force-completed) is skipped outright: there is no
     worker left to hand a revision to and no in-progress stop to turn into a hold, and routing a terminal task
-    is what used to open a fresh attempt a launch gate then refused forever. See
-    docs/releases/2.10.0/approval-answer-routing.md for what an upgrade does about a task already stuck that
-    way."""
+    is what used to open a fresh attempt a launch gate then refused forever.
+
+    Being a sweep over the stored records, rather than a handler keyed to the moment an answer arrives, is also
+    what picks up a task an older version left stranded: on the first turn after an upgrade this reads every
+    open task's own approval records, so an answer written long before the upgrade routes itself with no
+    operator action, whatever non-terminal status the task has been moved to meanwhile. The terminal pair above
+    is the exception: such a task has to be moved back off it by hand first, and the next turn then takes it
+    like any other."""
     layout = supervisor.layout
     for task in tasks_mod.load_all(layout).values():
         if task.status in TERMINAL or task.human_approval == HumanApproval.none or task.held:
