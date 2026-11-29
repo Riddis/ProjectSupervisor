@@ -1,5 +1,6 @@
 import json, os, sys, time
 import pytest
+import yaml
 
 from supervisor import capacity, jobs, tasks
 from supervisor._vendor.contract import CapacityDeferred
@@ -103,6 +104,35 @@ def test_command_shape(layout):
     env = ad.env(spec)
     assert "CLAUDECODE" not in env and "ANTHROPIC_API_KEY" not in env and env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     assert (layout.runs / "C" / "C.a1" / "prompt.md").read_text(encoding="utf-8").count("HANDOFF_REQUEST.json") == 1
+
+
+BATCH_HINT_MARKER = "independent tool calls into one message"   # must match the sentence handoff.instructions() adds
+
+
+def test_autocompact_and_batch_hint_absent_by_default(layout):
+    """An unconfigured project (no routing.yaml key for either option) behaves exactly as today: no
+    `--autocompact` on the command line, no tool-batching sentence in the dispatched instructions."""
+    ctask(layout)
+    ad = REGISTRY["claude_cli"]
+    spec = ad.prepare(layout, tasks.load(layout, "C"), "C.a1")
+    argv = ad.command(spec)
+    assert "--autocompact" not in argv
+    prompt = (layout.runs / "C" / "C.a1" / "prompt.md").read_text(encoding="utf-8")
+    assert BATCH_HINT_MARKER not in prompt
+
+
+def test_autocompact_and_batch_hint_appear_when_configured(layout):
+    """Each option is gated by its own routing.yaml key under `claude:`."""
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text(
+        yaml.safe_dump({"claude": {"autocompact_tokens": 150000, "batch_tool_calls": True}}), encoding="utf-8")
+    ctask(layout)
+    ad = REGISTRY["claude_cli"]
+    spec = ad.prepare(layout, tasks.load(layout, "C"), "C.a1")
+    argv = ad.command(spec)
+    assert argv[argv.index("--autocompact") + 1] == "150000"
+    prompt = (layout.runs / "C" / "C.a1" / "prompt.md").read_text(encoding="utf-8")
+    assert BATCH_HINT_MARKER in prompt
 
 
 def test_ok_run_parses_result_and_capacity(layout):
