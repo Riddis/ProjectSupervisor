@@ -12,7 +12,7 @@ from typing import Callable
 
 import yaml
 
-from ._vendor.contract import atomic_write_text
+from ._vendor.contract import CannotKeep, atomic_write_text  # noqa: F401  (re-exported for migrations.py)
 from .locks import FileLock
 
 _thread_lock = threading.RLock()
