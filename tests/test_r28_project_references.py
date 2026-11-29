@@ -61,9 +61,12 @@ that names a record (`review`, `finding`, `decision`, `request`, `ruling`, `rule
 plural), in either order (`2026-10-23 review finding`, `owner decision 2026-10-29`). Held by `DATE_RECORD` the
 same way as the other shapes carrying a project-only pointer, and over the same scope (not the shipped
 `CHANGELOG.md` history). A full timestamp (a test fixture's `now_iso()` value, a `g5_date` or similar data
-field) is not this shape: it carries a time-of-day, which no record pointer here ever does, and a bare date
-inside a data value or a fixture's own content is not "near a record noun" in the sense this shape means --
-only a date standing beside the word that names the kind of record it pins down is held.
+field) is not this shape: it carries a time-of-day, which no record pointer here ever does. The regex itself
+knows nothing about "a data value" -- it refuses any bare date within forty characters of the noun regardless
+of what holds the date -- so a fixture that ever wrote a bare date beside such a noun (a `note` key next to a
+date-only `at` value, say) would be refused the same as a real citation. Nothing in this repository does that
+today only because this repository's own stores always write the full timestamp; if one ever wrote a bare date
+there, the fix is to write the timestamp the store already writes everywhere else, not to allow-list the site.
 
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
