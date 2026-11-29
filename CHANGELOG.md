@@ -11,7 +11,7 @@ nothing extra. Three entries below carry their own **Migration** note, and none 
 `supervisor migrate` runs or could run — each asks a project to change something it owns itself: how it creates
 a task or scopes one, and how its own verification allow-list (or a task's own declared `checks`/`tests`)
 spells a `ruff` or a `unittest` command. Read those three notes if a project's own configuration or task text
-names bare `ruff`, `ruff check --fix`/`--fix-only`/`--exit-zero`/`-e`, `python -m unittest`, a task created
+names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`, `python -m unittest`, a task created
 directly at a status only a delivery or a review can reach, or a write scope outside the project root; nothing
 else about taking this version changes.
 
@@ -271,13 +271,14 @@ else about taking this version changes.
   a version, prints help, lists what it would run, or (ruff) exits 0 regardless of what it finds (`--exit-zero`,
   `-e`) is refused as evidence outright, and a pytest re-run whose own summary reports no test actually run is
   refused even where its exit code is 0. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
-  can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `ruff format` are refused
-  even once `ruff check` itself matches. **Migration for an allow-list or a task's own `checks`/`tests` that name
-  bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form no longer matches
-  `verification.allowed_test_commands`'s default and is refused as evidence from this release on. **Migration for
-  one that names `ruff check --fix`, `--fix-only`, `--exit-zero` or `-e` today:** drop the flag; none of the four
-  is accepted as test evidence from this release on, each for a different reason (the first two rewrite files
-  the task's own checks never do; the last two make a failing check impossible to observe).
+  can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
+  are refused even once `ruff check` itself matches. **Migration for an allow-list or a task's own
+  `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
+  no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
+  on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
+  today:** drop the flag; none of the five is accepted as test evidence from this release on, each for one of two
+  reasons (the first three rewrite files the task's own checks never do; the last two make a failing check
+  impossible to observe).
 
 - **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
   names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
