@@ -1,6 +1,8 @@
 import sys
 import types
 
+import pytest
+
 from supervisor import tasks, verify
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
@@ -1257,6 +1259,59 @@ def test_a_preview_only_diff_does_not_pass_as_evidence_over_an_unfixable_violati
 
     make_task(layout, "H")
     honest_task = tasks.load(layout, "H")
+    honest = verify.verify(layout, honest_task, [],
+                           declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
+                           require_tests=True)
+    assert honest.ok is False
+    assert any(r.get("exit_code") == 1 for r in honest.report["tests"])
+
+
+@pytest.mark.parametrize("stdin_mode", ("inherited", "devnull"))
+@pytest.mark.parametrize("command", (
+    "ruff check --select F --stdin-filename pkg/mod.py",
+    "ruff check --select F -",
+), ids=("stdin_filename", "bare_dash"))
+def test_a_check_that_reads_its_input_from_the_stream_does_not_pass_as_evidence(layout, monkeypatch, command,
+                                                                                  stdin_mode):
+    """`--stdin-filename` makes ruff read the code to check from standard input and only *name* the path
+    afterward; a bare `-` names standard input as the path itself, with the same effect. Either way the
+    verifier's own re-run gives a declared command no input of its own, so the check lints an empty stream and
+    reports nothing about the file it names or the package it was pointed at - checked whether the child's own
+    stdin is inherited (the inline verification path, which passes no `stdin=` of its own at this head) or the
+    null device (the process-job path, `adapters/process.py`'s own spawn, simulated here by forcing the re-run's
+    own `subprocess.run` to that). Each (command, stdin_mode) pair is its own case, so one reproducing the shape
+    can never hide another that does not."""
+    import subprocess as _subprocess
+
+    real_run = _subprocess.run
+
+    def _devnull_run(argv, **kwargs):
+        kwargs["stdin"] = _subprocess.DEVNULL
+        return real_run(argv, **kwargs)
+
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+
+    monkeypatch.setattr(verify.subprocess, "run", _devnull_run if stdin_mode == "devnull" else real_run)
+    make_task(layout, "S")
+    task = tasks.load(layout, "S")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    monkeypatch.setattr(verify.subprocess, "run", real_run)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+
+
+def test_the_honest_declaration_over_the_same_stream_reading_package_still_fails_on_ruffs_own_judgement(layout):
+    """Control for the four cases above, over the same package: the plain declared check still fails on ruff's
+    own judgement, so it is the stream read hiding the finding in each of those cases and not the violation
+    itself failing to fire."""
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    make_task(layout, "SH")
+    honest_task = tasks.load(layout, "SH")
     honest = verify.verify(layout, honest_task, [],
                            declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
                            require_tests=True)
