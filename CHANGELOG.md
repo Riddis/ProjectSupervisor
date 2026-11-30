@@ -279,11 +279,14 @@ project root; nothing else about taking this version changes.
   exactly as before: no flag list can tell that narrowing apart from an honest one, so this refusal does not
   reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
   can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
-  are refused even once `ruff check` itself matches. **Migration for an allow-list or a task's own
+  are refused even once `ruff check` itself matches, in every spelling of each flag — including one that writes
+  it with a value attached (`--add-noqa=true`), refused the same as the bare flag, not only the exact spelling
+  named here. **Migration for an allow-list or a task's own
   `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
   no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
-  today:** drop the flag; none of the five is accepted as test evidence from this release on, each for one of two
+  today:** drop the flag, in every spelling — a value written after an `=` (`--add-noqa=true`) does not change
+  the refusal; none of the five is accepted as test evidence from this release on, each for one of two
   reasons (the first three rewrite files the task's own checks never do; the last two make a failing check
   impossible to observe). **Migration for a declared command that is a module every test of which skips on the
   platform the check runs on:** that command is refused as evidence from this release on, with the same message
