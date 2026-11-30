@@ -174,7 +174,7 @@ jobs:
     # a workflow change only (tools/ci_package.py run() already resolves Scripts/python.exe on win32). The dynamic
     # leg list is read into its own named axis (`leg`, not `include`) so it genuinely cross-multiplies with `os`:
     # an `include:` entry with no `os` key would merge into every existing os combination instead of multiplying.
-    # Branch protection requires only the `all gates` aggregator below (M7), not each of these churning names.
+    # Branch protection requires only the `all gates` aggregator below, not each of these churning names.
     name: package ${{ matrix.leg.package }} (framework ${{ matrix.leg.framework }}, ${{ matrix.os }})
     needs: packages
     if: needs.packages.outputs.count != '0'
