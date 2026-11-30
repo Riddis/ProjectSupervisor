@@ -339,6 +339,77 @@ def test_an_all_skipped_selection_inside_a_module_with_a_passing_test_is_refused
     assert "test runner reported no test run" in str(outcome.report["tests"])
 
 
+def test_an_all_xfailed_pytest_module_is_refused_as_no_evidence(layout):
+    """A module every test of which is marked `xfail` and fails as expected exits 0 and reports its own count of
+    xfails (`"1 xfailed"`), neither a pass nor a failure - refused with the same message a wholly skipped module
+    gets. Coverage of the boundary the fix already drew (F-3's own literal reading of "passed or failed"), not a
+    behaviour change."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_all_xfail.py",
+                           "import pytest\n\n"
+                           "@pytest.mark.xfail(reason='probe')\ndef test_one():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
+def test_an_all_xpassed_non_strict_pytest_module_is_refused_as_no_evidence(layout):
+    """A non-strict `xfail` whose test unexpectedly passes exits 0 and reports `"1 xpassed"`, counted by pytest
+    as neither a pass nor a failure - refused the same as an all-skip or all-xfail module."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_all_xpass.py",
+                           "import pytest\n\n"
+                           "@pytest.mark.xfail(reason='probe')\ndef test_one():\n    assert True\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
+def test_a_strict_xpass_pytest_module_is_still_a_failure_not_a_refusal(layout):
+    """Control: a `strict=True` xfail whose test unexpectedly passes is pytest's own failure (`"1 failed"`, exit
+    code 1), not merely collected-and-filtered - it must stay a declared-test failure with its own exit code,
+    never relabelled as a no-evidence refusal."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_strict_xpass.py",
+                           "import pytest\n\n"
+                           "@pytest.mark.xfail(reason='probe', strict=True)\ndef test_one():\n    assert True\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    detail = str(outcome.report["tests"])
+    assert "no test run" not in detail
+    assert any(r.get("exit_code") not in (0, None) for r in outcome.report["tests"])
+
+
+def test_one_pass_beside_an_xfail_is_still_accepted(layout):
+    """Control, matching the review's own reading: one pass beside an xfail reads as a run, the same way one
+    pass beside a skip does."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_mixed_xfail.py",
+                           "import pytest\n\n"
+                           "def test_pass():\n    assert True\n\n"
+                           "@pytest.mark.xfail(reason='probe')\ndef test_xfail():\n    assert False\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+
+
+def test_pytest_ran_a_test_function_level_readings_for_the_expected_failure_boundary(layout):
+    """Function-level pin of the review's own readings: a summary counting only an xfail or only a non-strict
+    xpass reads as no test run, the same way a summary counting only skips does; one pass beside either reads
+    as a run."""
+    assert verify._pytest_ran_a_test("1 xfailed") is False
+    assert verify._pytest_ran_a_test("1 xpassed") is False
+    assert verify._pytest_ran_a_test("1 passed, 1 xfailed") is True
+    assert verify._pytest_ran_a_test("1 passed, 1 xpassed") is True
+
+
 def test_bare_ruff_is_refused_but_its_check_form_still_passes(layout):
     """`ruff` with no subcommand can format or fix instead of only checking; the allow-list drops it while
     keeping the `check` form it was standing in for."""
@@ -585,6 +656,30 @@ def test_one_pass_beside_one_skip_in_unittest_is_still_accepted(layout):
     outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
                             require_tests=True)
     assert outcome.ok is True
+
+
+def test_an_all_expected_failure_unittest_module_is_refused_as_no_evidence(layout):
+    """The same shape through the other runner: every test in the module is marked `expectedFailure` and fails
+    as expected, `unittest.main()`'s own summary ("Ran N tests ... OK (expected failures=N)") reports the same
+    count of expected failures as tests run, and exits 0 - refused the same as a wholly skipped module."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "t_all_xfail_ut.py").write_text(
+        "import unittest\n\nclass T(unittest.TestCase):\n"
+        "    @unittest.expectedFailure\n    def test_one(self):\n        self.fail()\n",
+        encoding="utf-8")
+    command = f"{sys.executable} -m unittest t_all_xfail_ut"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert "test runner reported no test run" in str(outcome.report["tests"])
+
+
+def test_unittest_ran_a_test_function_level_readings_for_the_expected_failure_boundary(layout):
+    """Function-level pin of the review's own readings for the other runner: a summary counting only expected
+    failures reads as no test run; one pass beside it reads as a run."""
+    assert verify._unittest_ran_a_test("Ran 1 test in 0.000s\n\nOK (expected failures=1)") is False
+    assert verify._unittest_ran_a_test("Ran 2 tests in 0.000s\n\nOK (expected failures=1)") is True
 
 
 def test_no_evidence_token_refusal_names_the_offending_token(layout):
