@@ -2,8 +2,8 @@
 
 The framework stays generic only if the boundary is checked by code, not by memory. `FRAMEWORK_VS_PLUGIN.md`
 says where a change goes; this document says how that is enforced: the layers, the rules that decide hard cases,
-and the gates every change passes. The full plan, with its review record, is the owner's "Framework boundary and
-plugin standard plan" (2026-10-25); its rollout runs as framework releases 1.9.0 onward.
+and the gates every change passes. The layers, the hard-case rules and the gates below are the whole of it, with
+nothing here depending on a record kept elsewhere; its rollout ran across framework releases 1.9.0 onward.
 
 ## Layers
 
@@ -37,7 +37,7 @@ walk contributors through them; no gate depends on a skill being used.
 
 | Gate | Checks | Runs | Since |
 |---|---|---|---|
-| **G1** boundary check | `supervisor boundary check` / `python -m supervisor.boundary` over `supervisor/` — (a) no static import of a project or plugin module, dynamic loading only in the listed loader; (b) no drive-letter or home-directory path, non-loopback host, e-mail address or registered user name; (c) no model or vendor name outside the listed files. Exceptions are explicit entries in `boundary.toml`. (d), from 1.12.1: no project information anywhere in the repository (every file git tracks, and every untracked file it does not ignore; outside a git checkout, every file but caches, `runs/` and `.git/`): the words of each project, listed in a local file outside every repository (`SUPERVISOR_PROJECT_TERMS`, else `~/.config/supervisor/project-terms.toml`), never in `boundary.toml`. Without that file (CI) G1d says it did not run. From 2.0.0 it reads file names too, and `supervisor boundary words <target>...` (`python -m supervisor.boundary --words <target>`) runs the same scan over any folder or built archive, such as a plugin package and its wheel; without the word list that scan fails (exit 2) | CI (required, G1a–c); `.githooks/pre-commit` locally (all four) | 1.9.0; G1d 1.12.1 |
+| **G1** boundary check | `supervisor boundary check` / `python -m supervisor.boundary` over `supervisor/` — (a) no static import of a project or plugin module, dynamic loading only in the listed loader; (b) no drive-letter or home-directory path, non-loopback host, e-mail address or registered user name — and, from 2.10.0, a file that cannot be decoded as UTF-8 is itself a (b) violation, because no rule that reads file contents can see what it carries; (c) no model or vendor name outside the listed files. Exceptions are explicit entries in `boundary.toml`. (d), from 1.12.1: no project information anywhere in the repository (every file git tracks, and every untracked file it does not ignore; outside a git checkout, every file but caches, `runs/` and `.git/`): the words of each project, listed in a local file outside every repository (`SUPERVISOR_PROJECT_TERMS`, else `~/.config/supervisor/project-terms.toml`), never in `boundary.toml`. Without that file (CI) G1d says it did not run. From 2.0.0 it reads file names too, and `supervisor boundary words <target>...` (`python -m supervisor.boundary --words <target>`) runs the same scan over any folder or built archive, such as a plugin package and its wheel; without the word list that scan fails (exit 2) | CI (required, G1a–c); `.githooks/pre-commit` locally (all four) | 1.9.0; rule (d) from 1.12.1 |
 | **G2** plugin API contract | `python -m supervisor.api_contract check` — `supervisor.plugin.__all__` (names, kinds, signatures, class members) equals `docs/plugin_api.json`, every name has its own section in `docs/PLUGIN_API.md`, and the difference from the last release tag's contract (both files, read with `git show`) follows the version rule: a removal or a signature change that breaks callers only in a major version after a minor of deprecation; an addition or compatible change at least a minor version with a CHANGELOG "Plugin API" entry naming it; a changed documented section named in such an entry and classified `(editorial)` (any version), `(breaking)` (major) or neither (compatible: at least minor) | CI (required) | 1.11.0 |
 | **G3** framework suite | full suite on Linux and Windows, the template smoke test (`init` → `doctor` → one task to COMPLETE); the reference plugin passes its hook contract tests and G5 (`tests/test_hook_contracts.py`) | CI on every push and pull request (required) | 1.9.0 |
 | **G4** release | CHANGELOG, version rule, migrations (idempotent, dry-run aware), G2 against the last release, tag, independent review with the boundary checklist; runtime worktrees advance only to tags | the `framework-release` skill and the reviewer; `supervisor doctor` refuses an untagged checkout | 1.9.0 |
@@ -52,7 +52,7 @@ walk contributors through them; no gate depends on a skill being used.
 | Phase or skill | Gates that apply | Excluded, and why |
 |---|---|---|
 | 1.9.0 | G1, G3 without the plugin part, G4 through `framework-release`, G6 as today's doctor, G7 | G2 and G5: built in 1.11.0 and 1.12.0 |
-| 1.10.0, 1.10.1 | as 1.9.0: a feature release (and its patch) ahead of phase 2, which moved to 1.11.0 (plugin packages to 1.12.0) | G2 and G5: built in 1.11.0 and 1.12.0 |
+| 1.10.0, 1.10.1 | as 1.9.0: a feature release (and its patch) ahead of the plugin-API and package work, which moved to 1.11.0 (plugin packages to 1.12.0) | G2 and G5: built in 1.11.0 and 1.12.0 |
 | 1.11.0 | G1, G2 (introduced: this release records the first contract), G3, G4, G6 with the internal-import warning, G7 | G5: built in 1.12.0 |
 | 1.12.0 onward | all seven | — |
 | `framework-change`, `framework-release` | G1, G2 (from 1.11.0), G3, G7; G4 for a release | G5 and G6 apply only through the reference plugins G3 loads |

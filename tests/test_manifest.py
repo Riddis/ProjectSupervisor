@@ -1,4 +1,4 @@
-"""The plugin manifest (phase 3 step 1): `supervisor-plugin.toml` says who a plugin is, which framework
+"""The plugin manifest: `supervisor-plugin.toml` says who a plugin is, which framework
 versions it supports, what it registers and what it needs, and the framework reads it without importing anything the
 plugin ships. Parsing is strict (an unknown key is a problem, not ignored) and reports every problem at once, so
 an author fixes a manifest in one pass. docs/PLUGIN_STANDARD.md is the reference."""

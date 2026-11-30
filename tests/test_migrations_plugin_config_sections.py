@@ -1,4 +1,4 @@
-"""The 1.12.0 configuration move (phase 3 step 7; the migration-author contract), and plugin migrations.
+"""The 1.12.0 configuration move (the migration-author contract), and plugin migrations.
 
 Two framework migrations move routing.yaml values to their owners. Both run from what discovery reads: manifests,
 never plugin code.

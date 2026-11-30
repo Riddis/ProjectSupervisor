@@ -1,5 +1,5 @@
 # test_windows_selfcheck.ps1 - verifies test_windows.ps1 fails loudly when its results file cannot be written
-# (review finding on 1.8.1: a busy log used to show the previous run and exit 0). Holds runs\pytest_windows.txt
+# (a busy log used to show the previous run and exit 0). Holds runs\pytest_windows.txt
 # open with no sharing, runs the script, and expects exit 2 without the suite starting. Run it from the checkout:
 #   powershell -ExecutionPolicy Bypass -File tools\test_windows_selfcheck.ps1
 $Root = Split-Path -Parent $PSScriptRoot

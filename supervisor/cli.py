@@ -42,16 +42,18 @@ gate_app = typer.Typer(help="gates")
 inbox_app = typer.Typer(help="owner inbox (machine/fallback path; normally answered in the Control Center)")
 issue_app = typer.Typer(help="issues (state/issues/*.yaml; normally resolved in the Control Center)")
 lane_app = typer.Typer(help="model/API lanes (routing.yaml adapters): forget a lane-level unavailability")
+checkpoint_app = typer.Typer(help="accepted-work checkpoints (git commits of a COMPLETE task's own paths)")
 plugin_app = typer.Typer(help="project plugins (plugins/*.py, listed in project.yaml)")
 boundary_app = typer.Typer(help="framework boundary check (gate G1) - for framework contributors")
 skills_app = typer.Typer(help="the framework's skills in this project: status and update")
 plan_app = typer.Typer(help="recovery plans: validate, apply (the journalled, resumable "
-                            "applier of step 2) and inspect state/plans/*.yaml")
+                            "applier) and inspect state/plans/*.yaml")
 app.add_typer(task_app, name="task")
 app.add_typer(gate_app, name="gate")
 app.add_typer(inbox_app, name="inbox")
 app.add_typer(issue_app, name="issue")
 app.add_typer(lane_app, name="lane")
+app.add_typer(checkpoint_app, name="checkpoint")
 app.add_typer(plugin_app, name="plugin")
 app.add_typer(boundary_app, name="boundary")
 app.add_typer(skills_app, name="skills")
@@ -82,9 +84,9 @@ def _reader() -> Layout:
 
 
 def _job_id() -> str | None:
-    """`SUPERVISOR_ATTEMPT`, read once, here, at the CLI boundary (R-19/P2-1): every `submit`/`submit_or_apply`
+    """`SUPERVISOR_ATTEMPT`, read once, here, at the CLI boundary: every `submit`/`submit_or_apply`
     call below passes its result on explicitly as `job_id`, so `commands.py` never reads the environment itself
-    (R-24 - a job's own `SUPERVISOR_ATTEMPT` leaks into this same process tree, so a read any deeper would
+    (a job's own `SUPERVISOR_ATTEMPT` leaks into this same process tree, so a read any deeper would
     mislabel a direct, interactive `commands.submit_or_apply(...)` call, the Control Center's `act()` among
     them, the moment it happened to run under one)."""
     return os.environ.get("SUPERVISOR_ATTEMPT") or None
@@ -195,7 +197,11 @@ def migrate_attempts(
     if len(modes) != 1:
         raise typer.BadParameter("pass exactly one of --dry-run, --apply, --check")
     from . import migrations
-    layout = _writer(load=False)
+    # --dry-run only derives and reports a mapping; it writes nothing to the store, so it needs no exclusive hold
+    # on state/.lock and must still run while a supervisor is active. --apply and --check both belong to the
+    # write path (one writes the store directly, the other is that write path's own read-only check) and keep
+    # the single-writer guard.
+    layout = _reader() if dry_run else _writer(load=False)
     try:
         if dry_run:
             report = migrations.dry_run_attempts(layout, out, overrides_path=overrides, compare_path=compare)
@@ -247,7 +253,7 @@ def status():
 @app.command("render")
 def render_cmd():
     """Render every markdown projection from the store."""
-    for p in render.render_all(_layout(), force=True):          # an explicit ask always does the full pass (R-22)
+    for p in render.render_all(_layout(), force=True):          # an explicit ask always does the full pass
         typer.echo(f"rendered {p.name}")
 
 
@@ -264,7 +270,7 @@ def doctor():
 def check():
     """Validate the task store (fields, enums, dependencies, cycles); warn about open tasks naming a role routing does
     not configure or has made inactive, about checks off the allowed list, and about jobs no lane or python job runs.
-    Reads only: no plugin is set up and nothing is created (review 1.13.0)."""
+    Reads only: no plugin is set up and nothing is created."""
     layout = _reader()
     tasks = tasks_mod.load_all(layout)
     errors = tasks_mod.validate_graph(tasks)
@@ -301,7 +307,7 @@ def task_import(seed: str = "state/tasks_seed.yaml", update_contracts: str = "",
     Goes through the command queue, so it also works while a supervisor is running (it applies it next iteration)."""
     ids = [s for s in update_contracts.split(",") if s]
     if dry_run:
-        layout = _reader()                         # reads only: no plugin set up, nothing created (review 1.13.0)
+        layout = _reader()                         # reads only: no plugin set up, nothing created
         try:
             res = tasks_mod.import_seed(layout, commands_mod.seed_path(layout, seed), ids, dry_run=True, actor="owner")
         except (ValueError, tasks_mod.TaskError) as exc:
@@ -419,7 +425,7 @@ def inbox_answer(item_id: str, response: str, note: str = "", by: str = "owner")
 
 @issue_app.command("resolve")
 def issue_resolve(issue_id: str, resolution: str = "", resolving_task: str = "", by: str = "owner"):
-    """Close an issue record (R-21): the only CLI verb that writes state/issues/, queued like every other command."""
+    """Close an issue record: the only CLI verb that writes state/issues/, queued like every other command."""
     _echo_cmd(commands_mod.submit_or_apply(_layout(), "issue.resolve",
                                            {"issue_id": issue_id, "resolution": resolution,
                                             "resolving_task": resolving_task or None}, by, job_id=_job_id()), issue_id)
@@ -438,6 +444,14 @@ def lane_reset(lane: str, by: str = "owner"):
     render.render_all(_layout())
     cleared = (outcome.get("result") or {}).get("cleared")
     typer.echo(f"{lane}: reset" + ("" if cleared else " (nothing to clear)"))
+
+
+@checkpoint_app.command("retry")
+def checkpoint_retry(task_id: str, by: str = "owner"):
+    """Force one checkpoint attempt for a COMPLETE task right now, bypassing the automatic retry bound: `checkpoint.
+    retry`'s own CLI verb, queued like every other command, alongside `lane reset` and `issue resolve`."""
+    _echo_cmd(commands_mod.submit_or_apply(_layout(), "checkpoint.retry", {"task_id": task_id}, by,
+                                           job_id=_job_id()), task_id)
 
 
 @gate_app.command("show")
@@ -716,15 +730,15 @@ def drain(shutdown: bool = False, actor: str = "owner"):
 @app.command()
 def cmd(kind: str, payload: str = "{}", actor: str = "owner"):
     """Submit any command (JSON payload) — applied by the running supervisor, or directly if none runs. Run from
-    inside a job's own argv (its process inherits `SUPERVISOR_ATTEMPT`), the command is tagged as that job's own
-    (R-19): the job's result then waits on it, and a failure with no interactive submitter opens an owner item.
-    Every other verb below is tagged the same way (P2-1) — `cmd` was only ever the first of them."""
+    inside a job's own argv (its process inherits `SUPERVISOR_ATTEMPT`), the command is tagged as that job's own:
+    the job's result then waits on it, and a failure with no interactive submitter opens an owner item.
+    Every other verb below is tagged the same way — `cmd` was only ever the first of them."""
     typer.echo(json.dumps(commands_mod.submit_or_apply(_layout(), kind, json.loads(payload), actor, job_id=_job_id())))
 
 
 @app.command()
 def supervisor():
-    """Show runtime state. Reads only: no plugin set up (review 1.13.0)."""
+    """Show runtime state. Reads only: no plugin set up."""
     typer.echo(json.dumps(runtime.read(_reader()), indent=2))
 
 

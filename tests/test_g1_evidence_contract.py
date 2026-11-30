@@ -1,12 +1,15 @@
-"""2.4.0 G1: `Task.evidence` separates "what a reviewer judges" (`tests`, prose) from "must the delivery report a
+"""`Task.evidence` separates "what a reviewer judges" (`tests`, prose) from "must the delivery report a
 command". Invented task ids and paths throughout."""
 import sys
+
+import pytest
 
 from supervisor import packets, tasks, verify
 from supervisor.adapters import python as pyad
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 
 
 def test_requires_commands_default_auto_matches_the_pre_2_4_0_rule(layout):
@@ -79,6 +82,7 @@ def test_model_lane_default_evidence_failure_still_names_the_true_reason(layout)
     assert "evidence: commands" not in outcome.detail
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_loop_honours_evidence_commands_on_a_deterministic_lane(layout):
     """loop.ingest must pass `task.requires_commands(model_lane)` to verify(), not the old inferred rule: a
     deterministic job with `evidence: commands` and no declared tests must not complete without a command."""

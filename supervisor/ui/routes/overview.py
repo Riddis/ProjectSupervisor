@@ -76,14 +76,18 @@ def _progress_view(report: dict | None, now: float) -> dict | None:
 
 def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
     """One row per open, non-human job for the Overview's "Now running" panel: which task, what the job is doing,
-    who is doing it, and how long it has been at it against its timeout."""
+    who is doing it, and how long it has been at it against its timeout.
+
+    A record the launch gate itself is holding (`held` set: a phase that closed, or a dependency still unmet)
+    never actually launches on its own -- its row says so (`state` "held", `state_note` the gate's own reason),
+    never the stock "about to launch" a record still waiting on capacity or a timer gets."""
     rows = []
     for rec in open_jobs:
         if rec.get("adapter") == "human":                    # owner work shows under "Needs your attention"
             continue
         spec = rec.get("spec") or {}
         handle = rec.get("handle") or {}
-        kind = jobs_mod.kind_of(rec)        # the promoted field first (§2.6); spec["kind"] only when it is unset
+        kind = jobs_mod.kind_of(rec)        # the promoted field first; spec["kind"] only when it is unset
         task = tasks.get(rec.get("task_id"))
         started = _iso_epoch(handle.get("started") or rec.get("submitted"))
         elapsed = max(0, int(now - started)) if started and rec.get("phase") != "PREPARED" else None
@@ -98,7 +102,9 @@ def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
             last = timeouts_mod.read_activity(spec["run_dir"])
             idle_for = max(0, int(now - last)) if last else None
         deferred = float(rec.get("deferred_until") or 0)
-        if rec.get("phase") == "PREPARED" and deferred > now:
+        if rec.get("phase") == "PREPARED" and rec.get("held"):
+            state, state_note = "held", rec["held"]
+        elif rec.get("phase") == "PREPARED" and deferred > now:
             state, state_note = "deferred", rec.get("deferred_reason") or "waiting to launch"
         elif rec.get("phase") == "PREPARED":
             state, state_note = "launching", "about to launch"
@@ -125,7 +131,7 @@ def now_running(open_jobs: list[dict], tasks: dict, now: float) -> list[dict]:
             "progress": _progress_view(progress_mod.read(spec.get("run_dir")), now)
                         if rec.get("phase") in ("SUBMITTED", "RUNNING") else None,
         })
-    order = {"running": 0, "starting": 1, "launching": 2, "deferred": 3}
+    order = {"running": 0, "starting": 1, "launching": 2, "deferred": 3, "held": 4}
     return sorted(rows, key=lambda r: (order[r["state"]], -(r["elapsed_s"] or 0)))
 
 
@@ -175,12 +181,13 @@ def unblocked_next(layout: Layout, tasks: dict, gate_data: dict) -> list[dict]:
 
 def overview_context(layout: Layout) -> dict:
     """Extends `overview_live_context()`'s own result with the slower, page-only parts: project panels, disk and
-    capacity, the event-log views, the unblocked-next list and the update banner — the ones C-1 took off the 5s
-    poll. Every key `partials/overview_live.html` reads is inherited unchanged from that call (not re-derived
+    capacity, the event-log views, the unblocked-next list and the update banner — the ones the 5s live poll
+    does not build, because building them every five seconds was most of the Overview's own cost. Every key
+    `partials/overview_live.html` reads is inherited unchanged from that call (not re-derived
     here), so the full page and the live fragment cannot drift apart: dropping a key from
     `overview_live_context()` breaks this page's own render too, not just the fragment's."""
     live_ctx = overview_live_context(layout)
-    tasks = tasks_mod.load_all(layout)              # served from the shared parse cache (C-1): not a second parse
+    tasks = tasks_mod.load_all(layout)              # served from the shared parse cache: not a second parse
     gate_data = gates_mod.load(layout)
     elig = tasks_mod.eligible(layout, tasks)
     rt, open_jobs = live_ctx["runtime"], live_ctx["open_jobs"]
@@ -224,7 +231,7 @@ def overview(request: Request, layout: Layout = Depends(require_auth)):
 
 def overview_live_context(layout: Layout) -> dict:
     """Only what `partials/overview_live.html` renders: "Now running"/"Up next", the Supervisor card, and the
-    metric cards (C-1). `overview_context()` also builds the project panels, disk usage, capacity windows, the
+    metric cards. `overview_context()` also builds the project panels, disk usage, capacity windows, the
     event-log views and the unblocked-next list — none of which this partial shows; building them on every 5s
     poll was most of the Overview's own cost."""
     tasks = tasks_mod.load_all(layout)
@@ -253,7 +260,10 @@ def overview_live_context(layout: Layout) -> dict:
     active_jobs = [j for j in open_jobs if j.get("phase") in gate_mod.ACTIVE_PHASES and j.get("adapter") != "human"]
     draining = live and rt.get("decision") == "DRAIN"
     running_rows = now_running(open_jobs, tasks, now)
-    running_ids = {r["task_id"] for r in running_rows}
+    # A "held" row is the launch gate's own refusal, not a job in flight (`now_running`'s own docstring): it must
+    # not count as "already running" here, or the task it belongs to is both shown "about to launch" nowhere
+    # useful and excluded from `blocked_preview` below, the one place that would otherwise say why.
+    running_ids = {r["task_id"] for r in running_rows if r["state"] != "held"}
     waiting_to_start = [t for t in elig if t.id not in running_ids]
     blocked_preview_tasks = []
     if not waiting_to_start:

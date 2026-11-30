@@ -1,12 +1,11 @@
-"""C-3 (and its migration prerequisites): every job id used to be named by counting files, in two places, so a
-lost job record could make the next dispatch reuse an existing id (R-03's root cause reopened for every new
-kind) and an attempt number meant nothing. Step 1 of the fix: the fields the rest of the release keys on, and
+"""Stable attempt identity, and the migration it needs: every job id used to be named by counting files, in two
+places, so a
+lost job record could make the next dispatch reuse an existing id (the root cause reopened for every new
+kind) and an attempt number meant nothing. The first move: the fields the rest of the release keys on, and
 one allocator that mints a job's identity from a monotonic counter block kept in the task document, under the
 task lock. Nothing calls it yet — this file is the proof that it works before anything is wired to it.
 """
 from __future__ import annotations
-
-import pytest
 
 from supervisor import jobs as jobs_mod
 from supervisor import tasks as tasks_mod
@@ -47,7 +46,7 @@ def test_a_lost_job_record_between_two_allocations_cannot_cause_a_reuse(layout):
     first = tasks_mod.allocate_job(layout, "T-2", "delivery", attempt=1, cause="scheduled")
     jobs_mod.prepare(layout, "T-2", first.id, "fake_lane", {"adapter": "fake_lane"},
                      kind=first.kind, attempt=first.attempt, seq=first.seq, cause=first.cause)
-    # the record is lost (a torn write, an antivirus lock, a manual cleanup, R-03) between two allocations
+    # the record is lost (a torn write, an antivirus lock, a manual cleanup) between two allocations
     jobs_mod.path(layout, first.id).unlink()
 
     second = tasks_mod.allocate_job(layout, "T-2", "delivery", attempt=1, cause="continuation")

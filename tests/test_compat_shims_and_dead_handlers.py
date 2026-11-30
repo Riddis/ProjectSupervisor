@@ -1,11 +1,10 @@
 """2.9.0: the supported upgrade floor (docs/UPDATING.md), the seven compatibility shims it makes dead (the
 framework review's "Compatibility shims that a migration already covers"), and the two handlers the same review's
-"Handlers with no producer" named -- `issue.resolve` (phase 6, R-21; confirmed here, not redone) and `lane.reset`
+"Handlers with no producer" named -- `issue.resolve` (confirmed here, not redone) and `lane.reset`
 (given one in this task). The words here are invented; none of this names a project."""
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 
 import pytest
@@ -166,8 +165,8 @@ def test_shim_7_migrate_ownership_is_gone_and_ownership_errors_still_refuses_a_t
 # --------------------------------------------------------------------- the two handlers: an entry point each,
 # the generic command path still working
 
-def test_issue_resolve_already_has_a_cli_entry_point_from_phase_6(stamped):
-    """Not this task's work (R-21, phase 6) -- confirmed still true before giving `lane.reset` the same shape."""
+def test_issue_resolve_already_has_a_cli_entry_point(stamped):
+    """Not this change's work -- confirmed still true before giving `lane.reset` the same shape."""
     make_task(stamped, "T")
     issue = escalation.open_issue(stamped, title="x", severity="high", owner_role="engineer", detail="d",
                                   resolution_task="T", signature="sig")
@@ -194,3 +193,16 @@ def test_the_generic_command_path_still_works_for_both_handlers(stamped):
     out2 = commands.submit_or_apply(stamped, "issue.resolve",
                                     {"issue_id": issue["id"], "resolution": "fixed by hand"}, actor="owner")
     assert out2.get("ok") and out2["result"]["status"] == "resolved"
+
+
+def test_checkpoint_retry_now_has_a_cli_entry_point(stamped):
+    """A third queued command of the same shape as the two above: a retry exists only as a handler, with no CLI
+    verb of its own."""
+    make_task(stamped, "T", status="IN_PROGRESS", owned_paths=["x"], artifacts=["x"])
+    tasks.record_delivery(stamped, "T", "a" * 64, actor="loop", paths=["x"])
+    tasks.set_status(stamped, "T", "COMPLETE", actor="owner", note="force", force=True)
+    r = runner.invoke(app, ["checkpoint", "retry", "T"])
+    assert r.exit_code == 0, r.output
+
+    out = commands.submit_or_apply(stamped, "checkpoint.retry", {"task_id": "T"}, actor="owner")
+    assert out.get("ok"), out

@@ -5,9 +5,9 @@ never drift into two different answers for the same question.
 
 `match()` takes no `kind`: a write is about the contract's own work and has no job record to scope by, so every
 write-time caller passes the delivery's effective need unconditionally. `applies_to`/`needs_for` carry the
-delivery-only scoping (section 3.5) for the launch-side callers that do have a kind to scope by.
+delivery-only scoping for the launch-side callers that do have a kind to scope by.
 
-`resources_declared`/`resource_claimants`/`plan_claim_refusal`/`claim_for` are section 5's named-claim reads: an
+`resources_declared`/`resource_claimants`/`plan_claim_refusal`/`claim_for` are the named-claim reads: an
 undeclared `needs.resource` is a refusal `match()` itself produces (RF-30, since it needs no writer context), while
 `plan_claim_refusal` is a second, writer-scoped check only a plan's own validator calls (RF-31's
 `may_be_claimed_by` half) -- the owner may claim any declared resource, so nothing here restricts an owner write.
@@ -25,7 +25,7 @@ VOCABULARY = ("duration_min", "network", "resource", "resumable")
 
 
 def applies_to(kind: str) -> bool:
-    """True for a delivery alone (section 3.5): a review, a verify job and a chat turn are matched against
+    """True for a delivery alone: a review, a verify job and a chat turn are matched against
     nothing, claim nothing and derive no budget -- the runtime copies the task's own contract (and its `needs`)
     onto each of those, so without this scoping a correct declaration would stall or misbudget its own review."""
     return kind == "delivery"
@@ -59,7 +59,7 @@ def template_declares_resumable(layout: Layout, task: "Task") -> bool:
 
 
 def effective(task_needs: dict | None, template_needs: dict | None) -> dict:
-    """The one need a job actually carries (section 3.1): `duration_min` the greater of the two; `network` either;
+    """The one need a job actually carries: `duration_min` the greater of the two; `network` either;
     `resumable` the task's own (a template declares a capability, not a need); `resource` whichever of the two is
     set, or a recorded conflict when both are set and differ (RF-33)."""
     task_needs, template_needs = task_needs or {}, template_needs or {}
@@ -82,21 +82,21 @@ def effective(task_needs: dict | None, template_needs: dict | None) -> dict:
 
 def effective_for(layout: Layout, task: "Task") -> dict:
     """`effective()` for `task`'s own delivery: its `needs` block and its job's template's, resolved from the
-    store (section 3.1) -- the one place the template is read, so every caller composes the same need."""
+    store -- the one place the template is read, so every caller composes the same need."""
     task_needs = task.needs.model_dump(exclude_none=True) if task.needs else {}
     return effective(task_needs, _template_needs(layout, task.job))
 
 
 def needs_for(layout: Layout, task: "Task | None", kind: str) -> dict | None:
     """The effective need `kind` is matched/budgeted against: `effective_for` for a delivery, `None` for every
-    other kind (section 3.5) -- a review, a verify job or a chat turn never derives a budget and never matches."""
+    other kind -- a review, a verify job or a chat turn never derives a budget and never matches."""
     if task is None or not applies_to(kind):
         return None
     return effective_for(layout, task)
 
 
 def resources_declared(layout: Layout) -> dict:
-    """`config/routing.yaml` `resources:`, raw and whole (section 5.1) -- the same section the machine-wide lease
+    """`config/routing.yaml` `resources:`, raw and whole -- the same section the machine-wide lease
     already lives under (`leases.lease_config`), read tolerantly here too: a live `resources.gpu` carrying a
     plugin's own keys (`single_job`, `usable_vram_floor_mb`, `devices`) is still a declarable name, and nothing
     here refuses a key it does not itself define. `{}` for a project with no section -- every claim-related check
@@ -107,7 +107,7 @@ def resources_declared(layout: Layout) -> dict:
 
 
 def resource_claimants(layout: Layout, name: str) -> list[str]:
-    """`resources.<name>.may_be_claimed_by`, default `["owner"]` (section 5.1) -- who may write a `needs.resource`
+    """`resources.<name>.may_be_claimed_by`, default `["owner"]` -- who may write a `needs.resource`
     naming it. Called only for a name `resources_declared` already has; an undeclared name is RF-30's, not this
     function's."""
     section = resources_declared(layout).get(name) or {}
@@ -116,7 +116,7 @@ def resource_claimants(layout: Layout, name: str) -> list[str]:
 
 
 def plan_claim_refusal(layout: Layout, effective_need: dict) -> str | None:
-    """None unless `effective_need`'s resource is one a plan may not claim (section 6, RF-31's `may_be_claimed_by`
+    """None unless `effective_need`'s resource is one a plan may not claim (RF-31's `may_be_claimed_by`
     half) -- called on the **effective** need, so a plan's `set_job` selecting a template whose own
     `needs.resource` is owner-only is refused too, even though the plan itself wrote no name (the permission is
     the project's own line of data; nothing here may loosen it to make a template usable). `None` for an
@@ -132,7 +132,7 @@ def plan_claim_refusal(layout: Layout, effective_need: dict) -> str | None:
 
 def claim_for(layout: Layout, task: "Task | None", kind: str) -> str | None:
     """The named resource (`needs.resource`) this job's **delivery** would claim while it runs, or `None`
-    (section 5.2) -- shares `applies_to(kind)` with `needs_for` so a claim and a match can never disagree about
+    -- it shares `applies_to(kind)` with `needs_for` so a claim and a match can never disagree about
     which job a declaration describes. Only a delivery claims; a review, a verify job and a chat turn claim
     nothing, and a task with no effective `resource` claims nothing either."""
     eff = needs_for(layout, task, kind)
@@ -140,7 +140,7 @@ def claim_for(layout: Layout, task: "Task | None", kind: str) -> str | None:
 
 
 def match(layout: Layout, task: "Task", adapter: str, effective_need: dict) -> list[dict]:
-    """[{code, tier, need, message}] for `effective_need` against `adapter`'s capability data (section 3.3): a
+    """[{code, tier, need, message}] for `effective_need` against `adapter`'s capability data: a
     "refusal" tier entry is what a write refuses (or the gate re-match defers on); a "warning" tier entry never
     refuses anything. Pure data: two dict lookups and an integer comparison, no probe, no `kind` -- a write is
     about the contract's own work, which is always the delivery's own need."""
@@ -196,12 +196,12 @@ def match(layout: Layout, task: "Task", adapter: str, effective_need: dict) -> l
 
 def results_for(layout: Layout, task: "Task | None", job_block: dict | None = None) -> list[dict]:
     """`match()` for the work a write is about to create, against the lane it would run on -- the one entry point
-    every write-time caller goes through (section 3.3), so none of them composes the effective need, the lane or
+    every write-time caller goes through, so none of them composes the effective need, the lane or
     the ceiling privately.
 
     With `job_block` given it is *that* block, not the one the task carries, that the template half of the
     effective need and the lane are read from: the owner's `task.set_job` and a plan's `set_job` both replace the
-    block inside the same write the preflight runs in (section 3.3's second and third rows), and a plan's
+    block inside the same write the preflight runs in, and a plan's
     `set_job` on a task it creates in the same plan has no stored task to read at all."""
     from . import scheduler as scheduler_mod
     from .models.task import Job
@@ -220,7 +220,7 @@ def results_for(layout: Layout, task: "Task | None", job_block: dict | None = No
 
 def write_check(layout: Layout, task: "Task") -> tuple[list[str], list[str]]:
     """(errors, warnings) for `task`'s own effective need against the lane it would run on -- called at every
-    write that creates or changes a task's contract or job (section 3.3): a refusal-tier entry refuses the row,
+    write that creates or changes a task's contract or job: a refusal-tier entry refuses the row,
     the patch or the plan it came through; a warning-tier entry never refuses anything."""
     results = results_for(layout, task)
     errors = [r["message"] for r in results if r["tier"] == "refusal"]
@@ -229,8 +229,8 @@ def write_check(layout: Layout, task: "Task") -> tuple[list[str], list[str]]:
 
 
 def cleared_warning(before: dict, incoming: dict) -> list[str]:
-    """`needs_cleared` (section 2.3): an import row or a patch that clears a non-empty `needs` block explicitly --
-    the only way to drop one, since `needs` is sticky across a whole-contract refresh (section 3.1)."""
+    """`needs_cleared`: an import row or a patch that clears a non-empty `needs` block explicitly --
+    the only way to drop one, since `needs` is sticky across a whole-contract refresh."""
     if "needs" not in incoming:
         return []
     if (before.get("needs") or None) and not (incoming.get("needs") or None):

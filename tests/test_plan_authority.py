@@ -2,7 +2,7 @@
 total over the closed vocabulary; `resume_plans()` routes a freshly validated plan by that class — class A on the
 spot, class B and the owner class each behind exactly one typed `apply_plan` choice. Class B is designed for a
 `plan_review` job instead (`open_plan_review`/`apply_plan_review`, tested below as standalone building blocks),
-but nothing in this tree dispatches that job yet (P1-3), so `resume_plans()` does not route there until the
+but nothing in this tree dispatches that job yet, so `resume_plans()` does not route there until the
 dispatch exists. The approver is never the proposer (RF-23)."""
 from __future__ import annotations
 
@@ -181,7 +181,7 @@ def test_plan_review_job_kind_is_additive_to_the_existing_id_derivation(layout):
 
 
 def test_open_plan_review_job_is_attempt_scoped_when_the_subject_names_an_attempt(layout):
-    """§2.1's subject carries its own attempt (RF-19 already compares it with current_attempt); the plan_review
+    """The plan's subject carries its own attempt (RF-19 already compares it with current_attempt); the plan_review
     job must land inside that same attempt's own jobs[], not task-scoped like a diagnosis raised before any
     delivery exists — task scope is reserved for a plan whose subject names no attempt at all."""
     from tests.conftest import make_task
@@ -218,7 +218,7 @@ def test_class_a_dependency_inversion_applies_with_no_approval_at_all(layout):
 
 
 def test_class_b_reaches_the_owner_as_one_typed_choice_until_the_dispatch_exists(layout):
-    """P1-3: `open_plan_review` only ever mints a `plan_review` job id — nothing in this tree submits it to an
+    """`open_plan_review` only ever mints a `plan_review` job id — nothing in this tree submits it to an
     adapter — so routing a class B plan there and stopping left it `awaiting_approval` forever with no job behind
     it and an empty inbox. Until that dispatch exists, `resume_plans()` routes class B through the same owner
     path the owner authority class and the no-approver escalation already use, never minting a dead
@@ -319,7 +319,7 @@ def test_a_hold_placed_after_validation_is_refused_before_any_approval_record_op
 
 
 # ------------------------------------------------------------------ apply_plan_review(): the typed result.
-# `resume_plans()` no longer routes a class B plan through `open_plan_review` (P1-3: nothing dispatches the job
+# `resume_plans()` no longer routes a class B plan through `open_plan_review` (nothing dispatches the job
 # it mints) — these tests are about `apply_plan_review()`'s own handling of a verdict once a review job exists,
 # so the fixture calls `open_plan_review()` directly rather than going through the sweep.
 
@@ -428,11 +428,11 @@ def test_doctor_does_not_warn_when_every_plan_approver_is_configured(layout):
     assert not check.warn
 
 
-# ------------------------------------------------------------------ P1-3: the class B
+# ------------------------------------------------------------------ the class B
 # approval lane is a dead end under the real loop -- `open_plan_review` mints a `plan_review` job id nothing ever
 # dispatches, `resume_plans()` never revisits an `awaiting_approval` plan once that field is set, and a subject
 # waiting on it reads `why_not_runnable`'s `resource_claimed` fallback ("nothing currently claims it"), a code
-# that contradicts its own detail (P3-4).
+# that contradicts its own detail.
 
 CLASS_B_LOOP_ROUTING = ("plan:\n  approver: [chief_architect, senior_pm]\nroles:\n  chief_architect:\n"
                        "    adapter: claude_cli\n  senior_pm:\n    adapter: claude_cli\n  engineer:\n"
@@ -495,7 +495,7 @@ def test_awaiting_approval_plan_with_no_live_job_behind_it_is_noticed_exactly_on
 
 
 def test_why_not_runnable_for_a_subject_waiting_on_a_plan_approval_names_the_real_reason(layout):
-    """P3-4: a BLOCKED subject whose own plan sits `awaiting_approval` must not read `resource_claimed` /
+    """a BLOCKED subject whose own plan sits `awaiting_approval` must not read `resource_claimed` /
     "nothing currently claims it; no diagnosis has resolved it yet" -- a code that contradicts its own detail,
     since a diagnosis plainly has resolved it (a plan). It must answer a code whose detail names the plan."""
     from supervisor.why_not_runnable import why_not_runnable

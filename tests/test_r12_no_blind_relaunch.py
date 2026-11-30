@@ -1,4 +1,4 @@
-"""R-12: a failed deterministic job is not relaunched unchanged, and a contract change stops a running attempt.
+"""a failed deterministic job is not relaunched unchanged, and a contract change stops a running attempt.
 
 Reproduces, at the head this fix lands on top of:
   - a process job that exits non-zero, with unchanged inputs, gets a second, identical launch from the stall
@@ -6,6 +6,7 @@ Reproduces, at the head this fix lands on top of:
   - a running delivery attempt survives a `task.set_job`/`task.patch` that changes what it is actually running.
 A timeout or a declared-retryable exit still gets its one retry, unchanged - covered here too, so the fix cannot
 narrow that case while widening this one."""
+import json
 import sys
 import time
 
@@ -85,6 +86,39 @@ def test_a_declared_retryable_exit_still_gets_one_retry_after_the_grace_period(l
     sup = Recorder(layout)
     assert sup.sweep_stalled(now=time.time() + 15 * 60) == ["T"]
     assert sup.sent and sup.sent[0][1] == "delivery" and "revision after stalled" in sup.sent[0][2]
+
+
+_WRITE_OWN_FAILURE = ("import json, os, pathlib; "
+                      "pathlib.Path(os.environ['SUPERVISOR_RUN_DIR'], 'result.json').write_text("
+                      "json.dumps({'status': 'FAILED', 'error': 'bad input'}))")
+
+
+def test_a_job_authored_failed_result_is_not_treated_as_lost(layout):
+    """`parse_result` returned the job's own `result.json` payload as `raw` unchanged - a deliberate FAILED the
+    job wrote about itself carries no `exit_code` key (nothing here ever ran `proc.poll()` to get one), the same
+    shape `_process_failure_retryable` already reads as "no exit code ever came back" (a crash, an adopted
+    handle) and always retries."""
+    from supervisor.escalation import process_outcome_retryable
+    process_task(layout, "T", [sys.executable, "-c", _WRITE_OWN_FAILURE])
+    run_to_failed(layout, "T")
+    assert process_outcome_retryable(layout, "T", "T.a1.s1") is False
+
+
+_WRITE_OWN_FAILURE_AND_EXIT = ("import json, os, pathlib, sys; "
+                              "pathlib.Path(os.environ['SUPERVISOR_RUN_DIR'], 'result.json').write_text("
+                              "json.dumps({'status': 'FAILED', 'error': 'bad input'})); sys.exit(5)")
+
+
+def test_a_job_authored_failure_s_captured_exit_code_is_logged_for_a_human_to_audit(layout):
+    """`parse_result` captures `proc.poll()`'s exit code onto a job-authored result, but
+    `_process_failure_retryable` returns at its `job_authored` check before ever reading it - a write nothing
+    read. The `job_done` log line is where an operator already reads a finished attempt's outcome; it now
+    carries the captured exit code too, instead of leaving it only in memory."""
+    process_task(layout, "T", [sys.executable, "-c", _WRITE_OWN_FAILURE_AND_EXIT])
+    run_to_failed(layout, "T")
+    done = [json.loads(e) for e in layout.log.read_text().splitlines()
+           if '"job_done"' in e and "T.a1.s1" in e]
+    assert done and done[-1].get("exit_code") == 5
 
 
 def test_a_lost_process_is_still_retried_not_diagnosed(layout):

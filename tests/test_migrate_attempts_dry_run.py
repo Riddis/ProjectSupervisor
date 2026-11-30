@@ -2,7 +2,7 @@
 `mapping.json` and `report.json` from the fields a store carries today, never writes to the store itself, takes an
 `overrides.yaml` as an input, and can be compared against an earlier run.
 
-The fixture store below holds one task per shape section 8.2 names: a continuation (`T-CONT`), a reroute
+The fixture store below holds one task per shape the mapping rules name: a continuation (`T-CONT`), a reroute
 (`T-REROUTE`), a revision (`T-CONT` and `T-AMBIG`), a re-verification of unchanged bytes (`T-REVERIFY`), an
 ambiguous digest (`T-AMBIG`), a review record carrying a continuation note (`T-REVCONT`), a diagnosis before any
 delivery (`T-DIAGFIRST`), a stall event (`T-STALL`) and a lost record (`T-LOST`, a review whose linking verify
@@ -12,7 +12,6 @@ same store), so the fixture is the shape a real, un-migrated store carries, not 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 import yaml
@@ -338,7 +337,30 @@ def test_cli_help_options_are_present_at_a_narrow_rendered_width_too(layout, mon
         assert opt in clean(result.output), result.output
 
 
-# ---- dispatch order on an un-migrated store (section 8.2) ----
+def test_the_read_only_dry_run_works_while_another_process_holds_the_store_lock_but_apply_and_check_still_refuse(
+       layout, monkeypatch, tmp_path):
+    """`--dry-run` only derives and reports a mapping; it writes nothing to the store. It must not need the
+    single-writer lock a running supervisor holds, the way `--apply` and `--check` (which write a reviewed
+    mapping onto the store, or are the write path's own read-only check) still do."""
+    from supervisor import project as project_mod
+    from supervisor.locks import FileLock
+    project_mod.write(layout, {"name": "p"})
+    monkeypatch.setenv("SUPERVISOR_ROOT", str(layout.root))
+    build_fixture(layout)
+    with FileLock(layout.lock, owner="fake supervisor"):
+        out = tmp_path / "locked-out"
+        dry = runner.invoke(app, ["migrate", "attempts", "--dry-run", "--out", str(out)])
+        assert dry.exit_code == 0, dry.output
+        assert (out / "mapping.json").exists()
+
+        applied = runner.invoke(app, ["migrate", "attempts", "--apply", "--out", str(tmp_path / "locked-apply")])
+        assert applied.exit_code != 0 and "state/.lock" in applied.output, applied.output
+
+        checked = runner.invoke(app, ["migrate", "attempts", "--check", "--out", str(tmp_path / "locked-check")])
+        assert checked.exit_code != 0 and "state/.lock" in checked.output, checked.output
+
+
+# ---- dispatch order on an un-migrated store ----
 #
 # `jobs.for_task` groups its result by kind, then by id string, for a record carrying none of `jobs.sort_key`'s
 # fields (no id-suffix fallback since the writers switch) -- which is exactly the shape of a record the

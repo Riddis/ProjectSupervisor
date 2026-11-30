@@ -19,6 +19,20 @@ plugins:
     g5:
       date: "2026-11-09"
       framework: v2.4.0
+  - identity: llm_endpoint
+    distribution: supervisor-plugin-llm-endpoint
+    summary: A generic OpenAI-compatible chat-completions lane with a server watchdog and a doctor check.
+    home: packages/supervisor-plugin-llm-endpoint
+    version: 1.0.0
+    framework: ">=2.6,<3"
+    licence: Apache-2.0 WITH Commons-Clause
+    tag: llm_endpoint-v1.0.0
+    artifact:
+      name: supervisor_plugin_llm_endpoint-1.0.0-py3-none-any.whl
+      sha256: 058331e9a204cf975c068b341aaa47f7fc8c783a2aac1a0d72af0f1c0fa374d8
+    g5:
+      date: "2026-11-29"
+      framework: v2.9.0
   - identity: local_llm
     distribution: supervisor-plugin-local-llm
     summary: A local LLM adapter talking to an Ollama server, with install and API doctor checks.

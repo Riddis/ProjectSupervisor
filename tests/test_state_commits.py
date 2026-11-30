@@ -17,7 +17,7 @@ import subprocess
 import pytest
 import yaml
 
-from supervisor import checkpoint, inbox, migrations, state_commit, store, tasks
+from supervisor import inbox, migrations, state_commit, tasks
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.test_loop import ptask

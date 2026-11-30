@@ -1,5 +1,5 @@
-"""Finding a plugin and reading its manifest without executing anything it ships (boundary plan phase 3;
-docs/PLUGIN_STANDARD.md, "Where the manifest lives").
+"""Finding a plugin and reading its manifest without executing anything it ships
+(docs/PLUGIN_STANDARD.md, "Where the manifest lives").
 
 For a name in project.yaml `plugins:`, `find()` looks in two places:
 - **Project-local:** `plugins/<name>.py` with `plugins/<name>.toml` beside it, or the package folder
@@ -109,7 +109,7 @@ def _installed(name: str, ep: importlib.metadata.EntryPoint) -> Found:
 
 # Set while _top_level_spec() asks the import system for a spec: the loader's refusal guard stands aside for it, since
 # finding a spec executes nothing the package ships. Approval is decided from what discovery finds, so one project's
-# refusal must not hide a package's manifest from another project (review 1.12.0 R3-1). Importing stays guarded.
+# refusal must not hide a package's manifest from another project. Importing stays guarded.
 spec_lookup = threading.local()
 
 

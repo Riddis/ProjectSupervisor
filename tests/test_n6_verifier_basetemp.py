@@ -1,5 +1,6 @@
-"""N6 (2.5.0): `test_argv` left the quotes on a `--basetemp` option's own value, and `_isolate_pytest` honoured an
-agent-supplied `--basetemp` instead of always replacing it. A worker's declared command re-ran inside the agent's
+"""Two faults in the verifier's `--basetemp` handling: `test_argv` left the quotes on a `--basetemp` option's own
+value, and `_isolate_pytest` honoured an agent-supplied `--basetemp` instead of always replacing it. A worker's
+declared command re-ran inside the agent's
 own evidence directory, which pytest clears on use - the agent always supplies its own `--basetemp` (the vendored
 handoff text, unchanged by this fix); the old guard only filled one in when none was declared."""
 from __future__ import annotations

@@ -33,7 +33,7 @@ ADVANCEABLE = {TaskStatus.IN_PROGRESS, TaskStatus.WAITING_FOR_REVIEW, TaskStatus
 CONTRACT_FIELDS = ["phase", "title", "objective", "owner_role", "depends_on", "actions", "artifacts", "tests",
                    "checks", "owned_paths", "reviewer", "review_note", "acceptance", "escalation", "human_approval",
                    "approval_note", "cost_category", "evidence", "test_roots", "needs"]
-# A refresh is a whole-contract replace: a seed row that omits a CONTRACT_FIELDS key clears it (R-07d, by design —
+# A refresh is a whole-contract replace: a seed row that omits a CONTRACT_FIELDS key clears it, by design —
 # use patch_task for a change to one field without resending the rest). These four are the exception: once set,
 # they outlive a seed row that does not mention them. evidence/test_roots joined CONTRACT_FIELDS in this change;
 # without the exemption a refresh touching only an unrelated field would have silently reset them to their defaults.
@@ -139,7 +139,7 @@ def _write_job(layout: Layout, doc: dict, job_value: dict | None, actor: str) ->
     `create()` and the queued `task.create` reach), a seed's create and refresh branches, a patch and
     `task.set_job`. A plan's own `set_job` effect (`plans._effect_set_job`) is not routed through this: its shape
     (an adapter inherited from the existing job or the template, never the writer's own choice) is pre-vetted by
-    RF-04 at promotion time and is not the literal value this rule judges.
+    RF-04 at promotion time and is not the literal value this function judges.
 
     The block this write ends up carrying is preflighted here, once, against
     exactly what is about to be stored -- never left for the gate to discover wrong at the first launch."""
@@ -212,8 +212,8 @@ def load(layout: Layout, task_id: str) -> Task:
         raise TaskError(f"{task_id}: {exc}") from exc
 
 
-# Last error per (project root, file name), so a file that keeps failing is logged once, not on every load (R-02;
-# the same dedup render.py's _guarded already uses for a failing view).
+# Last error per (project root, file name), so a file that keeps failing is logged once, not on every load --
+# the same dedup render.py's _guarded already uses for a failing view.
 _last_task_error: dict[tuple[str, str], str] = {}
 
 
@@ -232,7 +232,7 @@ def _report_unreadable(layout: Layout, path: Path, exc: Exception) -> None:
         pass
 
 
-# The current loop turn's own in-memory copy of the store (R-09): while active, load_all() returns a snapshot of
+# The current loop turn's own in-memory copy of the store: while active, load_all() returns a snapshot of
 # this dict instead of re-parsing every task file, and _update() keeps it in step with every write this turn makes,
 # so a step that reads a task an earlier step of the SAME turn changed sees the change. None outside a turn (the
 # CLI, a UI request, a test that never opens one): every caller there still gets a real, fresh scan.
@@ -251,12 +251,12 @@ def turn_snapshot(tasks: dict[str, Task]):
         _TURN_SNAPSHOT.reset(token)
 
 
-# A parse shared by every caller in the process, not only one turn's own snapshot (C-1): keyed by path, kept only
+# A parse shared by every caller in the process, not only one turn's own snapshot: keyed by path, kept only
 # while a file's size and mtime match the stamp it was parsed at. A Control Center request that follows an
 # unchanged file pays for a stat, not a re-parse; the loop's own once-per-turn scan benefits the same way.
 # Unbounded for the life of the process, same tradeoff `ui.live`'s own fingerprint cache already makes — a finished
 # task's file stops changing, so this never grows faster than the store itself. An index that forgets a task once
-# it is COMPLETE (R-09's "Step 2") is a separate, larger change.
+# it is COMPLETE is a separate, larger change.
 _PARSE_CACHE: dict[str, tuple[tuple[int, int], Task]] = {}
 _PARSE_CACHE_LOCK = threading.Lock()
 
@@ -283,7 +283,7 @@ def _cached_task(p: Path) -> tuple[Task | None, Exception | None]:
 
 def _scan_disk(layout: Layout) -> dict[str, Task]:
     """The real glob and parse: every task file read and validated once (reusing `_PARSE_CACHE` for one that has
-    not changed). The only place `load_all()` actually touches the store (R-09) — called once per turn_snapshot()
+    not changed). The only place `load_all()` actually touches the store — called once per turn_snapshot()
     block, never from inside one."""
     out = {}
     for p in sorted(layout.tasks.glob("*.yaml")):
@@ -300,13 +300,13 @@ def _scan_disk(layout: Layout) -> dict[str, Task]:
 
 
 def load_all(layout: Layout) -> dict[str, Task]:
-    """Every task that parses and validates. A file that does not is skipped, not raised (R-02): it is reported
+    """Every task that parses and validates. A file that does not is skipped, not raised: it is reported
     once (`_report_unreadable`) and left out of the graph, so a dependent's `unmet_dependency` falls through to
     `load()` and reports it as "<id> (unreadable)" rather than treating it as done. Use `unreadable()` for a view
     that must show the skipped file, not merely work around it.
 
     Inside an active `turn_snapshot()`, this returns a fresh dict copy of the shared snapshot instead of
-    re-scanning the store (R-09): one loop turn calls nine functions that each used to load_all() on their own,
+    re-scanning the store: one loop turn calls nine functions that each used to load_all() on their own,
     parsing 365 files nine times over."""
     snap = _TURN_SNAPSHOT.get()
     return dict(snap) if snap is not None else _scan_disk(layout)
@@ -378,8 +378,8 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     Errors — structurally no file can ever satisfy the entry, so it would fail every delivery forever and a new or
     re-imported contract carrying one is refused: empty or padded entries, absolute or escaping paths, directories
     ("cycle_N/", or with `root` an existing directory), characters no file name can hold ("<id>"), and a path under
-    `runs/` or under `state/` outside `AUTHORED_STATE` — the loop drops both as evidence, never a deliverable
-    (G4, 2.4.0), so no artifact entry there can ever be satisfied.
+    `runs/` or under `state/` outside `AUTHORED_STATE` — the loop keeps both as a run's own evidence and never
+    as a deliverable, so no artifact entry there can ever be satisfied.
 
     Warnings — the spelling looks like prose or a placeholder ("runs contact sheets", "S1..S6", "EXP-1xx",
     "round_N") but is a legal file name, and real projects do name files "Final Report.md" or "out/xx.json". The
@@ -387,7 +387,7 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     raises none.
 
     The traversal segment is split on either separator (`re.split`, not `Path(a).parts`), the same reading
-    `owned_path_problems` gives a patched write scope (P3-R2-6): a `\\`-joined entry (`..\\x`) is one literal path
+    `owned_path_problems` gives a patched write scope: a `\\`-joined entry (`..\\x`) is one literal path
     component to `pathlib.Path` on a POSIX worker, so the `..` segment it hides would otherwise pass there and
     only there."""
     errors, warnings = [], []
@@ -402,7 +402,7 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
                                                 and (root / a).is_dir()):
                 why = "is a directory — list its files or a glob such as dir/*"
             elif a.startswith("runs/") or (a.startswith("state/") and not a.startswith(AUTHORED_STATE)):
-                why = "is under runs/ or state/ (outside state/decisions/) — never a deliverable (G4, 2.4.0)"
+                why = "is under runs/ or state/ (outside state/decisions/) — a run's evidence, never a deliverable"
             elif _ILLEGAL.search(a):
                 why = "has a placeholder or a character no file name can hold (<...>, \", |) — use a glob such as out/*/summary.json"
             if why:
@@ -420,13 +420,15 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
 
 
 def owned_path_problems(tasks: Iterable[Task]) -> list[str]:
-    """Errors for an `owned_paths` entry outside the project root (P2-2) — the write
+    """Errors for an `owned_paths` entry outside the project root — the write
     scope a model-lane job is dispatched with, so an entry a created task declares above the root would hand that
     job a write scope `verify.contained` never bounds to the tree. `EXCLUSIVE` ("."), meaning the whole tree, is
     not a path to resolve and is never flagged. Checked wherever a writer sets `owned_paths`: `check_new` (create
-    time, both writers it serves) and `plans._monotonicity_refusals` for a patched value no existing scope of the
-    task's own could already bound. A row already on disk keeps loading regardless of what its `owned_paths`
-    says, same as `artifacts` — this is a write-time rule, never a load-time one.
+    time, both writers it serves), `patch_task` and `import_seed`'s own create and update branches alike — the
+    three owner routes a contract's scope can ever move through — and `plans._monotonicity_refusals` for a
+    patched value no existing scope of the task's own could already bound. A row already on disk keeps loading
+    regardless of what its `owned_paths` says, same as `artifacts` — this is a write-time rule, never a
+    load-time one.
     The traversal segment is split on either separator (`re.split`, not `Path(p).parts`): a `\\`-joined entry
     (`..\\x`) is one literal path component to `pathlib.Path` on a POSIX worker, so the `..` segment it hides
     would otherwise pass there and only there."""
@@ -440,11 +442,36 @@ def owned_path_problems(tasks: Iterable[Task]) -> list[str]:
     return errors
 
 
+NEW_ROW_STATUSES = frozenset({TaskStatus.NOT_STARTED.value, TaskStatus.READY.value, TaskStatus.BLOCKED.value})
+
+
+def _new_row_status_errors(task_id: str, status) -> list[str]:
+    """A brand-new row — a queued create or a seed row for an id that does not exist yet — may only be born at
+    one of the three statuses that name a graph fact already true at creation (no unmet dependency; an owner
+    hold): every other value is reached only once real work has happened (a delivery, a review, an owner's
+    force), so a row born there would hand its dependents eligibility nothing was built for. Checked wherever a
+    row is created: `check_new` (both its callers) and `import_seed`'s own create branch."""
+    if status is None:
+        return []
+    value = getattr(status, "value", status)
+    if value in NEW_ROW_STATUSES:
+        return []
+    return [f"{task_id}: a new task's status must be one of {sorted(NEW_ROW_STATUSES)}, not {value!r}"]
+
+
+def _clear_runtime_blocks(doc: dict) -> dict:
+    """A brand-new row never keeps whatever a create command or a seed row sent for the blocks only real work
+    populates: a document built from a whole task (`Task.model_dump()`) names every field, these included, and
+    a row with no history yet has nothing of its own to say about any of them."""
+    doc.update({"delivery": {}, "history": [], "forced": None, "held": None, "counters": {}})
+    return doc
+
+
 def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
     """What a contract asks that the project cannot give, though the contract itself is valid (1.13.0):
     - an `owner_role` or a `reviewer` that config/routing.yaml does not configure (only when it configures roles);
     - one that is inactive (`active: false`), which parks the task until the role is activated;
-    - a role whose routing entry declares a non-empty `result_kinds` (R-26: the one documented permission this
+    - a role whose routing entry declares a non-empty `result_kinds` (the one documented permission this
       project enforces) and would be asked to produce a kind outside it — the owner_role's own `job.result_kind`
       (default `delivery`), or `review` for a reviewer, which every reviewer dispatch produces regardless of the
       task (`review.py`'s own job spec) — a role with no `result_kinds` key at all, or `result_kinds: []`, is not
@@ -490,6 +517,7 @@ def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
                     if expected not in permitted:
                         out.append(f"{t.id}: {field_name} {role!r} would produce a {expected!r} result, outside "
                                    f"routing.yaml roles.{role}.result_kinds {permitted!r}")
+        out += _reviewer_independence_warnings(t, layout)
         for check in t.checks:
             if not verify.permitted(check.command, allowed):
                 out.append(f"{t.id}: check {check.command!r} is not in verification.allowed_test_commands; "
@@ -497,11 +525,39 @@ def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
     return out
 
 
+def _reviewer_independence_warnings(t: Task, layout: Layout) -> list[str]:
+    """A reviewer is meant to judge another role's delivery, not stand in for it: a warning (never a refusal, a
+    project may accept the risk) when a reviewer role names the owner_role itself, and again when a reviewer
+    role is distinct by name but configured (routing.yaml roles.<role>.adapter/model, defaulted the same way a
+    dispatch resolves them) onto the very same adapter and model as the owner_role — a plain string match on
+    the two roles' own configuration, not a live dispatch resolution, so it costs nothing and needs no capacity
+    check at import or create time. The adapter/model comparison is limited to the agent lanes (MODEL_LANES):
+    every other lane (`python`, `process`, `human`, ...) shares `role_profile`'s own model default regardless
+    of what it runs, which would make an ordinary deterministic role and an ordinary reviewer role collide on
+    a "model" neither one reads."""
+    if not t.owner_role or not t.reviewer:
+        return []
+    from . import gate
+    from .adapters.claude_cli import role_profile
+    out = []
+    owner_prof = role_profile(layout, t.owner_role)
+    for r in t.reviewer:
+        if r == t.owner_role:
+            out.append(f"{t.id}: reviewer {r!r} is also the owner_role — not independent of the work it judges")
+            continue
+        r_prof = role_profile(layout, r)
+        same = (r_prof.get("adapter"), r_prof.get("model")) == (owner_prof.get("adapter"), owner_prof.get("model"))
+        if same and owner_prof.get("adapter") in gate.MODEL_LANES and r_prof.get("adapter") in gate.MODEL_LANES:
+            out.append(f"{t.id}: reviewer {r!r} resolves to the same adapter and model as owner_role "
+                       f"{t.owner_role!r} — not independent of the work it judges")
+    return out
+
+
 def _registered_lanes(layout: Layout) -> tuple[set[str], set[str], str]:
     """The adapter and python job names the framework registers, plus those each configured plugin's manifest
     declares (`provides`, which G5 holds to what its setup() registers), and a note for the warning naming any
     plugin whose names could not be read. Import-free: no plugin is set up, so `task import --dry-run` and
-    `supervisor check` write nothing (review 1.13.0 round 2)."""
+    `supervisor check` write nothing."""
     from . import plugins
     lanes, python_jobs = plugins._built_in("adapters"), plugins._built_in("python_jobs")
     unread = []
@@ -519,9 +575,10 @@ def _registered_lanes(layout: Layout) -> tuple[set[str], set[str], str]:
 
 
 def unmet_dependency(layout: Layout, task: Task, tasks: dict[str, Task] | None = None) -> str | None:
-    """The first entry of `task.depends_on` that is not COMPLETE, as "<id> (<status>)" (G6, 2.4.0) — a dependency
+    """The first entry of `task.depends_on` that is not COMPLETE, as "<id> (<status>)" — what the launch gate
+    refuses a dispatch with while the work this task depends on is unfinished. A dependency
     this project has no task for is reported as "<id> (missing)", and one whose file exists but `load_all` skipped
-    (R-02) as "<id> (unreadable)", so a task waiting on a broken file stays waiting rather than being released as
+ as "<id> (unreadable)", so a task waiting on a broken file stays waiting rather than being released as
     though the dependency did not exist. `tasks` is an optional preloaded graph (`eligible()`'s own cache); without
     it each dependency is loaded from disk."""
     for dep_id in task.depends_on:
@@ -562,10 +619,10 @@ _DOCUMENT_ONLY_SUFFIXES = frozenset({".md", ".txt", ".rst"})
 
 
 def _document_only(doc: dict) -> bool:
-    """A task whose declared `artifacts` are all documents and which adds no executable `checks` (R-13):
+    """A task whose declared `artifacts` are all documents and which adds no executable `checks`:
     the common planning/record task dispatched on a model lane, where
     the pydantic default (`evidence: auto`) demands a command the moment its own prose `tests` say anything —
-    most of R-13's "no test evidence" failures were exactly this shape."""
+    most reported "no test evidence" failures were exactly this shape."""
     artifacts = doc.get("artifacts") or []
     if doc.get("checks") or not artifacts:
         return False
@@ -588,16 +645,23 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     (diagnosis.ingest's dependency) checks the graph as it will be. Raises ValidationError on a bad contract.
 
     A created row's `job` is the writer's own literal choice exactly like a refreshed or patched one, so it takes
-    the same two checks here and nowhere else: `_write_job` for who may write it (section 3.4 — `actor` is
+    the same two checks here and nowhere else: `_write_job` for who may write it (`actor` is
     whoever asked for the create, and a caller that names none asserts no authority) and `job_schema_problems`
     for the adapter's own keys. A caller whose document may not name a job at all (a plan's `create_task`,
     restricted by its own field list — the only path a diagnosis reaches this through, since 2.9.0) never
-    reaches either, and an empty one is
-    not a write: a document built from a whole task (`Task.model_dump()` names every declared field, `job`
-    included) says nothing about what the row runs, and there is nothing on a new row to clear."""
+    reaches either, and an empty one is not a write: a document built from a whole task (`Task.model_dump()`
+    names every declared field) says nothing about what the row runs.
+
+    A whole-task document names the runtime fields too (`status`, `delivery`, `history`, `forced`, `held`,
+    `counters`): a created row's own `status` is refused outside the three values a brand-new row may carry
+    (`_new_row_status_errors`), and the rest are cleared regardless of what the caller sent
+    (`_clear_runtime_blocks`) — a document built from a whole task says nothing true about either, since neither
+    can exist before the row does."""
     doc = dict(doc)
+    status_errors = _new_row_status_errors(doc.get("id", "?"), doc.get("status"))
     doc.setdefault("status", "NOT_STARTED")
     doc.update({"attempts": [], "result": None, "paths": []})
+    doc = _clear_runtime_blocks(doc)
     doc = _default_evidence(doc)
     if doc.get("job"):
         _write_job(layout, doc, doc["job"], actor)        # before pydantic: authority first, then the shape
@@ -608,6 +672,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     combined[task.id] = task
     art_errors, warnings = artifact_problems([task], root=layout.root)
     art_errors += owned_path_problems([task])
+    art_errors += status_errors
     warnings += contract_warnings([task], layout)
     job_errors, job_warnings = job_schema_problems(layout, task.job)
     art_errors += job_errors
@@ -621,7 +686,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
 
 def create(layout: Layout, doc: dict, actor: str = "system") -> dict:
     """Add a task that is not in the seed (probes, owner-added work, Control Center conversions). Validated like
-    the seed, `job` included (`check_new`, under the writer-authority rule of section 3.4); an existing id is a
+    the seed, `job` included (`check_new`, under the writer-authority rule); an existing id is a
     no-op, so a retried command (or a second click) is never a duplicate."""
     doc = dict(doc)
     path = path_for(layout, doc["id"])
@@ -644,7 +709,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
     """Create tasks that do not exist yet (unless `create` is False); refresh only the named tasks' contract fields.
     Idempotent. Runs in-process for the CLI when no supervisor is live, and as the `task.import` command otherwise.
 
-    Validates the graph exactly as it will read once this call returns (R-07a/b): a row this call does not create
+    Validates the graph exactly as it will read once this call returns: a row this call does not create
     or refresh keeps its STORED contract for validation, never the seed's version of it — a seed cannot pass only
     because of a row it will not actually write. Current contract rules (artifacts, ownership, routing warnings)
     apply only to rows this call creates or changes, so an old row that predates a rule added since it was written
@@ -663,6 +728,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
     new_docs: dict[str, dict] = {}        # id -> the document a create() would write
     cleared_checks: list[tuple[dict, dict]] = []   # (before_raw, seed row) for each updated row's needs_cleared check
     created, updated, untouched, ignored = [], [], [], []
+    new_row_errors: list[str] = []        # a brand-new row's own status, refused exactly like check_new's own rule
 
     for t in seed:
         tid = t["id"]
@@ -673,8 +739,10 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
             doc = dict(t)
             if "job" in doc:
                 _write_job(layout, doc, doc["job"], actor)               # the same chokepoint a refresh goes through
+            new_row_errors += _new_row_status_errors(tid, doc.get("status"))
             doc.setdefault("status", TaskStatus.NOT_STARTED.value)      # the store keeps the runtime fields explicit
             doc.update({"attempts": [], "result": None, "paths": []})
+            doc = _clear_runtime_blocks(doc)
             doc = _default_evidence(doc)
             task = Task.model_validate(doc)                              # fail before touching the graph or the disk
             resulting[tid], new_docs[tid] = task, doc
@@ -691,6 +759,8 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
             untouched.append(tid)
 
     art_errors, warnings = artifact_problems(changed, root=layout.root)
+    art_errors += owned_path_problems(changed)
+    art_errors += new_row_errors
     warnings += contract_warnings(changed, layout)
     from . import needs as needs_mod
     for task in changed:
@@ -727,9 +797,9 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
 
 def _refresh_contract(layout: Layout, doc: dict, t: dict, actor: str = "cli") -> dict:
     """Copy the seed's contract fields onto a stored task document and validate the result. Whole-contract
-    replace except REFRESH_STICKY_FIELDS (R-07d): an omitted key elsewhere is cleared, an omitted sticky one is
+    replace except REFRESH_STICKY_FIELDS: an omitted key elsewhere is cleared, an omitted sticky one is
     left at whatever the document already had. `job` is never cleared by omission either (it is not a
-    CONTRACT_FIELDS key at all); when the seed row names one, the writer-authority rule of section 3.4 decides
+    CONTRACT_FIELDS key at all); when the seed row names one, the writer-authority rule decides
     whether it may be applied."""
     before = dict(doc)
     if "job" in t:
@@ -751,7 +821,7 @@ def _apply_patch(layout: Layout, doc: dict, fields: dict, actor: str = "cli") ->
     """Apply one patch's fields onto a stored task document (mutates and returns it, validated): a direct
     CONTRACT_FIELDS assignment, `add_dependency`/`remove_dependency` (an id, or a list) against the document's
     OWN current `depends_on` — never a caller's possibly-stale copy of it, so two concurrent dependency edits
-    cannot race each other — or `job`, under the writer-authority rule of section 3.4."""
+    cannot race each other — or `job`, under the writer-authority rule."""
     before = dict(doc)
     deps = list(doc.get("depends_on") or [])
     for dep in ([fields["add_dependency"]] if isinstance(fields.get("add_dependency"), str)
@@ -775,8 +845,8 @@ def _apply_patch(layout: Layout, doc: dict, fields: dict, actor: str = "cli") ->
 
 
 def patch_task(layout: Layout, task_id: str, fields: dict, actor: str = "cli") -> dict:
-    """Change named contract fields of one existing task without resending the whole contract (R-07d). Validated
-    exactly like a refresh (R-07a/b): the graph as it will actually be once this call returns, with current
+    """Change named contract fields of one existing task without resending the whole contract. Validated
+    exactly like a refresh: the graph as it will actually be once this call returns, with current
     contract rules applied only to this one task."""
     bad = set(fields) - PATCH_FIELDS
     if bad:
@@ -791,6 +861,7 @@ def patch_task(layout: Layout, task_id: str, fields: dict, actor: str = "cli") -
     combined = dict(existing)
     combined[task_id] = task
     art_errors, warnings = artifact_problems([task], root=layout.root)
+    art_errors += owned_path_problems([task])
     warnings += contract_warnings([task], layout)
     job_errors, job_warnings = job_schema_problems(layout, task.job)
     art_errors += job_errors
@@ -874,7 +945,7 @@ def log(layout: Layout, event: str, actor: str = "system", **fields):
               "actor": policy_mod.screen_log_identity(actor, layout),
               "event": policy_mod.screen_log_identity(event, layout),
               **policy_mod.redact_fields(fields, layout)}
-    store.rotate_log(layout.log)                                             # R-23: before, not after — bounded
+    store.rotate_log(layout.log)                                             # Before, not after — bounded
     store.append_line(layout.log, json.dumps(record, ensure_ascii=False))     # the log's own line endings
 
 
@@ -956,14 +1027,19 @@ def backfill_job_preflight(layout: Layout, task_id: str) -> Optional[JobPrefligh
     chokepoint every other job mutation shares, so this is preflighted under the same lock and the same
     canonicalisation a real write gets. None when there is nothing to backfill: no job, a model lane's job, or
     one that already carries a preflight -- even a failed one, since this only ever fills an absence, it never
-    retries a failure."""
+    retries a failure.
+
+    Whether the block's lane binds at all -- its own `adapter` or the one the cost-category mapping resolves for
+    it -- is `attach`'s own decision, not duplicated here: a guard on the literal `adapter` field alone used to
+    skip this backfill outright for a block that reaches `process`/`python` only through the mapping, leaving it
+    refused forever once the backfill window closed with no preflight ever recorded for it."""
     from . import preflight as preflight_mod
     result: dict | None = None
 
     def fn(doc):
         nonlocal result
         job = doc.get("job")
-        if not job or job.get("adapter") not in preflight_mod.PREFLIGHT_ADAPTERS or job.get("preflight") is not None:
+        if not job or job.get("preflight") is not None:
             return
         preflight_mod.attach(layout, doc)
         result = (doc.get("job") or {}).get("preflight")
@@ -1031,21 +1107,21 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
         return load(layout, task_id)
     log(layout, "task_status", actor, task=task_id, **{"from": before.get("status"), "to": status.value}, note=note, forced=force)
     if status == TaskStatus.CANCELLED or (status == TaskStatus.COMPLETE and force):
-        # R-04: a move to CANCELLED, or an owner-forced COMPLETE, must retire the task's own jobs in the same
+        # a move to CANCELLED, or an owner-forced COMPLETE, must retire the task's own jobs in the same
         # breath — a queued one never launches, a running one is terminated — or a job dispatched before this
         # call still writes into the tree and spends a session on work the owner just stopped.
         from . import jobs as jobs_mod
         closed = jobs_mod.retire(layout, task_id, reason=f"task moved to {status.value}", actor=actor)
         if closed:
             log(layout, "jobs_retired", actor, task=task_id, jobs=closed, to=status.value)
-        jobs_mod.archive_terminal(layout, task_id)        # R-23: after retire, so a just-closed record moves too
+        jobs_mod.archive_terminal(layout, task_id)        # After retire, so a just-closed record moves too
     return t
 
 
 def hold(layout: Layout, task_id: str, actor: str, note: str = "") -> Task:
     """The owner's one explicit stop control (`ui/routes/tasks.py` `/hold`). Durable identity recorded on the
     task itself (`held`) rather than inferred from status, history order or an escalation event's `routed`
-    flag - none of which can tell an owner's BLOCKED apart from the cap event's own BLOCKED (round-4 F9) - so
+    flag - none of which can tell an owner's BLOCKED apart from the cap event's own BLOCKED - so
     the automatic path (`diagnosis.ingest`'s requeue, `loop._repair_capped_escalation`'s replay) can read it
     and refuse to undo it, even when the task is already BLOCKED, where `set_status()`'s same-status write
     would otherwise be a silent `_NoChange` with no history entry at all."""
@@ -1087,7 +1163,7 @@ PAGE_ACTIONS = ("hold", "cancel", "requeue")
 def action_blocked_reason(action: str, status: TaskStatus) -> Optional[str]:
     """None when the named task-page action would succeed for a task in `status` - i.e. hold()/set_status()
     would not raise an illegal-transition error - else the reason to show, greyed, instead of letting the page
-    offer an action its status refuses (R-18: five of eight failed owner commands in the records were exactly
+    offer an action its status refuses (five of eight failed owner commands in the records were exactly
     that). `action` is one of PAGE_ACTIONS; `requeue`'s target mirrors the real route's own choice."""
     if action == "hold":
         ok = status == TaskStatus.BLOCKED or TaskStatus.BLOCKED in ALLOWED[status]
@@ -1103,7 +1179,7 @@ def action_blocked_reason(action: str, status: TaskStatus) -> Optional[str]:
 
 def add_attempt(layout: Layout, task_id: str, resource: str, note: str = "", seed: int = 0, **extra) -> tuple[Task, str]:
     """Allocate the task's next job number from its own counter and record the attempt, in the same locked
-    update, so the job record and the task's own attempt list can never disagree (R-03). `seed` covers a task
+    update, so the job record and the task's own attempt list can never disagree. `seed` covers a task
     with no counter yet (one written before this field existed): pass the highest attempt number already on
     disk so the number allocated here is never one already used. Returns the updated task and the id it chose;
     `note` gets that id appended.
@@ -1126,10 +1202,10 @@ def add_attempt(layout: Layout, task_id: str, resource: str, note: str = "", see
     return t, allocated["id"]
 
 
-# ---- the attempt-identity allocator (§2.2, §2.3 of the attempt-identity design) — not yet called from the loop.
+# ---- the attempt-identity allocator — not yet called from the loop.
 # A job's id is derived from four fields, never parsed back out of the string: task id, kind, seq (the ordinal of
 # that kind inside its attempt) and the attempt number itself, or no attempt at all for a task-scoped job: a
-# diagnosis raised before any delivery ever exists (§2.5), or a plan_review whose plan's own subject names no
+# diagnosis raised before any delivery ever exists, or a plan_review whose plan's own subject names no
 # attempt either — attempt-scoped like any other job when it does.
 _JOB_KIND_LETTERS = {"delivery": "s", "verify": "v", "review": "r", "diagnosis": "d", "plan_review": "p"}
 
@@ -1156,19 +1232,19 @@ class JobId:
 def allocate_job(layout: Layout, task_id: str, kind: str, *, attempt: int | None = None,
                  cause: str | None = None, new_attempt: bool = False, resource: str | None = None,
                  parent: str | None = None, note: str | None = None) -> JobId:
-    """The one function that may invent a job id (§2.3): a seq drawn from the task's own `counters` block,
+    """The one function that may invent a job id: a seq drawn from the task's own `counters` block,
     allocated under the task lock in the same update that advances it. Counters are monotonic — nothing ever
     decrements them — so a job record lost between two allocations (a torn write, an antivirus lock, a manual
-    cleanup, R-03) can never cause the next one to reuse an id. `attempt` names the delivery attempt this job
+    cleanup) can never cause the next one to reuse an id. `attempt` names the delivery attempt this job
     belongs to; omitted (with `new_attempt=False`), the job is task-scoped (`scope="task"`), which today only a
-    diagnosis raised before any delivery uses (§2.5). `new_attempt=True` (only ever a fresh delivery) opens the
+    diagnosis raised before any delivery uses. `new_attempt=True` (only ever a fresh delivery) opens the
     next attempt number instead (`counters.attempt + 1`), ignoring whatever `attempt` was passed.
 
-    Called by `loop.dispatch` (step 9, the writer switch). In the SAME locked update, when this job belongs to
+    Called by `loop.dispatch`, the writer switch. In the SAME locked update, when this job belongs to
     an attempt, the task's own `attempts[]` gains the delivery-attempt entry (opened now, if this is the first
-    job of a fresh `attempt` number) and this job's row inside its `jobs[]` (§2.7) — never a second, separate
+    job of a fresh `attempt` number) and this job's row inside its `jobs[]` — never a second, separate
     write a crash between the two could tear apart. A task-scoped job (diagnosis before any delivery) is never
-    added to `attempts[]`: §2.5 shows it as a task-level row above Attempt 1, not inside one."""
+    added to `attempts[]`: it is shown as a task-level row above Attempt 1, not inside one."""
     if kind not in _JOB_KIND_LETTERS:
         raise ValueError(f"unknown job kind: {kind!r}")
     allocated: dict[str, int] = {}
@@ -1225,7 +1301,7 @@ def current_attempt(layout: Layout, task_id: str) -> int | None:
     yet — the task document's own record, never a job-id suffix parse. Used only as the bounded fallback for a
     diagnosis whose triggering event does not name a resolvable job (a stall key, or one from before this
     field existed): the live writer places such a diagnosis on the task's newest attempt rather than
-    reconstructing "the newest attempt open at the time", which only the migration (§8.2) needs to do, from
+    reconstructing "the newest attempt open at the time", which only the migration needs to do, from
     historical evidence this call has no reason to re-read."""
     try:
         n = load(layout, task_id).counters.get("attempt")
@@ -1238,7 +1314,7 @@ def add_note(layout: Layout, task_id: str, note: str, actor: str = "owner", comm
              guidance: bool = False) -> Task:
     """Append a note; with `guidance` also hand the text to the next delivery brief (packets.guidance_block). Both go
     in ONE task update and each is idempotent per `command_id`, so a replayed command completes whatever an
-    interruption left missing instead of skipping it (independent review of 1.6.0, finding 4)."""
+    interruption left missing instead of skipping it."""
     def fn(doc):
         notes = doc.setdefault("notes", [])
         if not command_id or not any(isinstance(n, dict) and n.get("command_id") == command_id for n in notes):
@@ -1279,7 +1355,7 @@ def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "sys
     """A new artifact digest: earlier verification/reviews/approvals are superseded (kept in history). A task that was
     waiting on review/approval of the old digest returns to IN_PROGRESS.
 
-    `findings_response` (R-15): the producer's own optional, per-finding reply
+    `findings_response`: the producer's own optional, per-finding reply
     to the previous round's own findings, kept the same way `result` already is — set when given, left as the
     last delivery's own value otherwise, so a producer that forgot to repeat it does not lose the one it gave."""
     def fn(doc):
@@ -1310,7 +1386,7 @@ def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "sys
             doc["paths"] = sorted({str(x) for x in paths if not volatile_state(str(x))
                                    and str(x) not in volatile})
     from . import verify as verify_mod                   # local: verify imports this module
-    volatile = verify_mod.excluded_files(layout)          # R-28: one set (built-in + plugin views), not two unioned
+    volatile = verify_mod.excluded_files(layout)          # One set (built-in + plugin views), not two unioned
     t = _update(layout, task_id, fn)
     log(layout, "delivery", actor, task=task_id, digest=digest)
     return t
@@ -1412,7 +1488,7 @@ def record_review(layout: Layout, task_id: str, digest: str, role: str, verdict:
     later in its place. Omitted, the file is hashed now, at record time — which says what the file held then, not
     what the reviewer wrote.
 
-    `findings` (R-15): the reviewer's own findings, already carrying `id` (contract.review_result's fallback),
+    `findings`: the reviewer's own findings, already carrying `id` (contract.review_result's fallback),
     kept on the ReviewRecord itself so a later review pass can read this pass's findings from the task
     document alone, never from a run directory."""
     verdict_e = ReviewVerdict(verdict)              # strict: ACCEPT/REVISE/REJECT/BLOCKED only
@@ -1456,7 +1532,7 @@ def _close_current_attempt(doc: dict, outcome: str) -> None:
 def advance(layout: Layout, task_id: str, actor: str = "advance", attempt_id: str | None = None) -> Task:
     """The only path to COMPLETE. Decides from the locked, freshly read document. `attempt_id`, when the caller
     knows which delivery attempt produced the digest now completing (loop.record_outcome does), is recorded on
-    any issue this task's completion recovers (R-21, escalation.recover_issues_for_task).
+    any issue this task's completion recovers (escalation.recover_issues_for_task).
 
     Three of the transitions here close the attempt that produced the current digest: verified and
     accepted, verification failed, or a review that was not ACCEPT sends the task back to IN_PROGRESS for a
@@ -1489,14 +1565,14 @@ def advance(layout: Layout, task_id: str, actor: str = "advance", attempt_id: st
         from . import escalation as escalation_mod
         from . import jobs as jobs_mod
         escalation_mod.recover_issues_for_task(layout, task_id, attempt_id, t.delivery.digest or "")
-        jobs_mod.archive_terminal(layout, task_id)        # R-23: out of the loop's own scans from here on
+        jobs_mod.archive_terminal(layout, task_id)        # Out of the loop's own scans from here on
     return t
 
 
 def reconcile_advance(layout: Layout, tasks: dict[str, Task] | None = None,
                        open_job_task_ids: Iterable[str] | None = None) -> list[str]:
     """Advance every task whose current records already satisfy the completion rule but whose status has not
-    caught up (R-08): a crash, or any other missed call to advance() after a durable evidence write, leaves exactly
+    caught up: a crash, or any other missed call to advance() after a durable evidence write, leaves exactly
     this gap, and closing it must not depend on a replay ever arriving. Checked here from the in-memory snapshot
     (`_evaluate` is pure, no disk read) so a normal turn with nothing stuck pays for one pass over already-loaded
     tasks, not a second lock and read per task; `advance()` itself re-reads and re-decides, only for the few that
@@ -1504,7 +1580,7 @@ def reconcile_advance(layout: Layout, tasks: dict[str, Task] | None = None,
 
     Skips any task with an attempt still open (PREPARED/SUBMITTED/RUNNING, named by `open_job_task_ids`): its
     current digest's verification record belongs to the attempt that open job is replacing, so `_evaluate()` would
-    read FAILED back onto a task that is, in fact, mid-revision or mid-retry (P1-1) -- nothing in `ADVANCEABLE`
+    read FAILED back onto a task that is, in fact, mid-revision or mid-retry -- nothing in `ADVANCEABLE`
     should move backwards onto evidence a running attempt has already superseded. A caller mid-turn (`loop.once()`)
     passes the turn's own already-scanned open-job ids; anyone else gets one fresh scan."""
     tasks = tasks if tasks is not None else load_all(layout)

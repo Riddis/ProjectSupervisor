@@ -1,13 +1,19 @@
 """Retries, failure signatures and escalation. A substantive failure — failed verification or a
 REVISE/REJECT review — gets an automatic revision attempt with a failure brief quoting the evidence verbatim; the
 second automatic revision runs on the role's senior model. The same normalized failure signature twice, a REJECT,
-or the cause's own budget (or the total across causes) exhausted, stops retrying and opens an issue instead of
-spending another attempt on a problem a human needs to see (R-14: `substance`, `infra`, `stall`, `total`, each a
-separate counter so infrastructure failures cannot spend the budget a content review needs).
+two non-COMPLETE worker reports in a row, or the cause's own budget (or the total across causes) exhausted, stops
+retrying and opens an issue instead of spending another attempt on a problem a human needs to see (
+`substance`, `infra`, `stall`, `total`, each a separate counter so infrastructure failures cannot spend the
+budget a content review needs).
 
 The decision is keyed by the attempt id that failed (`event`) and written before the revision is dispatched or the
 issue opened, because the job record is only closed afterwards: a kill in between makes settle() re-collect the same
-result, and the replay must not spend a second revision or stack a second issue on the owner."""
+result, and the replay must not spend a second revision or stack a second issue on the owner.
+
+A REVISE/REJECT review charges its own `review` counter, never `substance`: a verification failure or a
+worker ending FAILED/BLOCKED is a fact about the work the role delivered, but a review verdict is a fact about
+the review lane, and sharing one counter between them let two unrelated worker failures spend the budget a
+task's very first review needed, reaching the owner with text that named no real review count at all."""
 from __future__ import annotations
 
 import hashlib
@@ -20,24 +26,26 @@ from . import policy, routing_config, scheduler, store
 from . import tasks as tasks_mod
 from ._vendor.contract import atomic_json, read_json
 from .locks import FileLock
-from .models.task import ALLOWED, Task, TaskStatus
+from .models.task import ALLOWED, TERMINAL, ApprovalResponse, HumanApproval, Task, TaskStatus
 from .paths import Layout
 
 ISSUE_TITLES = {"worker_blocked": "worker reported BLOCKED", "worker_failed": "worker run failed repeatedly",
                 "stalled": "stopped with nothing routing it", "continuations_exhausted": "continuation budget exhausted"}
 
-# R-14: one counter used to charge infrastructure failures and content revisions alike, so four
-# infrastructure failures could spend the budget a content review needed. Three counters, by cause, plus
-# a `total` across all of them; the limits and the cause table are data (config/routing.yaml
+# A single shared counter would charge infrastructure failures and content revisions alike, so four
+# infrastructure failures could spend the budget a content review needed instead. Four counters, by cause, plus
+# a `total` across all of them, avoid that; the limits and the cause table are data (config/routing.yaml
 # escalation.budget), never constants, so a project can retune its own work class without a release.
-DEFAULT_BUDGET_LIMITS = {"substance": 2, "infra": 4, "stall": 2, "total": 8}
+DEFAULT_BUDGET_LIMITS = {"substance": 2, "infra": 4, "stall": 2, "review": 2, "total": 8}
 # source (or "source:reason") -> counter. A source with no entry here, and no "source:reason" entry for
 # the reason it was called with, charges "substance" — the conservative default, since an unclassified
-# failure is about the work until shown otherwise.
+# failure is about the work until shown otherwise. `review` is its own cause, not `substance`: a REVISE/REJECT
+# verdict is a fact about the review lane, charged separately from a verification failure or a worker ending
+# FAILED/BLOCKED, which are facts about the delivered work.
 DEFAULT_CAUSE_TABLE = {
     "verification": "substance",
     "verification:infra": "infra",
-    "review": "substance",
+    "review": "review",
     "worker_blocked": "substance",
     "worker_failed": "substance",
     "stalled": "stall",
@@ -77,7 +85,7 @@ def last_decision_at(layout: Layout, task_id: str) -> str:
 
 def _mark_routed(layout: Layout, task_id: str, event: str | None) -> None:
     """Durable proof that `event`'s escalate decision finished routing it (a dispatched diagnosis, or an owner
-    item once the budget is spent) - the fact `_repair_capped_escalation` (loop.py, round-3 F6) needs to stop
+    item once the budget is spent) - the fact `_repair_capped_escalation` (loop.py) needs to stop
     recovering it, instead of inferring completion from the task's current status, which a later, unrelated
     hold or cancellation can also change."""
     if not event:
@@ -126,11 +134,12 @@ def _load(layout: Layout, task_id: str) -> dict:
     if "counters" not in state and legacy is not None:
         # a task mid-flight on the old field already spent part of the one shared budget; the old field
         # always meant `substance` (the only cause the pre-2.8.0 code ever charged), so the split carries
-        # that spend over instead of handing the task a fresh budget it was never granted.
+        # that spend over instead of handing the task a fresh budget it was never granted. `review` was not
+        # a cause of its own yet either, so it starts this upgrade at zero, same as `infra`/`stall`.
         n = int(legacy)
-        state["counters"] = {"substance": n, "infra": 0, "stall": 0, "total": n}
+        state["counters"] = {"substance": n, "infra": 0, "stall": 0, "review": 0, "total": n}
     else:
-        state.setdefault("counters", {"substance": 0, "infra": 0, "stall": 0, "total": 0})
+        state.setdefault("counters", {"substance": 0, "infra": 0, "stall": 0, "review": 0, "total": 0})
     state.setdefault("events", {})          # attempt_id -> the decision already taken for that failure
     return state
 
@@ -142,7 +151,7 @@ def _save(layout: Layout, task_id: str, state: dict) -> None:
 def note_process_outcome(layout: Layout, task_id: str, attempt_id: str, retryable: bool) -> None:
     """A deterministic lane's (process/python/plugin) FAILED result, classified by `loop.record_outcome` while
     the worker's own report is still in hand — the stall sweep decides WHEN to act (its grace period is the
-    back-off), this decides what it does once it does (R-12): a timeout, a lost process or an exit code the job's
+    back-off), this decides what it does once it does: a timeout, a lost process or an exit code the job's
     own `retry_on` names is worth one retry; any other reported exit would only repeat it, so the sweep is told to
     go straight to the exception route instead. Keyed by the delivery attempt, so a later attempt of the same
     task gets its own, independent classification."""
@@ -189,7 +198,7 @@ _ISSUE_ID_RE = re.compile(r"^I-\d+$")                 # the exact shape _next_is
 def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task: str | None, actor: str) -> dict:
     """The only way state/issues/ is closed: the `issue.resolve` command (supervisor.commands), queued like every
     other command. Idempotent: an already-resolved issue is a no-op, not a second write. Runs from `open` or from
-    `recovered` (R-21: a task completing marks an issue `recovered`, never `resolved` — that stays this function's
+    `recovered` (a task completing marks an issue `recovered`, never `resolved` — that stays this function's
     own, explicit decision) alike; only a terminal `resolved` short-circuits.
 
     `issue_id` is attacker-reachable text (R3): rejecting the format up front (`I-<digits>`, nothing else) already
@@ -219,8 +228,8 @@ def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task
 
 
 def recover_issues_for_task(layout: Layout, task_id: str, attempt_id: str | None, digest: str) -> None:
-    """A task reaching COMPLETE (`tasks.advance`) recovers every OPEN issue that names it as `resolution_task`
-    (R-21): marked `recovered`, with the attempt and digest that did it, instead of sitting open forever or being
+    """A task reaching COMPLETE (`tasks.advance`) recovers every OPEN issue that names it as `resolution_task`:
+    marked `recovered`, with the attempt and digest that did it, instead of sitting open forever or being
     silently closed as `resolved` — that stays a separate, explicit decision (`issue.resolve`), since the owner
     may still want to see what caused it. A `recovered` issue is excluded from every "open" count the same way a
     `resolved` one already is (render.state_lines, render.render_issues)."""
@@ -317,7 +326,7 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
     launch(), i.e. the same gate (decision, capacity, limits, ownership) as a scheduled job: under PAUSE/DRAIN it
     simply waits as PREPARED.
 
-    The lane and model come from `scheduler.resolve_lane` (R-16): a role routed to another lane used to lose
+    The lane and model come from `scheduler.resolve_lane`: a role routed to another lane used to lose
     that routing here, because the lookup ran with no layout and silently fell back to the cost-lane default,
     so only the role's first, scheduled delivery ever reached its own lane. The resolver also names why, so a
     senior-model revision and the plain return to the base model both leave a reason on the job record instead
@@ -346,10 +355,114 @@ def dispatch_revision(supervisor, task: Task, source: str, detail: str, senior: 
     rec = supervisor.dispatch(revision_task, adapter_name, note=note, reason=resolved.reason, extra=extra, cause="revision")
     dep = tasks_mod.unmet_dependency(layout, task)
     if dep and rec.get("attempt_id"):
-        # G6, 2.4.0: the record is queued either way (crash-safe, same spirit as a continuation's own note) - the
+        # An unmet dependency does not stop the queueing, only the launch: the record is queued either way
+        # (crash-safe, same spirit as a continuation's own note) - the
         # gate refuses it at launch time; this note says why, at queue time, so the owner is not left guessing.
         tasks_mod.add_note(layout, task.id, f"{rec['attempt_id']}: revision queued; waiting on {dep}", actor="escalation")
     return rec
+
+
+def _apply_approval_answer(supervisor, task: Task, decision: dict) -> None:
+    """Carry out a recorded owner answer to an approval — the same "decided durably, finished idempotently"
+    shape `_apply`/`_mark_routed` already give a recorded failure, so a dispatch this call cannot complete
+    (the digest's own revision route already has an attempt open this turn, a gate hold, a human-lane delivery
+    still open while it waited on this very owner) leaves the event un-`routed` instead of silently swallowing
+    it: the next turn's sweep sees the same pending decision and tries again, exactly like a replayed
+    `record_failure` does.
+
+    Both branches guard the transition the way `refuse_packet` already guards `BLOCKED`: a task that reached
+    a terminal status between the answer and this call (an owner cancel, an owner force-complete, worked
+    around the very gap this closes) gets a note instead of a raised `TaskError` — the caller already keeps
+    such a task out of this sweep, this is the second, independent layer for the one case that is not (a
+    status change racing this exact turn)."""
+    layout = supervisor.layout
+    event = decision["event"]
+    note = decision.get("note", "")
+    status = tasks_mod.load(layout, task.id).status
+    if decision["action"] == "hold":
+        if status == TaskStatus.BLOCKED or TaskStatus.BLOCKED in ALLOWED.get(status, set()):
+            tasks_mod.hold(layout, task.id, actor="owner", note=note)
+        else:
+            tasks_mod.add_note(layout, task.id, f"owner rejected the approval: {note}", actor="owner")
+        _mark_routed(layout, task.id, event)
+        return
+    if status in TERMINAL:
+        # The caller already keeps a terminal task out of this sweep; this is only reached if one went
+        # terminal between that read and here. There is no worker left to revise, so this is a note, the
+        # same "note alone" ending `refuse_packet` gives a task already past the status it would otherwise set.
+        tasks_mod.add_note(layout, task.id, f"owner asked for a change on the approval: {note}", actor="owner")
+        _mark_routed(layout, task.id, event)
+        return
+    try:
+        # The note is marked as the owner's own (packets.mark_owner_note) so the brief's own size cap keeps it
+        # ahead of every droppable line and shortens it in place if it alone is over-long, rather than leaving
+        # it out: it is the whole instruction this revision exists to carry out, and this route records it
+        # nowhere a dropped line could point the worker at.
+        rec = dispatch_revision(supervisor, task, "owner", packets_mod.mark_owner_note(note), False, event=event)
+    except policy.PolicyViolation as exc:
+        # Same refusal path `_apply` takes around the identical call: the revision packet (the prior
+        # delivery brief plus this owner's own note, quoted by packets.revision_brief) refused,
+        # never raised into the loop.
+        refuse_packet(supervisor, task, "revision packet", exc)
+        _mark_routed(layout, task.id, event)
+        return
+    if rec.get("attempt_id"):                        # a real attempt launched - otherwise (e.g. "attempt
+        _mark_routed(layout, task.id, event)         # already open") leave it pending for the next turn
+
+
+def route_approval_answers(supervisor) -> None:
+    """A MODIFY/REDO/REJECT owner answer on an approval already left a non-ACCEPT ApprovalRecord and moved the
+    task to IN_PROGRESS (`inbox.apply_approval` records it, `tasks.advance` moves it) — neither of that
+    function's two callers (the queued `inbox.answer` command, which runs with no supervisor to dispatch with;
+    this loop's own self-heal of an already-answered item) launches anything further. This does, once a turn,
+    for every task whose current digest carries one:
+
+    a request for a change takes exactly the revision route a reviewer's own REVISE already takes
+    (`dispatch_revision`, the owner named as its source and the note as its detail, quoted in the next brief in
+    the class that brief's size cap never drops — a note longer than the cap's own per-line bound is shortened
+    in place and marked, never left out) — charged to none of `record_failure`'s substance/infra/stall/total
+    budget, since the owner already decided this is worth another try; that budget exists to cap the automatic
+    loop, not an explicit human answer. A REJECT is a verdict on the approach, not a list of repairs: it holds
+    the task for the owner instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is —
+    excluded from the stall sweep and from `why_not_runnable` by `task.held` itself, never left IN_PROGRESS
+    with nothing in flight. Both outcomes are decided once per digest, durably, before the side effect that
+    acts on it, and the side effect's own completion — not the mere presence of the decision — is what stops a
+    later turn from trying again (`_apply_approval_answer`): a crash, or a dispatch that could not land this
+    turn, is a safe retry on replay, never a silent drop of the owner's note.
+
+    A task already in a terminal status (CANCELLED, or force-completed) is skipped outright: there is no
+    worker left to hand a revision to and no in-progress stop to turn into a hold, and routing a terminal task
+    is what used to open a fresh attempt a launch gate then refused forever.
+
+    Being a sweep over the stored records, rather than a handler keyed to the moment an answer arrives, is also
+    what picks up a task an older version left stranded: on the first turn after an upgrade this reads every
+    open task's own approval records, so an answer written long before the upgrade routes itself with no
+    operator action, whatever non-terminal status the task has been moved to meanwhile. The terminal pair above
+    is the exception: such a task has to be moved back off it by hand first, and the next turn then takes it
+    like any other."""
+    layout = supervisor.layout
+    for task in tasks_mod.load_all(layout).values():
+        if task.status in TERMINAL or task.human_approval == HumanApproval.none or task.held:
+            continue
+        digest = task.delivery.digest
+        if not digest:
+            continue
+        live = [a for a in task.delivery.approvals if a.digest == digest and not a.superseded]
+        if not live or live[-1].response == ApprovalResponse.ACCEPT:
+            continue
+        event = f"approval:{digest}"
+        state = _load(layout, task.id)
+        decision = state["events"].get(event)
+        if decision and decision.get("routed"):
+            continue
+        if decision is None:
+            answer = live[-1]
+            note = answer.note or f"owner answered {answer.response.value} on the approval"
+            reject = answer.response == ApprovalResponse.REJECT
+            decision = {"action": "hold" if reject else "retry", "at": store.now_iso(), "event": event, "note": note}
+            state["events"][event] = decision
+            _save(layout, task.id, state)
+        _apply_approval_answer(supervisor, task, decision)
 
 
 def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> dict:
@@ -357,7 +470,7 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     found-or-created by (task, signature), so replaying an interrupted escalation changes nothing.
 
     The escalate branch's three side effects (the issue, the IN_PROGRESS->BLOCKED transition, the routing that
-    follows) are each finished on their own terms, not only when the issue is freshly opened (round-3 F6): a
+    follows) are each finished on their own terms, not only when the issue is freshly opened: a
     crash between the issue write and the status write leaves the issue found-not-created on replay, and the
     task must still leave IN_PROGRESS then, not stay stranded behind an issue that already exists. `_mark_routed`
     closes the loop for `_repair_capped_escalation`, whose recovery guard must tell "this event's own routing
@@ -397,17 +510,28 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
     # owner needs to hear about it. After DIAGNOSIS_BUDGET requeues the owner decides directly.
     from . import diagnosis as diagnosis_mod
     out = {"action": "escalate", "issue": issue["id"], "signature": sig}
-    # R-14, trigger 2: a review escalation that happens because `substance` is spent is not a worker or a
-    # process to diagnose — review rejections and their fixes belong to the review lane, and a diagnosis
-    # here would only decide what the review already said. Straight to the owner, as an issue already
-    # visible on the Issues page, never through a diagnosis session.
-    if source == "review" and decision.get("trigger") == "substance_exhausted":
+    # A review escalation is not a worker or a process to diagnose — review rejections and
+    # their fixes belong to the review lane, and a diagnosis here would only decide what the review already
+    # said. Straight to the owner, as an issue already visible on the Issues page, never through a diagnosis
+    # session. Keyed on `source`, not on which cause string the exhaustion happened to charge: a project whose
+    # own `escalation.budget.causes` override still maps `review` to `substance` (the common way to retune one
+    # entry — the whole table copied first, then edited) exhausts under cause "substance", trigger
+    # "substance_exhausted", and must take this same route, not fall through into a diagnosis.
+    if source == "review" and decision.get("trigger") in ("substance_exhausted", "cause_exhausted"):
         # no diagnosis runs on this route (that is the whole point), so the owner text must not claim
-        # one did and failed — "review", not "diagnosis", names what actually could not resolve it.
+        # one did and failed — "review", not "diagnosis", names what actually could not resolve it. The
+        # count is read from whichever counter this exhaustion actually charged (the decision's own `cause`,
+        # "review" by default or a project's own override), not guessed, so it says how many reviews actually
+        # ran rather than a stock sentence that could as easily describe one.
+        cause = decision.get("cause", "review")
+        n_reviews = _load(layout, task.id)["counters"].get(cause, 0)
+        limits, _ = _budget_config(layout)
+        review_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
         rec = {"diag_role": "review", "diag_level": "manager"}
-        out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",
-                                                     "the review budget is spent; another round would only repeat "
-                                                     "what the review already found")
+        out["owner"] = diagnosis_mod.route_to_owner(
+            layout, task, rec, decision.get("note", ""), "",
+            f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
+            "would only repeat what they found")
     elif diagnosis_mod.count_requeues(layout, task.id) >= diagnosis_mod.DIAGNOSIS_BUDGET:
         rec = {"diag_role": "diagnosis", "diag_level": "manager"}
         out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",
@@ -424,16 +548,17 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
 def reset_retries(layout: Layout, task_id: str, reason: str = "", key: str | None = None,
                   reset: list[str] | None = None) -> bool:
     """A diagnosis or an owner REQUEUE granted a fresh start: forget the failure signatures and the spent
-    counters named in `reset` (default: all of `substance`, `infra`, `stall`, `total` — a fresh start
-    unless the caller means something narrower). The decisions already taken stay, so replays remain
-    idempotent; count the grant. With `key` (the inbox item of an owner decision) the grant is made once:
-    a replay of the same decision returns False and changes nothing."""
+    counters named in `reset` (default: every entry in `DEFAULT_BUDGET_LIMITS` — `substance`, `infra`, `stall`,
+    `review`, `total` — a fresh start unless the caller means something narrower). The decisions already taken
+    stay, so replays remain idempotent; count the grant. With `key` (the inbox item of an owner decision) the
+    grant is made once: a replay of the same decision returns False and changes nothing."""
     state = _load(layout, task_id)
     grants = state.setdefault("reset_log", [])
     if key and any(e.get("key") == key for e in grants if isinstance(e, dict)):
         return False
     counters = list(reset) if reset else list(DEFAULT_BUDGET_LIMITS)
     state["signatures"] = []
+    state["consecutive_non_complete"] = 0   # a granted fresh start forgives the streak along with the counters
     for name in counters:
         state["counters"][name] = 0
     state["resets"] = state.get("resets", 0) + 1
@@ -470,7 +595,7 @@ def grant_continuations(layout: Layout, task_id: str, reason: str) -> None:
 def _newer_delivery_exists(layout: Layout, task_id: str, event: str) -> bool:
     """Whether a delivery session of a later attempt than `event`'s own already exists — the revision was
     dispatched before a crash replayed this decision. The `attempt` field of `event`'s own job record and of
-    each candidate, fields only (§6/§8.6: no id-suffix fallback); a record with no `attempt` at all (`event`
+    each candidate, fields only (no id-suffix fallback); a record with no `attempt` at all (`event`
     itself unresolvable, or a delivery dispatched before this field existed) reads as attempt 0, never a
     comparison between two `None`s."""
     event_attempt = jobs_mod.attempt_of(jobs_mod.resolve(layout, event) or {"attempt_id": event}) or 0
@@ -498,10 +623,10 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     skips the blind revision and goes straight to the exception route — used when the worker itself reported
     BLOCKED: re-sending the same brief into the same environment reproduces the same block.
 
-    R-14: `reason` is the extra classifier a caller may already have in hand (today, a verification
+    `reason` is the extra classifier a caller may already have in hand (today, a verification
     report's own reason code distinguishing a verifier-condition failure from one on the work) that
     `classify()` uses, alongside `source`, to pick which of the three counters this failure charges.
-    `immediate` is trigger 4 of the review-rounds rule: a REJECT escalates at once,
+    `immediate` marks a REJECT, which escalates at once,
     regardless of any counter — a rejection is a verdict on the approach, not a list of repairs.
 
     Returns {"action": "retry"|"escalate", ...}."""
@@ -520,6 +645,16 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     limits, _ = _budget_config(layout)
     cause_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
     total_limit = limits.get("total", DEFAULT_BUDGET_LIMITS["total"])
+    # Trigger 5: the worker's own report, not the work a verifier judged. A contract that cannot be met inside
+    # its own envelope (a write outside owned_paths, a sandbox denial) keeps reporting some non-COMPLETE status
+    # without ever repeating the same signature exactly, which lets it ride the ordinary cause budget for
+    # several rounds before escalating - one recorded case ran eight attempts that way. Two non-COMPLETE
+    # worker reports in a row, whatever their exact mix of `worker_failed`/`worker_blocked`, are already proof
+    # that a third, identically-briefed one would not do better; `verification`/`review` mean the worker DID
+    # reach COMPLETE that round, so only a literal repeat of THIS source breaks the streak.
+    non_complete = source in ("worker_failed", "worker_blocked")
+    consecutive_before = state.get("consecutive_non_complete", 0) if non_complete else 0
+    state["consecutive_non_complete"] = (state.get("consecutive_non_complete", 0) + 1) if non_complete else 0
     if not retry:
         decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "no_retry",
                     "note": f"{source}: {NO_RETRY_NOTES.get(source, 'retrying the same brief would repeat it')}"}
@@ -530,6 +665,10 @@ def record_failure(supervisor, task_id: str, source: str, detail: str, event: st
     elif repeat:
         decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "repeat_signature",
                     "note": f"{source} failed again with the same signature"}
+    elif non_complete and consecutive_before >= 1:
+        decision = {"action": "escalate", "signature": sig, "cause": cause, "trigger": "consecutive_non_complete",
+                    "note": f"{source}: a second consecutive non-COMPLETE worker status; retrying the identical "
+                            f"brief would only repeat it"}
     elif counters[cause] > cause_limit:
         decision = {"action": "escalate", "signature": sig, "cause": cause,
                     "trigger": "substance_exhausted" if cause == "substance" else "cause_exhausted",

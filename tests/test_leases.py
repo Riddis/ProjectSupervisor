@@ -1,6 +1,6 @@
 """supervisor.leases: the machine-wide, re-entrant, project-held resource lease behind
 `supervisor.plugin.resource_lease` (R4, docs/plugin_api.json). Each test builds two project Layouts pointed at the
-same lease file to act as "two projects on one machine" the way the design's GPU-sharing problem is stated."""
+same lease file to act as "two projects on one machine" — the problem a shared-GPU lease exists for."""
 from __future__ import annotations
 
 import json

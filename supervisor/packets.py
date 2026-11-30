@@ -15,11 +15,11 @@ from . import policy, routing_config, verify
 from ._vendor.contract import manifest
 from .models.task import Task
 from .paths import Layout
-from .verify import normalise_command  # the one normaliser the allow-list and this brief both decide with (R-13)
+from .verify import normalise_command  # the one normaliser the allow-list and this brief both decide with
 
 
 def result_contract_delivery(layout: Layout, task: Task, model_lane: bool = True) -> str:
-    """The `## Result contract` block, rendered for this task's own case (G1/G3/G5, 2.4.0): whether a command is
+    """The `## Result contract` block, rendered for this task's own case: whether a command is
     required, the project's configured limits, and its own allowed command list — never one constant string for
     every task."""
     requires = task.requires_commands(model_lane)
@@ -76,9 +76,9 @@ def _checks_block(task: Task) -> str:
 
 
 def _test_roots_note(layout: Layout, task: Task) -> str:
-    """Where a declared test command re-runs (G2, 2.4.0): named roots when the task sets any, else the one
+    """Where a declared test command re-runs: named roots when the task sets any, else the one
     sentence that is true when it does not. Either way, the pinned (interpreter, cwd, PATH) default triple
-    (`verify.declared_environment`, step 13) is stated verbatim — the same values `verification.json` records —
+    (`verify.declared_environment`) is stated verbatim — the same values `verification.json` records —
     so a disagreement between what the brief promises and what actually ran is visible, not inferred."""
     env = verify.declared_environment(layout)
     pinned = (f"Pinned and recorded in `verification.json`: interpreter `{env['interpreter']}`, cwd "
@@ -164,7 +164,7 @@ def review_guidance_block(task: Task, digest: str) -> str:
 
 
 def _tests_heading(task: Task) -> str:
-    """G1, 2.4.0: the Tests section heading names whether a command is required — delivery_brief is only ever
+    """The Tests section heading names whether a command is required — delivery_brief is only ever
     sent on a model lane (escalation.dispatch_revision, the claude_cli/claude_api adapters), so `model_lane=True`."""
     return ("## Tests (at least one of these must be a command the supervisor can re-run)" if task.requires_commands(True)
             else "## Tests (judged by reading the artifacts; no command is required)")
@@ -228,15 +228,40 @@ ROUND_1_INSTRUCTION = ("This is the first review pass for this delivery's curren
                       "finding you find in this pass, not only the first one you hit — stopping early just "
                       "costs another pass to find the next defect.")
 
+# A later round's own instruction: without this, every round after the first carries the same "report every
+# blocking finding" framing with nothing telling the reviewer that earlier findings already exist and should
+# be checked rather than re-derived from scratch, which is what let a later round spend its whole pass on one
+# new blocker over text the diff below shows did not move.
+LATER_ROUND_INSTRUCTION = (
+    "This delivery has already been reviewed; the round(s) above show what was found and the producer's own "
+    "claim about it. First confirm whether each earlier finding still applies to the artifacts as they stand "
+    "now — the Delivered artifacts list above names the paths in scope, not their text, so open the ones an "
+    "earlier finding touched; the unified diff below, when one is shown, is a starting point for the rest, not "
+    "a substitute for opening a path it marks changed. Report a new blocking finding only on text that changed "
+    "since the round(s) above, or on something that round could not have seen (an artifact nobody listed yet, "
+    "a check that only runs now, and so on) — say which of those two reasons applies when you raise one. Do "
+    "not reopen a passage neither an earlier round's own findings nor the diff shows has moved — except where "
+    "the diff is truncated, empty or absent for a path the change list marks changed: there, open that path "
+    "yourself rather than reading the diff's silence as nothing moved.")
+
 
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
+    """The text of `rel` for a snapshot or a diff — None only when there is nothing to read as text at all (not
+    a file, or not UTF-8); a file above `cap` is read anyway and truncated to its first `cap` characters rather
+    than excluded, so a file above that cap still gets a delta against the previous round instead of none at
+    all. Both the round that snapshots a file and the later round that reads it again truncate at the same
+    point, so the diff between them is accurate inside that shared window and silent past it — the change list
+    still names the path either way, so a reader is told the diff may be partial, never told nothing changed."""
     p = layout.root / rel
     try:
-        if not p.is_file() or p.stat().st_size > cap:
+        if not p.is_file():
             return None
-        return p.read_text(encoding="utf-8")
+        text = p.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return None
+    if len(text) <= cap:
+        return text
+    return text[:cap] + "\n... (truncated at the snapshot cap; read the file itself for anything past this point)\n"
 
 
 def text_snapshot(layout: Layout, artifacts: list[str]) -> dict:
@@ -314,7 +339,7 @@ def prior_round_context(layout: Layout, task: Task, digest: str, artifacts: list
               "reviews": [{"role": r.role, "verdict": r.verdict.value, "findings": list(r.findings)} for r in records]}
              for n, (past_digest, records) in enumerate(_prior_rounds(task, digest), start=1)]
     # The producer's own account of THIS delivery is the response to the round immediately before it; an earlier
-    # round's own notes do not survive being superseded (task.result is overwritten on every delivery, R-15) — so
+    # round's own notes do not survive being superseded (task.result is overwritten on every delivery) — so
     # only the latest previous round ever has one, and it is said plainly rather than invented for the rest.
     claim = task.result if rounds else None
     # `responses`: the producer's own optional, per-finding reply (point 3), keyed by the finding id it answers —
@@ -388,6 +413,7 @@ def prior_round_block(ctx: dict) -> str:
         capped = ctx["diff_text"][:DIGEST_DIFF_CAP]
         note = "" if len(ctx["diff_text"]) <= DIGEST_DIFF_CAP else "\n(truncated at the packet's own size cap)"
         lines.append(f"\n**Unified diff of changed text artifacts:**\n```diff\n{capped}{note}\n```")
+    lines.append(f"\n\n## This review\n{LATER_ROUND_INSTRUCTION}")
     return lead + "\n".join(lines)
 
 
@@ -433,11 +459,120 @@ def review_brief(layout: Layout, task: Task, digest: str, artifacts: list[str], 
         layout, f"review packet {task.id}")
 
 
+DETAIL_CAP = 4000
+# The outer bound on the whole capped text, mandatory lines included. `DETAIL_CAP` bounds only the droppable
+# class, so without this the size of a brief's quoted failure would be set entirely by text no part of this
+# code authors or limits — a reviewer's finding count times each finding's message and evidence length times
+# the number of reviewers who failed the round — and each diagnosis render then embeds that same string again.
+# Three times the soft cap: enough for every blocking finding of a review several times larger than any the
+# recorded cases produced, while still a number rather than none.
+DETAIL_HARD_CAP = 12_000
+# A single mandatory line longer than this is shortened in place rather than dropped: one finding's own free
+# text can exceed the whole ceiling by itself, and dropping it would lose exactly the line that must not be
+# lost. Generous enough that no finding of ordinary length is ever touched.
+MANDATORY_LINE_CAP = 2_000
+MANDATORY_LINE_TRUNCATION = " ... (this line shortened at the per-line cap)"
+# Room held back inside `DETAIL_HARD_CAP` for the note below, so the ceiling bounds the returned text and not
+# merely the content it was assembled from.
+_DROP_NOTE_RESERVE = 400
+_REPORT_REF_CAP = 200
+# The marker a finding-bearing `detail` string (review.py's own combine) puts at the start of a blocking
+# finding's own line; cap_detail() keeps a line carrying it ahead of every droppable line, however far over
+# `cap` the blocking content alone runs, and shortens it rather than dropping it when it alone will not fit.
+# Cutting a blocking finding out of a capped brief, rather than an advisory one, is what let a real blocking
+# finding vanish from a revision and come back with the same id next round with nothing in the brief to say it
+# had never actually been shown.
+BLOCKING_LINE_MARKER = "BLOCKING"
+REPORT_LINE_MARKER = "report:"
+# A human's own answer, carried into a brief as the thing that brief exists to carry out — the same standing a
+# blocking finding has, and lost for the same reason if it is dropped for size: a revision whose instruction
+# went missing is a worker told that someone asked for something and not what. Unlike a review, this route
+# records no report anywhere, so the drop note cannot even say where the whole text is.
+OWNER_LINE_MARKER = "owner:"
+MANDATORY_LINE_MARKERS = (BLOCKING_LINE_MARKER, REPORT_LINE_MARKER, OWNER_LINE_MARKER)
+
+
+def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
+    """The one line cap_detail appends wherever it removed something, so a brief never comes back quietly
+    short: what went, how much of it, and where the whole thing can still be read. The two other caps on this
+    path (the text snapshot and the quoted diff) already say so in their own text; this is the same courtesy."""
+    what = [part for part in (f"{dropped} line(s) left out" if dropped else "",
+                              f"{shortened} over-long line(s) shortened" if shortened else "") if part]
+    where = f"the whole text is in {report_ref}" if report_ref else "read the whole text at its source"
+    return f"\n... ({', '.join(what)} at this brief's size cap; {where})\n"
+
+
+def mark_owner_note(note: str) -> str:
+    """An owner's note as a `cap_detail` detail: every non-blank line marked, not only the first, because the
+    mandatory test reads one line at a time — mark only the opening line and the rest of a pasted paragraph is
+    still the droppable part of it. The marker stays in the text the worker reads, the way the report line's
+    does: it says whose words these are."""
+    return "\n".join(f"{OWNER_LINE_MARKER} {line}" if line.strip() else line for line in note.splitlines())
+
+
+def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_CAP) -> str:
+    """Bounds `detail` without ever cutting one of its lines in half, and never silently. Two bounds, because
+    the two classes of line are not equally droppable:
+
+    `cap` bounds the droppable class. A line beginning with one of `MANDATORY_LINE_MARKERS` — a blocking
+    finding, the review report's own path, or a human's own note (`mark_owner_note`) — is not in it: those are
+    kept, in full, in their original place, however far over `cap` they run on their own — the soft cap bounds
+    the advisory tail and the header lines around them, never the blocking findings a revision exists to fix
+    nor the instruction it was asked to carry out. Every other line is kept, in original order, only while the
+    running total still fits in `cap`.
+
+    `hard_cap` is the ceiling on the result, and is what the mandatory class degrades against: a single
+    mandatory line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the reader sees it), and
+    once the ceiling is reached the mandatory lines still to come are left out too. Both bounds can only ever
+    reach the blocking list after the droppable class is already gone, so the ordering of loss is unchanged —
+    what is new is that there is an end to it.
+
+    Whatever was removed, the returned text ends with a note (`_drop_note`) naming how many lines went and the
+    review report's own path when the text carried one — the path is named even when its own line was past the
+    ceiling, since that path is what makes a dropped finding recoverable. Text with no marked line at all (a
+    plain verification or infra failure) is capped the same way minus the special-casing, note included.
+
+    `len(cap_detail(text)) <= max(cap, hard_cap)` for every input."""
+    if len(detail) <= cap:
+        return detail
+    ceiling = max(cap, hard_cap - _DROP_NOTE_RESERVE)
+    out: list[str] = []
+    total = dropped = shortened = 0
+    report_ref: str | None = None
+    for line in detail.splitlines(keepends=True):
+        stripped = line.lstrip()
+        if stripped.startswith(REPORT_LINE_MARKER) and report_ref is None:
+            report_ref = stripped[len(REPORT_LINE_MARKER):].strip()[:_REPORT_REF_CAP] or None
+        if stripped.startswith(MANDATORY_LINE_MARKERS):
+            body = line.rstrip("\r\n")
+            kept = line
+            if len(body) > MANDATORY_LINE_CAP:
+                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + line[len(body):]
+            if total + len(kept) > ceiling:
+                dropped += 1
+                continue
+            out.append(kept)
+            total += len(kept)
+            if kept is not line:
+                shortened += 1
+        elif total + len(line) <= cap:
+            out.append(line)
+            total += len(line)
+        else:
+            dropped += 1
+    if dropped or shortened:
+        out.append(_drop_note(dropped, shortened, report_ref))
+    return "".join(out)
+
+
 def revision_brief(task: Task, prior_brief: str, source: str, detail: str) -> str:
     """Appended ahead of the next delivery attempt after a REVISE/failed verification: the failure quoted
-    verbatim, never softened. The quoted failure is the one piece of packet text the supervisor did not
-    author — a reviewer or a test output could have echoed a credential into it — so it is screened too."""
+    verbatim, never softened — never cut inside its own findings list, and never longer than `cap_detail`'s
+    own ceiling, which is the only thing bounding it: the quoted failure is agent-authored text, and nothing
+    downstream of here looks at the packet's size. The quoted failure is
+    the one piece of packet text the supervisor did not author — a reviewer or a test output could have echoed
+    a credential into it — so it is screened too."""
     return policy.assert_packet_clean(
         prior_brief + f"\n\n## Revision required\nThe previous attempt was rejected ({source}):\n\n"
-        f"```\n{detail[:4000]}\n```\n\nFix this. Do not restate the original brief back; show what changed.\n",
+        f"```\n{cap_detail(detail)}\n```\n\nFix this. Do not restate the original brief back; show what changed.\n",
         None, f"revision packet {task.id}")

@@ -104,8 +104,8 @@ def _delivery_identity(entries, kinds, idx: int) -> tuple[int, int]:
     in dispatch order) and their `kinds`: an entry of another kind does not affect the count at all; among the
     delivery entries, a 'continuation after' note joins the open attempt as its next session and a plain
     dispatch or a revision opens the next one — within one kind the note is unambiguous, which is why the count
-    reads it only after the kind is settled. This is the live-store reading of the mapping rule the
-    attempt-identity design's migration (§8.2) will apply formally once the writer switch allocates these fields
+    reads it only after the kind is settled. This is the live-store reading of the same mapping rule
+    `migrations` applies formally once the writer switch allocates these fields
     directly — nothing here persists a number, it is recomputed from the store on every call."""
     attempt = seq = 0
     for e, kind in zip(entries[:idx + 1], kinds[:idx + 1]):
@@ -133,8 +133,8 @@ def _produced_delivery(layout: Layout, entries, kinds, delivery_idx: int, idx: i
     ever moves a task to WAITING_FOR_REVIEW once verification has already said ok for the current digest, so a
     review entry is proof by itself. A task that declares no test commands is verified the same tick its worker
     claims COMPLETE (verify.verify() returns ok with nothing to track) and so gains no verification entry of its
-    own; the review is then the only record in the store that such a delivery ever happened (§4.1 of the
-    attempt-identity design). A verification is tied to this session by the verify job's own `verify_delivery`
+    own; the review is then the only record in the store that such a delivery ever happened: a review
+    entry is proof by itself. A verification is tied to this session by the verify job's own `verify_delivery`
     field, by its note when its record is missing."""
     session_id = entries[delivery_idx].id
     for e, kind in zip(entries[delivery_idx + 1:idx], kinds[delivery_idx + 1:idx]):
@@ -154,8 +154,8 @@ def _new_shape_identity(entries, attempt_id: str) -> tuple[int, str, int, str | 
     allocator-written shape (a numbered attempt's own `jobs[]`, written by
     `tasks.allocate_job` before `prepare()` ever runs) — the direct read every new job gets, no reconstruction
     needed because the fields were never derived from a note or a suffix in the first place. `None` when
-    `attempt_id` is not there (a legacy entry from before the writer switch, §6's "readers first, writers
-    second": the old per-job-entry shape below is still what such an id resolves against)."""
+    `attempt_id` is not there (a legacy entry from before the writer switch: readers moved to the new fields
+    before writers did, so the old per-job-entry shape below is still what such an id resolves against)."""
     for a in entries:
         if a.n is None:
             continue
@@ -167,7 +167,7 @@ def _new_shape_identity(entries, attempt_id: str) -> tuple[int, str, int, str | 
 
 def resolve_handoff(layout: Layout, task_id: str, attempt_id: str, kind: str = "delivery"):
     """(attempt, seq, parent) for `attempt_id`, then `handoff.select`'s answer for them. A job the allocator
-    wrote (§2.7) is read straight off its own `attempts[]` entry (`_new_shape_identity`); only a legacy job
+    wrote is read straight off its own `attempts[]` entry (`_new_shape_identity`); only a legacy job
     dispatched before the writer switch falls through to the task's older, flat attempt history —
     `tasks.add_attempt` wrote that job's own entry before `prepare()` ran, so a fresh load still sees it. Review
     and diagnosis jobs never reach the delivery branch below; a diagnosis's parent is simply the entry
@@ -228,7 +228,7 @@ GIT_DENY = ["Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)", "Ba
 
 
 def routing(layout: Layout) -> dict:
-    """config/routing.yaml as a mapping; delegates to `routing_config.load` (R-28: one routing loader)."""
+    """config/routing.yaml as a mapping; delegates to `routing_config.load` (one routing loader)."""
     return routing_config.load(layout)
 
 
@@ -328,7 +328,9 @@ class ClaudeCliAdapter(ProcessAdapter):
         prompt_text = packets_mod.worker_prompt(task, job, prompt_text)     # owner/diagnosis guidance, any prompt source
         rk = job.get("result_kind", "delivery")
         kind = rk if rk in packets_mod.NON_DELIVERY_KINDS else "delivery"
-        prompt_text += "\n\n" + handoff_instructions(run_dir, prior=resolve_handoff(layout, task.id, attempt_id, kind))
+        batch_hint = bool((routing(layout).get("claude") or {}).get("batch_tool_calls", False))
+        prompt_text += "\n\n" + handoff_instructions(run_dir, prior=resolve_handoff(layout, task.id, attempt_id, kind),
+                                                      batch_hint=batch_hint)
         if job.get("result_kind", "delivery") != "conversation":   # a one-shot chat turn has nothing to check between steps
             from .. import conversations as conversations_mod
             note = conversations_mod.owner_note_instructions(layout, run_dir)
@@ -353,7 +355,8 @@ class ClaudeCliAdapter(ProcessAdapter):
                 "executable": job.get("executable") or executable(layout), "result_kind": job.get("result_kind", "delivery"),
                 "add_dirs": job.get("add_dirs") or extra_dirs(layout, task, prof),
                 "bash_allow": list((routing(layout).get("claude") or {}).get("bash_allow") or []),
-                "effort_flag": bool((routing(layout).get("claude") or {}).get("supports_effort", True))}
+                "effort_flag": bool((routing(layout).get("claude") or {}).get("supports_effort", True)),
+                "autocompact_tokens": (routing(layout).get("claude") or {}).get("autocompact_tokens")}
 
     def default_brief(self, layout, task, run_dir) -> str:
         from .. import packets
@@ -361,17 +364,28 @@ class ClaudeCliAdapter(ProcessAdapter):
 
     def command(self, spec):
         """`dontAsk` auto-denies anything that would prompt, so every tool the role may use is pre-allowed explicitly
-        (Edit/Write/WebFetch prompt by default); Bash only through the BASH_ALLOW patterns, never git mutations."""
+        (Edit/Write/WebFetch prompt by default); Bash only through the BASH_ALLOW patterns, never git mutations.
+        `--disable-slash-commands` (the CLI's own one-line help for it: *disable all skills*) keeps the project's
+        own operator skills out of a dispatched worker. They are written for a session the owner drives, and a
+        worker's `--tools` list carries nothing that could run one, so what they put in its context was never a
+        skill body -- only the short frontmatter description the CLI indexes per skill it knows about. A modest
+        saving, then, and one fewer wrong turn on offer. A chat turn keeps them: that lane comes through here too,
+        and it is the owner asking a role a question, which is what the skills are for.
+        `--autocompact` is added only when `routing.yaml claude.autocompact_tokens` is set (absent otherwise, so
+        an unconfigured project behaves exactly as before the key existed)."""
         effort = ["--effort", spec["effort"]] if spec.get("effort_flag", True) else []
+        skills = [] if spec.get("result_kind") == "conversation" else ["--disable-slash-commands"]
+        autocompact = ["--autocompact", str(spec["autocompact_tokens"])] if spec.get("autocompact_tokens") else []
         if spec.get("resume"):
             return [spec["executable"], "-p", "--resume", spec["resume"], "--model", spec["model"], "--tools", "",
-                    "--strict-mcp-config", "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+                    "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
+                    "--output-format", "stream-json", "--verbose", *autocompact]
         argv = [spec["executable"], "-p", "--model", spec["model"], *effort, "--tools", ",".join(spec["tools"]),
-                "--strict-mcp-config", "--permission-mode", "dontAsk",
-                "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"]]
+                "--strict-mcp-config", *skills, "--permission-mode", "dontAsk",
+                "--output-format", "stream-json", "--verbose", "--session-id", spec["session_id"], *autocompact]
         allow = [t for t in spec["tools"] if t != "Bash" and not (spec.get("write_confined") and t in WRITE_TOOLS)]
         if spec.get("write_confined") and spec.get("write_scope"):      # review lane: writes only inside the scope
-            # write_scope() has returned a list since chief_architect round 3 #1, but a job record prepared before
+            # write_scope() has returned a list since an earlier fix, but a job record prepared before
             # that fix and relaunched after it (a crash-recovery continuation) still carries the old single string
             # on disk; iterating a string yields one rule per character, silently stripping all write capability
             # (fails closed, no security impact, but an undetected capability loss nonetheless).

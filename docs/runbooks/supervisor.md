@@ -38,3 +38,24 @@
   supervisor` (runtime JSON), `state/log.jsonl` (events, redacted), `runs/<task>/<attempt>/` (prompt, stdout,
   result.json, verification.json, HANDOFF.md).
 - Loop error budget: five exceptions in ten minutes → status BLOCKED, exit 1; read the `loop_error` events.
+- Checkpoint: the moment a task reaches COMPLETE the loop commits exactly its accepted paths (`git add`/`git commit`
+  scoped to those paths plus the task's own record), recorded on the task as `checkpoint: {status, ...}`
+  (`committed`/`unchanged`/`refused`/`skipped`/`failed`). A transient `failed` (an `index.lock`, say) and a crash-
+  interrupted `committing` are retried automatically up to three times; past that, or on a `refused` digest mismatch
+  (the accepted bytes changed after acceptance), an owner issue names the fix. Once the owner has dealt with the
+  underlying problem, force one more attempt with `supervisor cmd checkpoint.retry --payload '{"task_id": "<id>"}'`
+  (or the Control Center) — `checkpoint()` itself still decides refused/failed/committed/unchanged; the command only
+  gets it called again. Any write the checkpoint itself makes to a path another task's own in-flight verification is
+  scanning is recorded first in the own-writes ledger (`state/runtime/own_writes.jsonl`, one JSON line per write,
+  `{path, before, after, actor, why}` as sha256 digests) — the same mechanism that already excuses an owner's
+  Settings edit made mid-delivery — so that change is attributed to the checkpoint, never charged to, or reverted
+  by, a different attempt's verification.
+- Why a task is not running: the idle alert, the Overview's "Up next" card and a task's own page all read one
+  computed reason, `supervisor.why_not_runnable`, one of ten closed codes — `unmet_dependency`, `phase_gate`,
+  `role_inactive`, `lane_unregistered`, `preflight_failed`, `capacity_floor`, `resource_claimed`, `awaiting_review`,
+  `awaiting_approval`, `needs_mismatch` — computed from the same primitives the launch gate itself checks, so the
+  reason shown can never drift from the reason the task is actually held for. The loop's own PAUSE/DRAIN/STOP
+  decision is read once, ahead of this, as a separate reason that blocks every task identically; a held task is
+  excluded before this is ever computed, since a hold is the owner's own call. Each code offers only the choices
+  (`diagnose_now`, `cancel_task`, `hold`) that could actually change it — `resume` is never one of them, since every
+  code names a structural fact a bare status change does not clear.

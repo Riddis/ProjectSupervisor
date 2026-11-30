@@ -33,7 +33,7 @@ ALLOWED = {
                                    TaskStatus.COMPLETE, TaskStatus.FAILED},
     TaskStatus.BLOCKED: {TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED, TaskStatus.FAILED},
     # BLOCKED is here so hold() can stop a queued retry at the moment it is most needed - just after a failure,
-    # before the automatic retry races the owner's own repair (R-18).
+    # before the automatic retry races the owner's own repair.
     TaskStatus.FAILED: {TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.CANCELLED, TaskStatus.BLOCKED},
     TaskStatus.COMPLETE: set(),
     TaskStatus.CANCELLED: {TaskStatus.NOT_STARTED},
@@ -47,7 +47,7 @@ class HumanApproval(str, Enum):
 
 
 class Evidence(str, Enum):
-    """What a delivery must report to verify (G1, 2.4.0): `auto` keeps the pre-2.4.0 rule (a command is required
+    """What a delivery must report to verify: `auto` keeps the pre-2.4.0 rule (a command is required
     exactly when the task declares `tests` and the job ran on a model lane); `commands` requires one on any lane,
     even with no declared `tests`; `review` requires none — the criteria are judged by reading the artifacts."""
     auto = "auto"
@@ -73,13 +73,13 @@ class Attempt(BaseModel):
     delivery-attempt shape). `model_config` stays `extra: allow` so a document written before this release —
     whose `attempts[]` entries still carry `id`/`at`/`model`/`session_id`/`extra` on disk — still loads; those
     bytes are tolerated, never read back through a declared field."""
-    resource: Optional[str] = None      # per §4.6, moved onto the job entry in the migrated shape (`jobs[].resource`)
+    resource: Optional[str] = None      # moved onto the job entry in the migrated shape (`jobs[].resource`)
                                           # — optional so a document already on that shape still parses
     outcome: str = ""
     note: str = ""
     run_dir: Optional[str] = None
 
-    # the delivery-attempt shape the migration writes (§2.7): additive here, unused until the writer switch
+    # the delivery-attempt shape the migration writes: additive here, unused until the writer switch
     n: Optional[int] = None
     opened: Optional[str] = None
     closed: Optional[str] = None
@@ -120,7 +120,7 @@ class ReviewRecord(BaseModel):
     report: Optional[str] = None
     report_sha256: Optional[str] = None    # the report's bytes when the review was recorded (1.10.0); the approval view
                                            # shows its summary/findings only while the file still hashes to this
-    findings: list[dict[str, Any]] = Field(default_factory=list)   # R-15: the reviewer's own findings (with
+    findings: list[dict[str, Any]] = Field(default_factory=list)   # the reviewer's own findings (with
                                                                      # findings[].id), kept on the task document
                                                                      # itself so a later review pass can read them
                                                                      # without ever reaching into a run directory
@@ -195,7 +195,7 @@ class Check(BaseModel):
     check; a worker's reported `tests` are additional evidence and can never replace these."""
     command: str
     timeout_s: Optional[int] = None
-    cwd: Optional[str] = None            # G2, 2.4.0: one of the task's own `test_roots`, or the project root
+    cwd: Optional[str] = None            # must resolve to one of the task's own `test_roots`, or the project root
 
     model_config = {"extra": "forbid"}
 
@@ -251,9 +251,9 @@ class Task(BaseModel):
     actions: list[str] = Field(default_factory=list)
     artifacts: list[str] = Field(default_factory=list)
     tests: list[str] = Field(default_factory=list)              # prose: what must be true (for the worker and reviewers)
-    evidence: Evidence = Evidence.auto                          # G1, 2.4.0: must a delivery report a command
+    evidence: Evidence = Evidence.auto                          # must a delivery report a command at all
     checks: list[Check] = Field(default_factory=list)           # executable: what the supervisor re-runs
-    test_roots: list[str] = Field(default_factory=list)         # G2, 2.4.0: directories a declared command may `cwd` into
+    test_roots: list[str] = Field(default_factory=list)         # directories a declared command may `cwd` into
     reviewer: list[str] = Field(default_factory=list)
     review_note: Optional[str] = None
     acceptance: str = ""
@@ -262,10 +262,10 @@ class Task(BaseModel):
     approval_note: Optional[str] = None
     cost_category: CostCategory = CostCategory.claude
     status: TaskStatus = TaskStatus.NOT_STARTED
-    attempts: list[Attempt] = Field(default_factory=list)      # dispatch attempts only (retry budgets, §2.6)
-    job_seq: int = 0                                           # highest job number allocated (R-03); 0 on a task
+    attempts: list[Attempt] = Field(default_factory=list)      # dispatch attempts only (retry budgets)
+    job_seq: int = 0                                           # highest job number allocated; 0 on a task
                                                                  # written before this field existed
-    counters: dict[str, Any] = Field(default_factory=dict)     # §2.3: {attempt, jobs: {<n>: {s,v,r,d}},
+    counters: dict[str, Any] = Field(default_factory=dict)     # {attempt, jobs: {<n>: {s,v,r,d}},
                                                                  # task_jobs: {<k>: n}} — tasks.allocate_job's own
                                                                  # block, monotonic, {} on a task with none yet
 
@@ -273,14 +273,13 @@ class Task(BaseModel):
     forced: Optional[dict[str, Any]] = None                     # set when the owner forced a status; rendered
     held: Optional[dict[str, Any]] = None                       # an owner Hold's durable identity ({by, at, note});
                                                                  # set only by tasks.hold(), cleared only by the
-                                                                 # owner's own later status change (round-4 F9) -
+                                                                 # owner's own later status change -
                                                                  # never inferred from status, history order or an
                                                                  # escalation event's `routed` flag
     needs: Optional[Needs] = None                               # a closed, framework-known declaration
     job: Optional[Job] = None                                   # typed, under a writer rule
     result: Optional[str] = None
-    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # R-15:
-                                                                               # the producer's own optional, per-
+    findings_response: list[dict[str, Any]] = Field(default_factory=list)   # the producer's own optional, per-
                                                                                # finding reply {id, status, note?} to
                                                                                # the previous round's own findings —
                                                                                # additive beside `result`, the one
@@ -339,7 +338,7 @@ class Task(BaseModel):
         return [] if self.exclusive() else list(self.owned_paths)
 
     def requires_commands(self, model_lane: bool) -> bool:
-        """Whether this delivery must report at least one re-run command (G1, 2.4.0)."""
+        """Whether this delivery must report at least one re-run command, from `evidence` and the lane."""
         if self.evidence == Evidence.commands:
             return True
         if self.evidence == Evidence.review:

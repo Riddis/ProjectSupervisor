@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import time
@@ -103,6 +104,61 @@ def test_lane_for_takes_an_explicit_primary_over_the_role_profiles_own_adapter(l
     assert adapter_name == "claude_cli" and overrides == {} and same_vendor is False
 
 
+def test_review_deferred_is_logged_once_per_task_and_role_and_again_only_on_a_changed_reason(layout, monkeypatch):
+    """`dispatch`'s own docstring already promises `review_deferred` is logged once per (task, role) so the
+    reason shows on the event list instead of a dispatch that silently never happened -- but with no stored
+    marker to compare against, every turn the lane's capacity stayed out logged the identical line again.
+    `loop.launch`'s own `launch_held` compares the reason it is about to log against the one already recorded
+    and logs only on a change; this dedupes the same way."""
+    from supervisor._vendor.contract import CapacityDeferred
+
+    class FakeSup:
+        def __init__(self, layout):
+            self.layout = layout
+
+    make_task(layout, "T", reviewer=("code_review",))
+    task = tasks.load(layout, "T")
+    sup = FakeSup(layout)
+
+    def deny_same(layout_, engine):
+        raise CapacityDeferred(0.0, "lane is out of capacity")
+    monkeypatch.setattr("supervisor.capacity.require", deny_same)
+    for _ in range(5):
+        assert review.dispatch(sup, task, "code_review") is None
+
+    def deferred_events():
+        lines = layout.log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(e) for e in lines if e.strip() and json.loads(e).get("event") == "review_deferred"]
+
+    assert len(deferred_events()) == 1, "five identical deferrals must log once, not once per turn"
+
+    def deny_other(layout_, engine):
+        raise CapacityDeferred(0.0, "a different hold reason")
+    monkeypatch.setattr("supervisor.capacity.require", deny_other)
+    assert review.dispatch(sup, task, "code_review") is None
+    assert len(deferred_events()) == 2, "a changed reason must still be logged, the same way launch_held's does"
+
+
+def test_a_new_capacity_hold_after_a_successful_dispatch_is_logged_again(layout):
+    """`_defer_once`'s `(task, role)` key was never cleared once a review did dispatch, so a genuinely new
+    capacity hold later in the same process -- a second review round for the same task and role, even with the
+    identical reason text as the first hold -- was silently never logged again for the rest of the process's
+    life. `dispatch()` clears the entry on every lane it resolves without raising `CapacityDeferred` (the
+    success path), so the next hold episode is reported exactly as the first one was."""
+    make_task(layout, "T", reviewer=("code_review",))
+    task = tasks.load(layout, "T")
+
+    def deferred_events():
+        lines = layout.log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(e) for e in lines if e.strip() and json.loads(e).get("event") == "review_deferred"]
+
+    review._defer_once(layout, task, "code_review", "lane is out of capacity")
+    assert len(deferred_events()) == 1
+    review._clear_deferred(task, "code_review")               # what a successful lane resolution now does
+    review._defer_once(layout, task, "code_review", "lane is out of capacity")
+    assert len(deferred_events()) == 2, "a new hold episode after a successful dispatch must be logged again"
+
+
 def test_full_cycle_implement_verify_review_complete(layout):
     review_task(layout, "T")
     os.environ["FAKE_REVIEW_VERDICT"] = "ACCEPT"
@@ -141,6 +197,20 @@ def test_revise_verdict_dispatches_an_automatic_revision(layout):
     recs = jobs_mod.for_task(layout, "T")
     assert [r.get("spec", {}).get("kind", "delivery") for r in recs[:2]] == ["delivery", "review"]
     assert any(r.get("spec", {}).get("kind", "delivery") == "delivery" and r["attempt_id"] != recs[0]["attempt_id"] for r in recs)
+
+
+def test_a_revise_verdict_is_logged_as_the_verdict_it_was_not_a_collapsed_status(layout):
+    """`REVIEW_STATUS` (adapters/claude_cli.py) maps REVISE and REJECT alike onto the adapter's own PARTIAL
+    Result status - useful for the retry/escalation decision, but a `job_done` log line that simply reused it
+    told REVISE and REJECT apart from each other, and from any other PARTIAL worker report, by nothing at
+    all."""
+    review_task(layout, "T")
+    os.environ["FAKE_REVIEW_VERDICT"] = "REVISE"
+    run_until(layout, lambda: len(jobs_mod.for_task(layout, "T")) >= 3, timeout=30)   # delivery, review, revision
+    review_rec = next(r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind") == "review")
+    done = [json.loads(e) for e in layout.log.read_text().splitlines()
+           if '"job_done"' in e and review_rec["attempt_id"] in e]
+    assert done and done[-1]["result"] == "REVISE"
 
 
 def test_frozen_input_change_invalidates_an_in_flight_review(layout):
@@ -216,7 +286,7 @@ def test_two_reviewers_revising_the_same_digest_cost_one_revision_not_two(layout
     all_recs = jobs_mod.for_task(layout, "T")
     deliveries = [r for r in all_recs if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
     assert len(deliveries) == 2                                     # a1 + exactly one revision, not two
-    assert escalation._load(layout, "T")["counters"]["substance"] == 1   # R-14: review charges "substance"
+    assert escalation._load(layout, "T")["counters"]["review"] == 1   # review charges its own counter
     assert tasks.load(layout, "T").status != TaskStatus.BLOCKED     # budget not exhausted by a single round
 
 
@@ -346,11 +416,17 @@ def test_blocked_review_budget_is_not_double_charged_by_a_crash_replay(layout):
     assert review.pending(layout) == [(t, "code_review")]           # still redispatchable, not stranded BLOCKED
 
 
-def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open(layout):
+def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open(layout, monkeypatch):
     """loop.ingest() calls escalation.record_failure()
     before marking the failing delivery DONE, so the failing attempt is still 'open' by jobs.open_records() at
     that moment. dispatch_revision's own-attempt exclusion must still let the revision through end to end
-    through Supervisor.ingest, not just through the FakeSupervisor unit tests in test_escalation.py."""
+    through Supervisor.ingest, not just through the FakeSupervisor unit tests in test_escalation.py.
+
+    A model lane may retry an unchanged brief after a failed verification (the same brief, run by a different
+    session, can land differently); a deterministic lane cannot. This case is about the open-attempt
+    race, not about that distinction, so the python adapter stands in for a model lane here the same way
+    test_no_silent_failures.py's `test_a_failed_agent_run_is_retried_within_the_budget_then_diagnosed` does."""
+    monkeypatch.setattr(Supervisor, "IMMEDIATE_RETRY_LANES", ("python",))     # stand in for a model lane
     make_task(layout, "T")
     def fn(doc):
         doc["job"] = {"adapter": "python", "fn": "missing_artifact"}
@@ -363,11 +439,32 @@ def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_stil
     t = tasks.load(layout, "T")
     # the revision really was dispatched (not silently skipped as "attempt already open"): the task moved back
     # to IN_PROGRESS for the new attempt instead of sitting FAILED with nothing queued
-    assert "revision after verification failure" in t.attempts[-1].jobs[-1]["note"]   # §4.6: note moved to jobs[]
+    assert "revision after verification failure" in t.attempts[-1].jobs[-1]["note"]   # the note moved to jobs[]
     assert t.status == TaskStatus.IN_PROGRESS
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 4: one input for verdict and report
+def test_a_deterministic_job_s_failed_verification_is_not_relaunched_automatically(layout):
+    """FL-05's second hole: a deterministic job's own output cannot change on an unchanged rerun, so relaunching
+    it after a failed verification only repeats the same miss a second time. `python` is a non-model lane by
+    default (`IMMEDIATE_RETRY_LANES` is `gate.MODEL_LANES`), so this is the production default, no stand-in."""
+    make_task(layout, "T")
+    def fn(doc):
+        doc["job"] = {"adapter": "python", "fn": "missing_artifact"}
+        doc["tests"] = []
+    tasks._update(layout, "T", fn)
+    sup = Supervisor(layout, sleep_s=0)
+    deadline = time.time() + 20
+    while time.time() < deadline and tasks.load(layout, "T").status not in (TaskStatus.BLOCKED, TaskStatus.FAILED):
+        sup.once(); time.sleep(0.1)
+    delivery_records = [r for r in jobs_mod.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
+    assert len(delivery_records) == 1                      # no second, identical launch
+    # verification failure already leaves the task FAILED (tasks.advance()); escalate only moves a task off
+    # IN_PROGRESS (see test_escalate_on_a_failed_task_adds_a_note_instead_of_an_illegal_transition), so
+    # the no-retry decision adds a note here rather than a BLOCKED transition - FAILED already stops automatic work.
+    assert tasks.load(layout, "T").status == TaskStatus.FAILED
+
+
+# ------------------------------------------------------------------ one input for verdict and report
 
 def _review_job(layout, sup, attempt_id, role, digest):
     run_dir = layout.runs / "T" / attempt_id
@@ -379,7 +476,7 @@ def _review_job(layout, sup, attempt_id, role, digest):
 
 
 def test_the_recorded_report_is_the_jobs_own_result_not_a_later_file(layout):
-    """Review 1.10.0 round 4: result.json replaced between the job's end and ingestion. The verdict and the report
+    """result.json replaced between the job's end and ingestion. The verdict and the report
     that speaks for it both come from the collected result; the replacement is never recorded as the rationale."""
     import json
     review_task(layout, "T")
@@ -401,7 +498,7 @@ def test_the_recorded_report_is_the_jobs_own_result_not_a_later_file(layout):
 
 @pytest.mark.parametrize("mode", ["edited", "link", "unhashed"])
 def test_escalation_never_quotes_an_unverifiable_earlier_report(layout, monkeypatch, mode):
-    """Review 1.10.0 round 4: reviewer A's report changes while B works; when B's verdict completes the round the
+    """reviewer A's report changes while B works; when B's verdict completes the round the
     revision brief quotes B verbatim and says A's rationale is unavailable — never the substituted text."""
     import json
     review_task(layout, "T", reviewer=("code_review", "senior_pm"))
@@ -440,11 +537,14 @@ def test_escalation_never_quotes_an_unverifiable_earlier_report(layout, monkeypa
     review.ingest(sup, rec_b, Result(status="COMPLETE", raw=b))
     [text] = seen
     assert "B REAL finding" in text and "FORGED" not in text and "A REAL finding" not in text
-    assert "code_review (REVISE): verdict REVISE; rationale unavailable" in text
+    # The role header sits on its own line (not merged with the first finding's own line): packets.cap_detail's
+    # mandatory test reads a line's own first characters, and a merged line would hide a finding's own
+    # BLOCKING/advisory marker behind the role prefix.
+    assert "code_review (REVISE):\nverdict REVISE; rationale unavailable" in text
 
 
 def test_a_queued_cli_review_is_bound_to_the_report_as_submitted(layout):
-    """Review 1.10.0 round 4: the CLI hashes the report when the command is submitted; a replacement before the
+    """the CLI hashes the report when the command is submitted; a replacement before the
     loop applies it shows as changed, not as the reviewer's text."""
     import json
     from supervisor import commands
@@ -464,7 +564,7 @@ def test_a_queued_cli_review_is_bound_to_the_report_as_submitted(layout):
     assert r.report_sha256 == sha and tasks.review_report(layout, r) == (None, "changed")
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 5: no hash means no provenance
+# ------------------------------------------------------------------ no hash means no provenance
 
 def _delivered_for_review(layout):
     review_task(layout, "T")
@@ -475,7 +575,7 @@ def _delivered_for_review(layout):
 
 @pytest.mark.parametrize("case", ["missing", "link", "oversized"])
 def test_the_cli_refuses_a_report_it_cannot_bind(layout, case):
-    """Review 1.10.0 round 5: a report that cannot be hashed at submission is refused, so nothing is queued that a
+    """a report that cannot be hashed at submission is refused, so nothing is queued that a
     later file could be passed off as."""
     from typer.testing import CliRunner
     from supervisor.cli import app

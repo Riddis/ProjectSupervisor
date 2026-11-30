@@ -116,6 +116,8 @@ def _awaiting_approval(task: Task, layout: Layout) -> dict:
 def _awaiting_review(task: Task, layout: Layout) -> dict:
     from . import gate as gate_mod
     from . import jobs as jobs_mod
+    from . import review as review_mod
+    from ._vendor.contract import CapacityDeferred
     digest = task.delivery.digest
     live = ({r.role for r in task.delivery.reviews if r.digest == digest and not r.superseded}
            if digest else set())
@@ -131,16 +133,23 @@ def _awaiting_review(task: Task, layout: Layout) -> dict:
         elif (task.id, role) in in_flight:
             parts.append(f"{role} (dispatched, awaiting its verdict)")
         else:
-            parts.append(f"{role} (not yet dispatched)")
+            # Never dispatched yet — but "not yet dispatched" alone reads identically whether nothing has
+            # tried or the role's lane is sitting out of capacity; read-only (`lane_for` raises before any
+            # dispatch side effect), so asking costs nothing and the capacity reason is worth naming.
+            try:
+                review_mod.lane_for(layout, role)
+                parts.append(f"{role} (not yet dispatched)")
+            except CapacityDeferred as exc:
+                parts.append(f"{role} (not yet dispatched; capacity: {exc})")
     return {"code": "awaiting_review", "detail": "; ".join(parts), "blockers": list(pending)}
 
 
 def _plan_waiting(task: Task, layout: Layout) -> dict | None:
-    """A plan already proposed for this subject and not yet finished (§2.6/§2.7's `awaiting_approval` /
+    """A plan already proposed for this subject and not yet finished (`awaiting_approval` /
     `applying` / `stuck`) is checked first, ahead of every other structural fact below: a diagnosis has already
     looked at this task and is mid-repair, which none of the dependency/gate/role/lane/preflight/capacity/
     resource checks can know, and which the `resource_claimed` fallback's unclaimed branch used to misname as
-    "nothing currently claims it; no diagnosis has resolved it yet" (P3-4) -- a code that contradicted its own
+    "nothing currently claims it; no diagnosis has resolved it yet" -- a code that contradicted its own
     detail for the one case a diagnosis plainly had resolved. Reuses the existing `awaiting_approval` code
     (never an eleventh) with a detail that actually names the plan and what it is waiting on."""
     from . import plans as plans_mod
@@ -204,7 +213,7 @@ def _structural(task: Task, tasks: dict[str, Task], layout: Layout) -> dict:
                "detail": f"adapter {adapter_name!r} is not registered (register it in the plugin's adapters)",
                "blockers": [adapter_name]}
 
-    pf_job = gate_mod.preflight_binding(task, adapter_name, "delivery")
+    pf_job = gate_mod.preflight_binding(layout, task, adapter_name, "delivery")
     if pf_job is not None:
         pf_reason = gate_mod.stored_preflight_reason(layout, pf_job)
         if pf_reason:

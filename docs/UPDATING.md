@@ -13,7 +13,7 @@ below framework **2.0.0** the runtime no longer carries a compatibility fallback
 rewrites (the 2.9.0 dead-code closure), so `supervisor doctor` and the Control Center's Start action name the
 floor and tell the owner to run `supervisor migrate` now, rather than giving the ordinary one-line mismatch note.
 2.0.0 is where this floor sits because it was this framework's own "a later major release reads only the new
-names" release (the plugin rename, `CHANGELOG.md`'s `## 2.0.0` entry): every runtime fallback the review found
+names" release (the plugin rename, `CHANGELOG.md`'s `## 2.0.0` entry): every runtime fallback
 still carrying an older shape promised exactly that cutover, so once a project has migrated past 2.0.0 none of
 them has anything left to do.
 

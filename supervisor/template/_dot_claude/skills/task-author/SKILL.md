@@ -27,6 +27,12 @@ Find the framework with the project's own environment, from the project folder a
   - Each entry must be able to match a file.
   - The list is the floor: list the worker's own tests, notes and evidence too. A file the worker writes outside
     its artifacts is not delivered, so it is neither verified nor committed when the task is accepted.
+  - An action or acceptance line that needs a worker to read something existing names the section it actually
+    needs (`docs/x.md`, its own heading; `ARCHITECTURE.md "Jobs"`) rather than "read X whole": a worker re-reads
+    a cited section as it works, but a whole long document, read once at the start, sits in context for every
+    turn after. A task that asks for a written record of its own — a design note, a diagnosis, anything beyond code
+    and tests — states that record's own length budget in `acceptance` or `actions` (e.g. "under 500 words"),
+    the same way a decision record is already short-form.
 - **`checks`:** commands the supervisor re-runs on every delivery, each one matching
   `verification.allowed_test_commands` in `config/routing.yaml` (add the command there first if the project allows
   it). For a model-lane task, prefer a test file the task itself delivers. A deterministic job does not check
@@ -52,6 +58,11 @@ Find the framework with the project's own environment, from the project folder a
   - **`{adapter: python, fn: <name>, params: {...}}`:** `<name>` is a function a project plugin registers in its
     `setup()` with `registry.python_job("<name>", fn)`. The function takes `(root, run_dir, **params)` and returns
     the same dict.
+  - **`{adapter: process|python, template: <id>, params: {...}}`:** `<id>` names an entry in the project's own
+    `config/job_templates.yaml` (never shipped by the framework; a fresh project's copy is a commented, empty
+    skeleton) instead of a literal `argv`/`fn`. Every such block is checked once, the moment it is written, against
+    the template's declared parameters; the result is stored as `job.preflight` and the task will not launch while
+    it is absent or failed (it shows as `preflight_failed`).
 - **`depends_on` and `phase`:** only what the task truly waits for. A phase whose gate is closed holds it.
 - **`human_approval`:** `required` only when the owner must look at this delivery. The owner answers APPROVE (or
   REJECT, MODIFY) in the inbox.

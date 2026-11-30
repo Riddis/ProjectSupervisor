@@ -13,8 +13,8 @@ JSON, or writes `matrix=` and `count=` to `--github-output`.
 `run` tests one package as a project installs it, with no source on the path:
 1. the framework's wheel is built from that ref (`git archive`, never the working tree), with SOURCE_DATE_EPOCH set
    to that ref's own commit time; the package's wheel is built *twice*, from a copy of its folder, with
-   SOURCE_DATE_EPOCH set to the package's own last commit time - and `run` refuses if the two sha256 differ (2.5.0's
-   M1: a rebuild of one source, one toolchain, one run reproduces its own digest; it does not promise that a rebuild
+   SOURCE_DATE_EPOCH set to the package's own last commit time - and `run` refuses if the two sha256 differ (a
+   rebuild of one source, one toolchain, one run reproduces its own digest; it does not promise that a rebuild
    on another machine or another day reproduces a *published* digest - a toolchain, interpreter or platform change
    still moves one);
 2. a fresh virtual environment there gets the framework wheel with its `dev` and `ui` extras, then the package's;
@@ -44,12 +44,26 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = "packages"
 RELEASE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+PACKAGE_DIR = re.compile(r"^supervisor-plugin-")
 SKIP = shutil.ignore_patterns("build", "dist", "*.egg-info", "__pycache__", ".pytest_cache", "runs")
 
 
 def packages(root: Path | None = None) -> list[Path]:
+    """Every `packages/supervisor-plugin-<name>/` folder - a plugin package directory by its own naming
+    convention (docs/PLUGIN_STANDARD.md, "Where a package lives"). One with no `pyproject.toml` fails here rather
+    than being dropped from the list with no trace: a package the listing silently skips never gets a CI job for
+    it, which is a worse failure mode than a loud one at the one place that would have caught it."""
     folder = (root or ROOT) / PACKAGES
-    return sorted(d for d in folder.iterdir() if (d / "pyproject.toml").is_file()) if folder.is_dir() else []
+    if not folder.is_dir():
+        return []
+    found = []
+    for d in sorted(folder.iterdir()):
+        if not d.is_dir() or not PACKAGE_DIR.match(d.name):
+            continue
+        if not (d / "pyproject.toml").is_file():
+            raise SystemExit(f"{d}: a plugin package directory with no pyproject.toml")
+        found.append(d)
+    return found
 
 
 def manifest(package: Path) -> dict:

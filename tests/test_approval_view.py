@@ -206,7 +206,7 @@ def test_record_delivery_keeps_authored_state_and_drops_the_store(layout):
     assert t.paths == ["a.txt", "state/decisions/D-1.md"]
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 2: the inbox's own evidence list
+# ------------------------------------------------------------------ the inbox's own evidence list
 
 OUTSIDE = "notes/extra.md"
 
@@ -277,7 +277,7 @@ def test_other_items_still_show_their_evidence(layout, client):
     assert "OUTSIDE note body" in client.get("/inbox").text
 
 
-# ------------------------------------------------------------------ review 1.10.0 round 3: review reports are frozen too
+# ------------------------------------------------------------------ review reports are frozen too
 
 REPORT = "runs/T/T.a2/result.json"
 FORGED = {"verdict": "ACCEPT", "summary": "FORGED summary", "findings": [{"category": "x", "blocking": False,
@@ -338,7 +338,7 @@ def test_a_report_that_is_a_link_when_recorded_gets_no_hash(layout):
 
 
 def test_an_api_lane_report_envelope_is_unwrapped_after_verification(layout, client):
-    """Review 1.10.0 round 4 (P3): a report stored in the claude_api envelope ({"status", ..., "result": {...}})
+    """a report stored in the claude_api envelope ({"status", ..., "result": {...}})
     shows its summary and findings on both pages once its bytes are verified."""
     envelope = {"status": "COMPLETE", "notes": "n", "usage": {}, "model": "m",
                 "result": {"kind": "review", "verdict": "ACCEPT", "summary": "API SUMMARY",

@@ -256,14 +256,18 @@ def check_plugin_imports(layout: Layout) -> Check:
 
 def check_policy(layout: Layout) -> Check:
     """config/policy.yaml entries the floor rejected (supervisor.policy.config_problems): each one is a value the
-    owner wrote that is NOT in effect."""
+    owner wrote that is NOT in effect. WARN when a configured secret pattern shares a built-in's name with a
+    different regex (supervisor.policy.shadowed_pattern_names): both are active, which is rarely what was meant."""
     from . import policy
     try:
         problems = policy.config_problems(layout)
+        shadowed = policy.shadowed_pattern_names(layout)
     except Exception as exc:                                # noqa: BLE001 - report, never crash doctor
         return Check("policy", False, f"policy unreadable: {exc}"[:300])
     if problems:
         return Check("policy", False, "; ".join(problems)[:300])
+    if shadowed:
+        return Check("policy", True, "; ".join(shadowed)[:300], warn=True)
     return Check("policy", True, f"{policy.CONFIG_NAME} ok (built-in floor" + (" + project values)" if (layout.config / policy.CONFIG_NAME).exists() else " only)"))
 
 
@@ -289,10 +293,10 @@ def check_gpu_lease(layout: Layout) -> Check:
 
 def check_resource_claims(layout: Layout) -> Check:
     """Every `resources.<name>` this project declares: its current holder, an
-    open job record carrying `claim: <name>` (§5.2), and its waiter — the same reason `why_not_runnable` would
+    open job record carrying `claim: <name>`, and its waiter — the same reason `why_not_runnable` would
     report, read here without a task to ask it for. Unconfigured (no `resources:` section, or none with claim
     fields) is fine: every project before this release, and every one that opens no name to a plan. Also names a
-    template a plan may select (`may_be_set_by: [plan]`) whose own declared resource is owner-only (§6) — the
+    template a plan may select (`may_be_set_by: [plan]`) whose own declared resource is owner-only — the
     misconfiguration a plan's own refusal (RF-31) cannot see the cause of without this."""
     from . import jobs as jobs_mod
     from . import needs as needs_mod

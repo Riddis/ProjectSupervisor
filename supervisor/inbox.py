@@ -120,7 +120,7 @@ def create(layout: Layout, *, for_role: str, subject: str, summary: str, kind: s
     `locks.FileLock` is not re-entrant (a second acquire by the same thread raises `LockHeld` immediately).
 
     `allowed_responses=[]`, given explicitly (not the default None), means the item takes no structured keyword at
-    all — only free text (an alert naming problems nobody can fix with ACCEPT/REJECT/MODIFY/REDO, R-06/R-17). `None`
+    all — only free text (an alert naming problems nobody can fix with ACCEPT/REJECT/MODIFY/REDO). `None`
     still means "the four defaults"; only an explicit empty list opts out of them.
 
     `choices`: typed buttons, each `{id, effect, preconditions?}` — see
@@ -221,7 +221,7 @@ def answer(layout: Layout, item_id: str, response: str = "", note: str = "", by:
 
     `digest`, when given, must be the item's own `approval_digest`: the approval card's hidden field carries back
     what it showed, so an item left open through a newer delivery is refused here, under the same lock, before the
-    item is spent — not left to fail later inside record_approval() with the item already marked answered (R-05).
+    item is spent — not left to fail later inside record_approval() with the item already marked answered.
 
     `choice`, when given, names one of the item's own `choices[].id`: refused with
     RF-24 (`plans.choice_not_offered_refusal`) when the item carries no such choice, and with RF-25
@@ -234,7 +234,7 @@ def answer(layout: Layout, item_id: str, response: str = "", note: str = "", by:
     `requeue`) names the same choice and is held to the same two refusals: an answer that names a choice carries
     the digest it was shown, whichever argument names it, so there is no path to an effect that skips the check.
     Prose that merely *begins* with such a keyword ("REQUEUE after the other one lands") names nothing: it is
-    recorded as a comment, because free text is never an effect (section 4.1). What the applier reads is written
+    recorded as a comment, because free text is never an effect. What the applier reads is written
     on the answer itself (`choice`, `choices_digest`), and the effect is applied once this answer is durable
     (`apply_choice`), through the same journalled applier a plan uses."""
     if choice:
@@ -436,7 +436,7 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
     review brief) carries, plus a task note for the record. Idempotent: the outcome is written to the item as
     `applied` and an applied item is never acted on twice.
 
-    An item carrying `choices` defers to that typed path (section 4.1): once `answer()` has resolved the answer to
+    An item carrying `choices` defers to that typed path: once `answer()` has resolved the answer to
     one of the item's own choices (`answer.choice`), this legacy keyword parser does nothing but record that it
     deferred — `apply_choice`, called right after this by `answer()`, is what actually applies the effect, with
     its own digest check. Prose or a keyword that named none of the item's choices is never read as CANCEL/REQUEUE
@@ -510,7 +510,7 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
             # for want of room in the owner's inbox, so the guarantee that the task stays watched must not live
             # here alone: loop.py's sweep_stalled never treats `skipped: "deferred"` (set just above, whether or
             # not the reopen below succeeds) as a resolved stop, so a stall still escalated on its own schedule
-            # even when the cap leaves this reopen with nowhere to go (R-06).
+            # even when the cap leaves this reopen with nowhere to go.
             try:
                 choices = item.get("choices")
                 # a choice-carrying item's successor must never name a keyword outside its own allowed_responses
@@ -577,7 +577,7 @@ def _validate_choice(layout: Layout, task_id: str | None, choice: dict) -> dict:
     """One `choices[]` entry, checked before it is ever offered (only ones the
     underlying command would accept are offered) and returned normalised: `label`/`detail` are always
     `plans.render_choice` of the effect — whatever the caller wrote there, if anything, is replaced, never
-    trusted (section 4.2) — so a stored label can never promise more than its own effect performs.
+    trusted — so a stored label can never promise more than its own effect performs.
 
     An owner-only effect (a bare `effect` dict naming one of `plans.OWNER_ONLY_EFFECTS`) is checked against
     `_OWNER_EFFECT_REQUIRED`: one missing an operand it needs is refused here. Anything else — one plan operation
@@ -661,8 +661,8 @@ def _apply_diagnose_now(layout: Layout, task_id: str) -> dict:
 
 def _apply_owner_effect(layout: Layout, op: dict, by: str, item: dict) -> dict:
     """The six owner-only effects `_OWNER_EFFECT_REQUIRED` lets `_validate_choice` offer: `apply_plan`/
-    `cancel_plan` call the plan applier directly (the same one a plan-tier choice's own operations go through,
-    §4.1's "same applier"), `cancel_task`/`hold`/`release_hold` call the one existing function each already is,
+    `cancel_plan` call the plan applier directly (the same one a plan-tier choice's own operations go through —
+    one applier for both), `cancel_task`/`hold`/`release_hold` call the one existing function each already is,
     and `diagnose_now` is `_apply_diagnose_now` above."""
     from . import plans as plans_mod
     name = op.get("op")
@@ -709,7 +709,7 @@ def resolve_choice(item: dict, choice_id: str) -> dict | None:
 
 def _reopen_after_choice_failure(layout: Layout, item: dict, out: dict) -> tuple[str | None, str | None]:
     """A choice whose effect failed to apply must leave the owner with another actionable item, not a silently
-    answered one — the exact symptom R-17 names ("answering correctly changed nothing") survives on the failure
+    answered one — the exact symptom this guards against ("answering correctly changed nothing") survives on the failure
     path otherwise. Reopened with the same choices, the same rule `apply_decision` already keeps for a deferred
     decision (free text, DEFER).
 

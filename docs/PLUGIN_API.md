@@ -70,9 +70,9 @@ read. Raised from `setup()`, it stops that plugin loading.
 
 ## Configuration
 
-Until phase 3 gives each plugin its own configuration (`plugins.<identity>` with a schema), a plugin
+Until each plugin gets its own configuration (`plugins.<identity>` with a schema), a plugin
 reads the sections of `config/routing.yaml` it declared, and the shared resource policy. The signatures below stay
-when phase 3 changes where the values come from.
+when that change lands.
 
 ```python
 from supervisor import plugin
@@ -206,7 +206,7 @@ it. Raises `ValueError` when a path traverses a symbolic link or junction: conta
 A plugin adds a lane with `registry.adapter(...)` from its `setup(registry)` (`docs/FRAMEWORK_VS_PLUGIN.md`).
 The loop calls the methods below; it never calls them concurrently for one job.
 
-Since 2.8.0 (R-24), a process job's child does not inherit the loop's own environment: `ProcessAdapter.env()`'s
+Since 2.8.0, a process job's child does not inherit the loop's own environment: `ProcessAdapter.env()`'s
 default is the declared allow-list (`config/routing.yaml`'s `env.base`, or `DEFAULT_BASE` when a project's
 `routing.yaml` predates this release) plus this lane's own `env.lanes.<name>.add`/`.secrets`, keyed by the
 adapter's own `name` — a project names an unusual variable there and every lane of that name gets it with no
@@ -251,7 +251,7 @@ Output goes to `run_dir/stdout.jsonl` and `run_dir/stderr.txt`; the job ends whe
 | Member | Meaning |
 |---|---|
 | `command(spec) -> list[str]` | the argv to run. Default `spec["argv"]` |
-| `env(spec) -> dict` | the child's environment. Default (R-24, 2.8.0): the declared allow-list (`env.base` plus this lane's own `env.lanes.<name>`, never the loop's own environment), plus the attempt id the recovery uses; keep those keys when overriding, and declare a name the allow-list does not carry in `env.lanes.<name>` rather than reading it from the loop's own environment |
+| `env(spec) -> dict` | the child's environment. Default (2.8.0): the declared allow-list (`env.base` plus this lane's own `env.lanes.<name>`, never the loop's own environment), plus the attempt id the recovery uses; keep those keys when overriding, and declare a name the allow-list does not carry in `env.lanes.<name>` rather than reading it from the loop's own environment |
 | `parse_result(spec, handle) -> Result` | the `Result` after the child exits. Default: read `result.json`, or `FAILED` without one |
 | `on_timeout(spec, handle) -> None` | salvage partial output before a timeout's `FAILED` result. Default: nothing |
 | `limits(spec, handle) -> tuple` | `(hard-cap deadline epoch, idle seconds or None, idle CPU-seconds threshold)` |
@@ -271,7 +271,7 @@ A dataclass, what `collect()` returns.
 | `digest: str \| None` | **reserved, unset; deprecated.** The loop computes a delivery's digest itself from `artifacts`; nothing reads this field, and no lane need set it. Removal is announced for the next major version |
 | `artifacts: list[str]` | root-relative paths of the files the job produced |
 | `notes: str` | free text for the owner |
-| `model`, `session_id: str \| None` | **reserved, unset.** No built-in lane forwards either onto the `Result` it returns any more: nothing in the framework ever read them there (R-25) (the loop reads `status`, `error`, `artifacts`, `notes` and `raw` only), so only that unread assignment was removed. Each lane still parses the same session id and model id for its own `raw`/`result_meta.json`. A plugin lane may still set these fields for its own future reader |
+| `model`, `session_id: str \| None` | **reserved, unset.** No built-in lane forwards either onto the `Result` it returns any more: nothing in the framework ever read them there (the loop reads `status`, `error`, `artifacts`, `notes` and `raw` only), so only that unread assignment was removed. Each lane still parses the same session id and model id for its own `raw`/`result_meta.json`. A plugin lane may still set these fields for its own future reader |
 | `usage: dict` | **reserved, unset** on `Result`, for the same reason as `model`/`session_id` above: the built-in lanes still parse and record token usage for their own ledgers (`record_usage`, `result_meta.json`), only the unread `Result.usage=` assignment is gone. A plugin lane may still set it for its own purposes -- one in-tree lane already does, for a reading that is not token usage at all |
 | `error: str \| None` | why it failed |
 | `raw: dict` | the lane's raw result, kept with the record |
@@ -281,7 +281,7 @@ A dataclass, what `collect()` returns.
 
 `job_spec(task) -> dict`: a copy of the task's `job:` block (`{}` when it has none), what a lane's `prepare()` reads
 to build its spec: `job: {adapter: render, scene: ...}` in the task contract. `task.job` is a typed `Job` model
-(2.9.0, R-11); its framework-known keys are `adapter`, `template` (a plan's own writer: a reference, never a
+(2.9.0); its framework-known keys are `adapter`, `template` (a plan's own writer: a reference, never a
 command), `params`, `argv` (the owner's own writer only), `fn`, `timeout_s`, `idle_timeout_s`, `retry_on`,
 `stdin_file`, `model`, `effort`, `prompt` and `result_kind` — an adapter's own keys beyond these are declared
 through `registry.job_schema()` above, not here. `job_spec()` still returns a copy of exactly the keys the stored
@@ -431,8 +431,8 @@ or `-` (`ValueError` otherwise). Without `command_id` every call is a new comman
 `job_id` names the job this call is part of (default `None`: the command stays interactive, as before 2.8.0) --
 pass the id a lane's own `prepare()` was given, from a `python_job` function or a plugin-provided CLI a job runs,
 so its failure reaches an owner issue and the job's own result waits on it, exactly as every framework CLI verb
-has since R-19 (2.7.0 round 2, P3-R2-3). Never inferred from the calling process's own environment, since a job's
-`SUPERVISOR_ATTEMPT` can leak into unrelated work the same process starts (R-24): name it explicitly.
+already does. Never inferred from the calling process's own environment, since a job's
+`SUPERVISOR_ATTEMPT` can leak into unrelated work the same process starts: name it explicitly.
 
 ### `log_event`
 

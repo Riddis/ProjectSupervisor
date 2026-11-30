@@ -10,7 +10,7 @@ no longer has a reachable input to answer for. What is left below tests the fiel
 settles on; `jobs.open_records` is also covered here: it is already read-only (an earlier release's fix), and
 this is the regression that keeps it that way.
 
-Two further cases, carried over from the prior release's round-2 review as observations rather than findings, each
+Two further cases, carried over from an earlier review as observations rather than findings, each
 get a test that states what the tree does today: a caller of `reconcile_advance` that passes an explicit job set
 omitting a task with an open attempt restores the flip the function exists to prevent (nothing in the tree does
 this); and evidence complete beside a stale open record of the same task defers the safety net until that record
@@ -40,7 +40,7 @@ def _write(layout, attempt_id, task_id, phase="DONE", kind="delivery", **fields)
 # ---------------------------------------------------------------- 1. job sort (jobs.for_task)
 
 def test_for_task_sorts_by_attempt_field(layout):
-    # the suffix is misleading: a1 is really the later attempt. No fallback reads it (§6/§8.6): only the fields do.
+    # the suffix is misleading: a1 is really the later attempt. No fallback reads it: only the fields do.
     _write(layout, "B.a1", "B", attempt=2, seq=1, marker="second")
     _write(layout, "B.a2", "B", attempt=1, seq=1, marker="first")
     assert [r["marker"] for r in jobs.for_task(layout, "B")] == ["first", "second"]
@@ -109,6 +109,97 @@ def test_open_records_leaves_an_unreadable_record_in_place_and_reports_it_once(l
     events = [json.loads(e) for e in layout.log.read_text(encoding="utf-8").splitlines() if e.strip()]
     reports = [e for e in events if e.get("event") == "job_unreadable"]
     assert len(reports) == 1                          # deduped across every scan above, not one line per scan
+
+
+def test_open_records_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`_scan_open` globs the directory, then reads each name it found: a record archived in that gap (the
+    normal shape of `archive_terminal` racing the open-jobs scan) raises `FileNotFoundError` at the read, which
+    used to be caught by the same `except (OSError, ValueError)` as a genuinely corrupt file and logged as
+    `job_unreadable` -- a benign race reported as an error. A file that disappeared between the glob and the
+    read was moved, not broken, and must produce no event at all."""
+    _write(layout, "B.a1", "B")
+    real_cached_read = jobs._cached_read
+
+    def flaky(p):
+        if p.name == "B.a1.json":
+            raise FileNotFoundError(p)
+        return real_cached_read(p)
+    monkeypatch.setattr(jobs, "_cached_read", flaky)
+
+    assert jobs.open_records(layout) == []
+
+    log_text = layout.log.read_text(encoding="utf-8") if layout.log.exists() else ""
+    events = [json.loads(e) for e in log_text.splitlines() if e.strip()]
+    assert not [e for e in events if e.get("event") == "job_unreadable"], (
+        "a record moved to the archive between the scan and the read must not be reported as unreadable")
+
+
+def _flaky_read(monkeypatch, missing_name):
+    real_cached_read = jobs._cached_read
+
+    def flaky(p):
+        if p.name == missing_name:
+            raise FileNotFoundError(p)
+        return real_cached_read(p)
+    monkeypatch.setattr(jobs, "_cached_read", flaky)
+
+
+def _no_job_unreadable(layout):
+    log_text = layout.log.read_text(encoding="utf-8") if layout.log.exists() else ""
+    events = [json.loads(e) for e in log_text.splitlines() if e.strip()]
+    assert not [e for e in events if e.get("event") == "job_unreadable"], (
+        "a record moved to the archive between the scan and the read must not be reported as unreadable")
+
+
+def test_for_task_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`for_task` takes the identical glob-then-read race `_scan_open` was fixed for, on its own two globs (the
+    live directory, then the archive) -- and still caught the `FileNotFoundError` in its shared
+    `except (OSError, ValueError)`, fabricating a `{phase: "FAILED"}` stub for a record that only moved, which
+    then also turned up a second time once the archive glob it runs next found the real file. A file that
+    disappeared between the live glob and the read must be left to that archive glob, never stubbed or
+    reported."""
+    _write(layout, "B.a1", "B")
+    _flaky_read(monkeypatch, "B.a1.json")
+
+    recs = jobs.for_task(layout, "B")
+    assert recs == [], "a record moved between the glob and the read must not appear as a FAILED stub"
+    _no_job_unreadable(layout)
+
+
+def test_for_task_still_finds_a_record_once_it_has_actually_finished_moving_to_the_archive(layout):
+    """The ordinary, non-racing case this boundary must keep working: a record already resting in the archive
+    (no read happens in the gap at all) is still found there by `for_task`, exactly once."""
+    _write(layout, "B.a1", "B")
+    jobs.archive_terminal(layout, "B")
+    assert [r["attempt_id"] for r in jobs.for_task(layout, "B")] == ["B.a1"]
+
+
+def test_all_grouped_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`all_grouped` takes the same race over the same top-level glob `_scan_open` reads, and still fabricated
+    the identical FAILED stub, grouped under a task id guessed from the file's own stem."""
+    _write(layout, "B.a1", "B")
+    _flaky_read(monkeypatch, "B.a1.json")
+
+    assert jobs.all_grouped(layout) == {}
+    _no_job_unreadable(layout)
+
+
+def test_unreadable_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`unreadable()` lists the job files that do not parse, for a page that must show a broken record as such;
+    a file that only moved between its glob and this read is not one of them."""
+    _write(layout, "B.a1", "B")
+    _flaky_read(monkeypatch, "B.a1.json")
+
+    assert jobs.unreadable(layout) == {}
+
+
+def test_all_records_treats_a_file_archived_mid_scan_as_moved_not_broken(layout, monkeypatch):
+    """`all_records` takes the same race; it already skipped a vanished file silently either way, and must
+    keep doing exactly that once it shares the same boundary helper as the other four enumerators."""
+    _write(layout, "B.a1", "B")
+    _flaky_read(monkeypatch, "B.a1.json")
+
+    assert jobs.all_records(layout) == []
 
 
 # ---------------------------------------------------------------- the two round-2 observations, stated as tests

@@ -103,7 +103,7 @@ how much the owner wants to be asked (default: gates + spend + irreversible). De
 
 Write `docs/plan/PROJECT_PLAN.md` by hand (no CLI command does this) with the template's eight sections filled from
 the answers (quote the owner where it matters; the headings are in `supervisor/template/docs/plan/PROJECT_PLAN.md`
-in the framework), §5 including the first phase's task list from Q10, plus a short **Setup summary** at the top
+in the framework), plan §5 including the first phase's task list from Q10, plus a short **Setup summary** at the top
 listing exactly which files the approval will create or change. Show it to the owner. Iterate until they say
 "approved" (record the date). `supervisor init` keeps existing files, so the plan survives step 0 below.
 
@@ -123,7 +123,7 @@ author directly.
    `capacity`, `limits`, `verification.allowed_test_commands`, `claude.bash_allow`, `codex.model`, `cost_lanes`.
 3. `agents/<role>.md` for every active role (≤ 400 words; mandate, authority, escalates to, how you work, deliver,
    lines you do not cross; no model or vendor names). Remove cards for roles the owner dropped; keep schemas.
-4. `state/gates.yaml` from §5 of the plan; `state/owner_tasks.yaml` from §8.
+4. `state/gates.yaml` from §5 of the plan; `state/owner_tasks.yaml` from plan §8.
 5. `state/tasks_seed.yaml` from the phase-0 task list in §5 of the plan; then *CLI* `supervisor task import`.
 6. *CLI* `supervisor plugin new <name>` for each resource from Q6, then fill the adapter/check skeleton with what is known,
    leave a `TODO` for what is not, add a task in phase 0 to finish and prove it.

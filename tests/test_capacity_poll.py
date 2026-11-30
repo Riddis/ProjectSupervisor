@@ -1,4 +1,4 @@
-"""The loop's Codex capacity poll runs only when something could send work to the Codex lane (1.8.4, F2: a
+"""The loop's Codex capacity poll runs only when something could send work to the Codex lane (a
 rehearsal copy whose config named no Codex lane still reached the installed CLI every iteration, because codex_cli is
 always registered)."""
 import yaml

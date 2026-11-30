@@ -1,4 +1,4 @@
-"""plugin.ui, the UI kit (phase 2 step 5): a plugin page renders inside the framework's own chrome, depends on the
+"""plugin.ui, the UI kit: a plugin page renders inside the framework's own chrome, depends on the
 framework's auth, checks the same CSRF token as a framework form and submits its action as an owner command, with
 the same flash banner; thumbnails come from the framework's cache and never from outside the project. supervisor.plugin
 itself imports without the UI's dependencies; plugin.ui loads them when used."""

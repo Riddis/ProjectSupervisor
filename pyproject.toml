@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "supervisor-framework"
-version = "2.9.0"
+version = "2.10.0"
 description = "Run a project with AI agents under a deterministic Python supervisor and an owner-facing Control Center"
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -42,6 +42,11 @@ pythonpath = ["."]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
+# Both are scaffold sources copied verbatim into a new project or plugin, never run as this repository's own code;
+# plugin_template's pyproject.toml carries `{{ }}` placeholders that are not valid TOML, so ruff's own config
+# discovery (which reads every pyproject.toml it walks past, not only the one passed on the command line) fails
+# outright on it unless the directory is excluded from the walk.
+extend-exclude = ["supervisor/template", "supervisor/plugin_template"]
 
 [tool.ruff.lint]
 ignore = ["B008"]

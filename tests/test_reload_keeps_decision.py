@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (role-change, round 2): `supervisor reload` turned a paused loop back on. The reload
+"""`supervisor reload` turned a paused loop back on. The reload
 command replaced the decision with RELOAD, and the loop set RUN when it came back, so a project kept PAUSED for the
 owner (as every maintenance window leaves it) started dispatching on a reload. The command now remembers the decision
 it replaced, and the loop restores it: PAUSE stays PAUSE, DRAIN stays DRAIN, RUN stays RUN."""
@@ -29,7 +29,7 @@ def test_a_loop_starting_on_a_leftover_reload_restores_it_too(layout):
 
 @pytest.mark.parametrize("before", ["PAUSE", "DRAIN"])
 def test_a_second_reload_before_the_first_is_done_keeps_the_saved_decision(layout, before):
-    """Review 1.13.0 R1 (P1): the second request read RELOAD as the decision it replaced, saved RUN, and the loop came
+    """the second request read RELOAD as the decision it replaced, saved RUN, and the loop came
     back running. A reload that is still pending keeps the decision the first one saved."""
     runtime.set_decision(layout, before, "owner")
     commands._loop_control(layout, {"_kind": "loop.reload"}, "owner")

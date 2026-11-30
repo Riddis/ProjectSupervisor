@@ -58,8 +58,8 @@ def for_lane(layout: Layout, adapter: str | None) -> dict:
 def _plugin_declared(layout: Layout, adapter: str) -> dict | None:
     """A plugin lane's own capability mapping, when its setup() declared one for `adapter` -- None otherwise
     (never for one of the framework's own five lane names, which this table alone answers for: `registry.
-    capabilities` itself refuses a plugin that names one of them, section 3.2's "not a shape to be filled in
-    later")."""
+    capabilities` itself refuses a plugin that names one of them -- a framework lane name is not a shape a
+    plugin may fill in later)."""
     if adapter in FRAMEWORK_LANES:
         return None
     try:

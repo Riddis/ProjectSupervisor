@@ -53,7 +53,7 @@ def _enrich(layout: Layout, rec: dict) -> dict:
 
 def _finished_key(rec: dict) -> str:
     """When a closed job's record was last touched, for ordering "Recent" — never the file name: two attempts of
-    the same task sort `.a10` before `.a9` (R-03's own numbering), and an imported or repaired record can carry
+    the same task sort `.a10` before `.a9` (lexical ordering), and an imported or repaired record can carry
     any name at all."""
     return str(rec.get("finished") or rec.get("updated") or "")
 
@@ -68,7 +68,7 @@ def agents_list(request: Request, layout: Layout = Depends(require_auth)):
 
 
 def _find_job(layout: Layout, attempt_id: str) -> dict:
-    """The named job, from the live directory or the archive (R-23) — an old `/agents/<id>` URL must still
+    """The named job, from the live directory or the archive — an old `/agents/<id>` URL must still
     resolve once its task is terminal and its record has moved."""
     rec = jobs_mod.resolve(layout, attempt_id)
     if rec is None:
@@ -96,7 +96,7 @@ async def agent_stream(attempt_id: str, request: Request, layout: Layout = Depen
     if run_dir is None:
         raise HTTPException(status_code=404, detail="no run directory for this attempt")
     path = run_dir / "stdout.jsonl"
-    # Replay the last lines whether the job is still running or already finished (C-2): a running transcript used
+    # Replay the last lines whether the job is still running or already finished: a running transcript used
     # to start empty, showing nothing until the next line arrived.
     return StreamingResponse(tail_file(request, path, from_end=False), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

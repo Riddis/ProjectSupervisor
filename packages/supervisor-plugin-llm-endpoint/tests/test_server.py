@@ -140,7 +140,7 @@ def test_run_acquires_the_lease_starts_the_child_and_stops_on_idle(tmp_path, fak
 def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_health):
     lease_file = tmp_path / "lease" / "gpu.lease"
     root = tmp_path / "proj"
-    lay = testing.project(root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "demo"}}}})
+    testing.project(root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "demo"}}}})
     other_root = tmp_path / "other"
     other_lay = testing.project(other_root, routing={"resources": {"gpu": {"lease": {"path": str(lease_file), "label": "other"}}}})
     cfg = {"base_url": fake_health, "health_path": "/health", "start_timeout_s": 5, "idle_stop_s": 60,
@@ -157,7 +157,7 @@ def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_heal
     t.join(timeout=10)
     elapsed = time.time() - asked_at
     assert done.get("why") == "release_requested"
-    # F18 (round 2 review): nothing is in flight here - the only activity-file touch is run()'s own, before the
+    # F18: nothing is in flight here - the only activity-file touch is run()'s own, before the
     # child starts (idle_stop_s's own floor), well before this request lands - so the watchdog must not wait out
     # hand_over_grace_s (the default 3.0s) just because that touch happens to be recent; the bound is one poll
     # (poll_s=0.05), with slack for the thread scheduling this test itself does not control.
@@ -290,8 +290,8 @@ def test_run_finishes_the_in_flight_request_before_yielding_to_a_release_request
 
 def test_run_does_not_hold_the_cards_past_hand_over_timeout_s_when_the_request_never_goes_quiet(tmp_path, fake_health):
     """The companion bound (F18's fix shape): a wedged generation that never goes quiet must not hold the lease
-    past the request's own `hand_over_timeout_s` - R4's own "until that project has had the lease or
-    hand_over_timeout_s has passed" (LOCAL_MODEL_LANE.md:270-271). `hand_over_grace_s` is set far larger than
+    past the request's own `hand_over_timeout_s` - this lane's own rule, "until the request has had the lease
+    or hand_over_timeout_s has passed". `hand_over_grace_s` is set far larger than
     `hand_over_timeout_s` here so only the timeout bound, not the grace, can be what stops the server."""
     lease_file = tmp_path / "lease" / "gpu.lease"
     root = tmp_path / "proj"
@@ -501,7 +501,7 @@ def test_a_failed_job_object_tie_is_logged_and_recorded_as_not_tied(tmp_path, fa
         "plugins": {"llm_endpoint": cfg}})
     # Deliberately not primed: run() itself must publish supervisor.plugins' registry (via _hand_over_timeout_s()
     # -> plugin.resources()) before calling log_event, the same as the real detached watchdog process, which has
-    # no equivalent of a priming call (round 2 review: this test used to pass only by priming by hand).
+    # no equivalent of a priming call (this test used to pass only by priming by hand).
     out = {}
 
     def go():

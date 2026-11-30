@@ -148,10 +148,10 @@ def test_a_diagnosis_job_whose_lane_reports_login_required_reroutes_with_its_own
 
 
 def test_a_flagless_login_reroute_keeps_the_fallback_s_keys_and_records_same_vendor_false(layout):
-    """Release review 2.2.0 finding F2, the revision round: `_lane_login_failed()`'s reroute wrote
+    """An earlier review's finding F2, the revision round: `_lane_login_failed()`'s reroute wrote
     `extra = {"same_vendor": True} if same_vendor else None`, so a flag-less fallback block's reroute recorded no
-    `same_vendor` key at all - absent, not False - unlike dispatch_delivery()/review.dispatch() (release review
-    2.2.0 F2's own finding 1). An absent key is indistinguishable from an ordinary, non-fallback dispatch, which
+    `same_vendor` key at all - absent, not False - unlike dispatch_delivery()/review.dispatch() (that same
+    finding's own finding 1). An absent key is indistinguishable from an ordinary, non-fallback dispatch, which
     is exactly the leg of finding 1 the reroute feeds: fallback_overrides()'s "ran on a fallback lane" predicate
     (`"same_vendor" in rec`) needs the key present and False here, same as the other two callers."""
     write_routing(layout, {"adapter": "claude_cli", "model": "fable", "effort": "high"})      # no `flag` key
@@ -184,7 +184,7 @@ def test_a_login_failure_on_an_engine_less_lane_waits_instead_of_rerouting_to_it
 
 
 def test_a_login_failure_on_a_diagnosis_lane_reroutes_without_raising_when_the_task_file_is_unreadable(layout):
-    """F10 (2.6.1 round 3, carried through 2.7.0 and 2.8.0): reroute() closes the refused record DONE/REROUTED
+    """reroute() closes the refused record DONE/REROUTED
     and logs lane_rerouted, then writes a task note on the same task before it rebuilds a successor - an
     unguarded tasks_mod.add_note() call on a task file that turned unreadable in that same window raised the
     raw parser error straight out of once() (one loop error charged per occurrence), one line before

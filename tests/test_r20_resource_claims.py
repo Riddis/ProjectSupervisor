@@ -185,7 +185,7 @@ def test_rf31_a_plan_may_claim_a_resource_opened_to_it(layout):
 
 
 def test_rf31_a_plan_may_not_select_a_template_claiming_an_owner_only_resource(layout):
-    """Section 6: the effective need, so a plan cannot launder the permission through a template it selects --
+    """The effective need, so a plan cannot launder the permission through a template it selects --
     the plan itself writes no resource name at all."""
     from tests.test_plans import base_plan
     from supervisor import plans
@@ -289,7 +289,7 @@ class _FastCapProcess(ProcessAdapter):
 
 
 def test_a_cap_stop_releases_the_claim_and_the_continuation_re_takes_it(layout, monkeypatch):
-    """§2.4's last residual, stated as behaviour rather than left to be discovered: a model-lane cap-stop and a
+    """The last residual, stated as behaviour rather than left to be discovered: a model-lane cap-stop and a
     resumable process cap-stop both close the holding record (releasing the claim), and the continuation then
     contends for it again like any other job -- here, with nothing else contending, it re-takes it."""
     _write_routing(layout, {"resources": {"printer": {}}})
@@ -316,7 +316,7 @@ def test_a_cap_stop_releases_the_claim_and_the_continuation_re_takes_it(layout, 
             REGISTRY["process"].terminate(r["handle"])
 
 
-# ---------------------------------------------------------------- the machine-wide lease (section 5.4)
+# ---------------------------------------------------------------- the machine-wide lease
 
 def test_lease_name_for_the_three_disjoint_cases(layout):
     _write_routing(layout, {"resources": {"printer": {"lease": {"path": str(layout.root / "shared" / "p.lease")}}}})
@@ -336,7 +336,7 @@ def test_a_leaseless_claim_on_a_job_holding_no_slot_takes_no_lease(layout):
 
 
 def test_a_slot_holder_carrying_a_claim_with_a_lease_block_takes_the_claims_name_not_gpu(layout):
-    """Section 5.4's stated cost: one record, one lease, and the claim -- the narrower, newer statement -- wins
+    """The lease's stated cost: one record, one lease, and the claim -- the narrower, newer statement -- wins
     over the slot's own literal even when the record also holds the slot."""
     _write_routing(layout, {"resources": {"printer": {"lease": {"path": str(layout.root / "shared" / "p.lease")}}}})
     assert leases.lease_name_for(layout, True, "printer") == "printer"
@@ -357,7 +357,7 @@ def _claim_lease_project(tmp_path, name, lease_path, resource="printer", label=N
 
 
 def test_the_plan_time_peek_and_the_dispatch_time_sweep_agree_on_one_claims_lease_name(tmp_path):
-    """Section 5.4, section 9 step 6: `gate.lease_blocked`'s plan-time peek (before any record exists) and
+    """`gate.lease_blocked`'s plan-time peek (before any record exists) and
     `Supervisor._active_lease_names`'s dispatch-time sweep (the record's own `gpu`/`claim` fields) both resolve
     through the one `leases.lease_name_for`, so the two can never disagree about which lease a claim-carrying job
     takes -- no stand-in record is built anywhere to make the peek callable."""
@@ -440,7 +440,7 @@ def test_a_claims_lease_entry_is_renewed_so_it_outlives_stale_after_s(tmp_path):
 # ---------------------------------------------------------------- doctor
 
 def test_doctor_lists_each_declared_resource_its_holder_its_waiter_and_a_misconfigured_template(layout):
-    """Section 5, §9 step 6: `doctor` names the waiter too -- the same `claim_for`-against-open-records read
+    """`doctor` names the waiter too -- the same `claim_for`-against-open-records read
     `why_not_runnable` makes, computed here with no task to ask it for."""
     from supervisor import doctor
     _write_routing(layout, {"resources": {"printer": {"may_be_claimed_by": ["owner"]}}})

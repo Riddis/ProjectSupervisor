@@ -52,7 +52,7 @@ def _estimate_tokens(text: str, chars_per_token: int) -> int:
 
 def _preflight_devices(layout: plugin.Layout) -> list[tuple[str | None, int | None, int]]:
     """(name, index, floor) for every card the preflight must check: every entry of `resources.gpu.devices`
-    when any is configured (section 1: "both cards, each against its own floor"), else the one shared
+    when any is configured (both cards, each against its own floor), else the one shared
     `usable_vram_floor_mb` against the default card - the single-card behaviour every project without named
     devices already has."""
     gpu_cfg = plugin.resources(layout).get("gpu") or {}
@@ -130,7 +130,7 @@ class LlmEndpointAdapter(plugin.ProcessAdapter):
         return super().submit(spec)
 
     def env(self, spec: dict) -> dict:
-        """The declared base (R-24): `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
+        """The declared base: `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
         never from its own environment, so this lane needs nothing beyond `ProcessAdapter`'s default. A project
         whose endpoint needs something unusual (a proxy, an API key the server itself reads) names it under
         `env.lanes.llm_endpoint.add`/`.secrets` in `config/routing.yaml`, keyed by this adapter's own `name` -

@@ -29,7 +29,6 @@ import re
 from typing import Any
 
 import yaml
-from pydantic import ValidationError
 
 from . import inbox as inbox_mod
 from . import jobs as jobs_mod
@@ -91,7 +90,7 @@ def _records(layout: Layout, task_id: str) -> list[dict]:
 def already(layout: Layout, task_id: str, signature: str, level: str, grant: int = 0) -> dict | None:
     """`grant` (`escalation.current_grant`) excludes a diagnosis dispatched under an earlier grant generation (R4):
     a repeat failure after a fresh grant must reach its OWN diagnosis, not the one the spent grant already answered.
-    A declined requeue (`diag_action == "held"`, round-5 F12) is excluded the same way: the owner's Hold answered
+    A declined requeue (`diag_action == "held"`) is excluded the same way: the owner's Hold answered
     nothing for this (signature, level, grant), so the next identical escalation must reach its own diagnosis too,
     not the spent decline."""
     for r in _records(layout, task_id):
@@ -124,10 +123,12 @@ def _plan_doc_from_proposal(task: Task, rec: dict, plan_id: str, proposal: Any) 
 
 
 def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail: str, plan: dict) -> str:
-    """§2.5's one correction turn: never `brief()` — no role card, no attempt history, no task notes — only the
-    frozen original evidence, the refused plan verbatim, and its refusal list (code, operation index, field,
-    message, rule). Nothing else is added and nothing is removed."""
-    from . import policy
+    """A refused plan's one correction turn: never `brief()` — no role card, no attempt history, no task
+    notes — only the frozen original evidence, the refused plan verbatim, and its refusal list (code,
+    operation index, field, message, rule). Nothing else is added and nothing is removed. The evidence is
+    capped the same way `brief()` and `packets.revision_brief` are: a blocking finding or the review report's
+    own path is never cut."""
+    from . import packets, policy
     refusals = plan.get("refusals") or []
     refusal_lines = "\n".join(
         f"- {r.get('code')} (operation {r.get('op_index')}, field {r.get('field')}): {r.get('message')} "
@@ -137,7 +138,7 @@ def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail
         f"# Correction turn for {task.id}: {task.title}\n\nRole: {role}. Repository: {layout.root}\n\n"
         "Your plan was refused. Correct `operations` so it validates — fix exactly what the refusal list names, "
         'nothing else — and answer with the same result contract, `action: "defer"` and the corrected `plan`.\n\n'
-        f"## The original evidence this diagnosis was raised on ({source})\n```\n{str(detail)[:4000]}\n```\n\n"
+        f"## The original evidence this diagnosis was raised on ({source})\n```\n{packets.cap_detail(str(detail))}\n```\n\n"
         f"## Your refused plan\n```yaml\n{plan_yaml}```\n\n"
         f"## Why it was refused\n{refusal_lines}\n\n" + RESULT_CONTRACT)
     return policy.assert_packet_clean(text, layout, f"diagnosis correction packet {task.id}")
@@ -192,11 +193,12 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
     if existing is None:
         try:
             plan = plans_mod.propose(layout, doc, by=role, proposer_role=role)
-        except Exception as exc:                                # noqa: BLE001 - I3 §1.2: never silently. Whatever
+        except Exception as exc:                                # noqa: BLE001 - never silently. Whatever
             # the proposer raises (a validator bug, a store write failure, anything not already a refusal) must
             # not leave this diagnosis job DONE (it already is, by the time this runs) with no plan, no owner
-            # item and no note: see "what this task did not cover" for the one named exception this also covers
-            # without yet fixing (P2-3's ValueError on a symlinked path slot).
+            # item and no note. One case is caught here rather than fixed where it is raised, and is known: the
+            # `ValueError` the proposer itself raises for a symlinked path slot arrives as "the plan could not be
+            # proposed" instead of as the refusal it really is.
             why = f"the plan could not be proposed ({type(exc).__name__}: {str(exc)[:200]})"
             tasks_mod.log(layout, "diagnosis_plan_error", "escalation", task=task.id, role=role, error=why[:300])
             return None, why, False
@@ -221,7 +223,7 @@ def _defer_plan(supervisor, task: Task, rec: dict, role: str, obj: dict) -> tupl
 
 
 def _route_plan_to_owner(layout: Layout, task: Task, rec: dict, role: str, plan: dict, why: str) -> dict:
-    """§2.5's escalation of a plan diagnosis could not settle: one inbox item, the owner-only choices that are
+    """The escalation of a plan diagnosis that could not settle: one inbox item, the owner-only choices that are
     the owner's in their own right (`cancel_task`, `hold`) — never `apply_plan`, since what reaches here is
     refused whole either way, nothing to apply in part. Two shapes, told apart by `plan["revisions"]`: a
     correction actually ran and was refused again — both versions and both refusal lists from the one plan
@@ -294,7 +296,7 @@ def brief(layout: Layout, task: Task, role: str, level: str, source: str, detail
         f"the run directories under runs/{task.id}/; do not modify anything.\n\n"
         + packets.contract_block(task) +
         "\n## Expected artifacts\n" + "\n".join(f"- {a}" for a in task.artifacts) +
-        f"\n\n## Why retries stopped ({source})\n```\n{detail[:4000]}\n```\n\n## Attempts\n{attempts}\n\n## Notes on the task\n{notes}\n"
+        f"\n\n## Why retries stopped ({source})\n```\n{packets.cap_detail(detail)}\n```\n\n## Attempts\n{attempts}\n\n## Notes on the task\n{notes}\n"
         + (f"\n## Issue\n{issue_id}\n" if issue_id else "") + "\n" + RESULT_CONTRACT)
     from . import policy
     return policy.assert_packet_clean(text, layout, f"diagnosis packet {task.id}")
@@ -310,12 +312,12 @@ def _task_view(layout: Layout, task: Task, role: str, adapter_name: str, prompt:
 
 
 def _attempt_and_parent_for_event(layout, task_id: str, event: str | None) -> tuple[int | None, str | None]:
-    """(attempt, parent) for a fresh diagnosis raised by `event` (§2.5/§8.2): `event` is usually the failing
+    """(attempt, parent) for a fresh diagnosis raised by `event`: `event` is usually the failing
     job's own id, resolved through its durable record for the `attempt` it belongs to (or `None` — task-scoped
     — when that job was itself task-scoped); a composite key (`requeue()`'s own `"<id>:continuations"`) is
     stripped to the job id first. An `event` that still does not resolve (a `stall:<timestamp>` key, or none at
     all) falls back to the task's own newest attempt (`tasks.current_attempt`) with no parent named — simpler
-    than the migration's own "newest attempt open at the time" (§8.2), which has historical evidence to read
+    than the migration's own "newest attempt open at the time", which has historical evidence to read
     that a live dispatch does not."""
     if not event:
         return tasks_mod.current_attempt(layout, task_id), None
@@ -329,8 +331,8 @@ def _attempt_and_parent_for_event(layout, task_id: str, event: str | None) -> tu
 def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, level: str = "manager",
              issue_id: str | None = None, grant: int = 0, event: str | None = None) -> dict | None:
     """The diagnosis job for (task, signature, level) under this grant generation (`grant`, R4): the EXISTING
-    record when one already matches (a replayed hand-off reuses a transition that is already durable — round-3
-    review F7 — never a fresh dispatch, so a second architect for the same signature and generation is still
+    record when one already matches (a replayed hand-off reuses a transition that is already durable —
+    never a fresh dispatch, so a second architect for the same signature and generation is still
     never created), a freshly dispatched one otherwise, or None when the route is disabled, the role's lane is
     unavailable, its capacity is out, or its own brief was refused by `policy.assert_packet_clean` (the escalation
     then stands as an issue + BLOCKED task, as before; a refused brief additionally routes straight to the owner —
@@ -339,8 +341,8 @@ def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, l
     this" — a caller that reads it as "unavailable" is never looking at one that is in fact already under way.
 
     `event` (the escalation event that raised this, `decision.get("event")`) names the job this diagnosis
-    explains (§2.6's `parent`) and the attempt it belongs to — or neither, when the task has never had a
-    delivery yet (§2.5: task-scoped)."""
+    explains (its `parent`) and the attempt it belongs to — or neither, when the task has never had a
+    delivery yet (task-scoped)."""
     from . import review
     layout = supervisor.layout
     cfg = settings(layout)
@@ -370,7 +372,10 @@ def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, l
     diag_attempt, diag_parent = _attempt_and_parent_for_event(layout, task.id, event)
     rec = supervisor.dispatch(view, adapter_name, note=f"diagnosis:{role}", kind=KIND,
                               extra={"diag_signature": signature, "diag_level": level, "diag_issue": issue_id,
-                                     "diag_source": source, "diag_detail": detail[:4000], "diag_role": role,
+                                     # The full `detail` is stored, not cut here: the record is this job's own
+                                     # durable memory of what it was raised on, and `brief()` /
+                                     # `_correction_brief()` are where a render-time cap belongs, not storage.
+                                     "diag_source": source, "diag_detail": detail, "diag_role": role,
                                      "diag_grant": grant},
                               cause="diagnose", attempt=diag_attempt, parent=diag_parent)
     tasks_mod.log(layout, "diagnosis_dispatched", "escalation", task=task.id, role=role, level=level, issue=issue_id,
@@ -427,7 +432,7 @@ def _without_fake_options(question: str) -> str:
     """A diagnosis's own question is model prose, not a contract, and it sometimes invents its own letter or word
     choices ("Allowed responses: A, B") that only it would honour. This item accepts REQUEUE/CANCEL/DEFER (or a
     free-text comment) and nothing else, so printing the diagnosis's invented options invites an answer the item
-    cannot act on (R-06: the owner answered exactly what was asked and the task still parked silently)."""
+    cannot act on (the owner answered exactly what was asked and the task still parked silently)."""
     return _FAKE_OPTIONS_RE.sub("", question or "").strip()
 
 
@@ -513,11 +518,11 @@ def ingest(supervisor, rec: dict, result) -> dict | None:
             return route_to_owner(layout, task, rec, summary, str(obj.get("question") or ""),
                                    f"diagnosis budget of {DIAGNOSIS_BUDGET} requeues spent")
         if task.held:
-            # The owner's one explicit stop control, durable on the task itself (round-4 F9): a requeue this
+            # The owner's one explicit stop control, durable on the task itself: a requeue this
             # diagnosis proposes is declined, not granted and left to be undone later, so nothing here resets
             # the retry signatures or grants a fresh continuation budget - the task stays held, with a note,
             # until the owner's own action (tasks.set_status with an owner actor) releases it. The record's own
-            # diag_action is corrected to "held" (round-5 F12): a decline is not the "requeue" the manager
+            # diag_action is corrected to "held": a decline is not the "requeue" the manager
             # proposed, so it must not be counted by count_requeues or matched by already() as one.
             jobs_mod.set_phase(layout, rec["attempt_id"], rec["phase"], diag_action="held")
             held_note = f" ({task.held['note']})" if task.held.get("note") else ""

@@ -1,4 +1,4 @@
-"""The plugin manifest, `supervisor-plugin.toml` (boundary plan phase 3; docs/PLUGIN_STANDARD.md).
+"""The plugin manifest, `supervisor-plugin.toml` (docs/PLUGIN_STANDARD.md).
 
 A manifest says who a plugin is (`identity`, the stable name saved state refers to), its own `version`, which
 framework versions it supports (`framework`, a PEP 440 range), what it registers (`provides`, with `legacy_ids` for

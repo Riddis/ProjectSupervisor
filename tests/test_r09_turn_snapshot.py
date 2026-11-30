@@ -1,4 +1,4 @@
-"""R-09: one idle loop turn used to parse the whole task store nine times and scan the job directory thirteen
+"""one idle loop turn used to parse the whole task store nine times and scan the job directory thirteen
 times (plus 352 more per-task globs inside repair_continuations) — 44.8s measured on a store of 365 tasks and
 1,380 jobs, against a 5s sleep. The fixture below (about 350 tasks with realistic histories, about 1,400
 finished job records) is built by the test itself; it carries no project data.
@@ -85,7 +85,7 @@ def test_idle_turn_loads_the_store_once_and_scans_jobs_a_bounded_number_of_times
     start = time.perf_counter()
     sup.once()
     elapsed = time.perf_counter() - start
-    print(f"R-09 scale fixture ({N_TASKS} tasks, {N_TASKS * JOBS_PER_TASK} jobs): one idle turn took "
+    print(f"scale fixture ({N_TASKS} tasks, {N_TASKS * JOBS_PER_TASK} jobs): one idle turn took "
           f"{elapsed:.3f}s; task dir scanned {counts['tasks']}x, job dir scanned {counts['jobs']}x")
     assert counts["tasks"] == MAX_TASK_STORE_LOADS, (
         f"the task store was scanned {counts['tasks']}x in one idle turn, expected {MAX_TASK_STORE_LOADS}")
@@ -132,7 +132,7 @@ def test_a_dispatch_is_visible_to_every_step_later_in_the_same_turn(layout, monk
             later_tasks = tasks_mod.load_all(layout)
             later_jobs = jobs_mod.open_records(layout)
     assert counts == {"tasks": 0, "jobs": 0}, f"a later step re-scanned the store: {counts}"
-    attempt_id = later_tasks["A"].attempts[0].jobs[0]["id"]      # new shape (§2.7): the join key is jobs[].id
+    attempt_id = later_tasks["A"].attempts[0].jobs[0]["id"]      # new shape: the join key is jobs[].id
     assert any(r["attempt_id"] == attempt_id for r in later_jobs)
 
 

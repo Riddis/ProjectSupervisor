@@ -158,7 +158,7 @@ def _identity(fw: Path) -> tuple[str, str, str]:
 
 def describes_checkout(status: Status) -> bool:
     """Whether `status` was taken of the framework checkout as it is now: same path, branch and HEAD. A check from
-    before a `git checkout <tag>` (or any other move) says nothing about the checkout now (review 1.11.1 F1)."""
+    before a `git checkout <tag>` (or any other move) says nothing about the checkout now."""
     path, branch, head = _identity(framework_dir())
     return bool(head) and (status.framework_dir, status.branch, status.head) == (path, branch, head)
 
@@ -168,7 +168,7 @@ def check(layout: Layout | None = None, fetch: bool = True, max_age_s: float = C
     while the checkout is still where it was checked (describes_checkout). Without a fetch, a pinned checkout's last
     result from origin is served whatever its age (`checked_at` says when): a pinned check cannot ask origin
     without the network. A failed check returns its failure but does not replace that result: the result stays
-    cached with the failure noted in `refresh_error` (review 1.11.1 R2-2: one refresh without the network erased
+    cached with the failure noted in `refresh_error` (one refresh without the network erased
     the release the overview showed)."""
     cache = _cache_path(layout)
     prior = None
@@ -242,8 +242,8 @@ def _check_pinned(fw: Path, st: Status, fetch: bool) -> Status:
     """A detached checkout: the release it runs, and the newest release origin publishes, compared by version
     number (v1.10.0 is above v1.9.0). Tags other than `vX.Y.Z` are not releases. Both come from origin's own list
     (`git ls-remote --tags`, each tag peeled to its commit), never from the local tags: a runtime worktree shares
-    those with its development clone, where a tag may exist that was never pushed, on another commit (review 1.11.1
-    F2) or on this one (R2-1). The release the checkout runs is the newest one origin publishes at HEAD's commit;
+    those with its development clone, where a tag may exist that was never pushed, on another commit
+    or on this one. The release the checkout runs is the newest one origin publishes at HEAD's commit;
     when origin publishes none there, the check says so and announces nothing. Only the newer release's objects are
     fetched, for its changelog; no local ref is created or moved, and nothing here moves HEAD. Without a fetch there
     is no fresh word from origin: check() serves the last result instead."""
@@ -381,7 +381,7 @@ def apply(layout: Layout, status: Status | None = None, reinstall: bool = True, 
         out.error = status.reason
         return out
     # The checkout as it is now decides, not the status handed in: a status from before the checkout was pinned
-    # still says "branch, N behind" (review 1.11.1 F1). Nothing is stopped or pulled before these two checks.
+    # still says "branch, N behind". Nothing is stopped or pulled before these two checks.
     _path, branch_now, _head = _identity(fw)
     if status.pinned or branch_now == "HEAD":
         pinned_at = status.pinned_tag if status.pinned else "a detached HEAD"

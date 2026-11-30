@@ -1,4 +1,4 @@
-"""The registry carries the identity (phase 3 step 5): during setup(), `registry.identity` is the identity of the
+"""The registry carries the identity: during setup(), `registry.identity` is the identity of the
 plugin being set up. That is its manifest's `identity`, which discovery holds equal to the name project.yaml uses,
 or that name for a plugin without a manifest. A plugin builds its namespaced identifiers from it, instead of
 repeating its own name. Outside setup() there is no plugin being set up, and the identity is None."""

@@ -1,11 +1,78 @@
-"""R-28 (last bullet): the framework repository cited another project's own records as evidence inside comments
+"""The framework repository cited another project's own records as evidence inside comments
 and docstrings -- a decision id (`D-0NN`), an inbox or issue id (`H-0NN`/`OT-0NN`/`I-0NN`), a task or attempt id
 (`T<phase>-<nn>`, two or three digits, phase 1 and up), a plan or review document's bare filename
 (`RECOVERY_PLAN.md`, `docs/plan/LONG_WORK.md`, `ATTEMPT_MODEL.md`, `CONTRIBUTOR_RULING.md`,
 `RELEASE_REVIEW_*.md`, `REVIEW_PROMPT_*.md`, `FRAMEWORK_REVIEW_*.md`, `RELEASE_RECORD*.md`,
 `docs/plan/PHASE<n>.md`, and similar), or a record's own path (`docs/releases/<release>/<finding>.md`,
-`docs/plan/<DOCUMENT>.md`). None of those records live in this repository (D-005): the framework repository
-never holds another project's files or information, including a pointer into them.
+`docs/plan/<DOCUMENT>.md`). None of those records live in this repository: the framework repository never holds
+another project's files or information, including a pointer into them.
+
+The bare-filename shape is held by the question it actually asks -- "does this repository track that file?" --
+not by an enumerated list of names: `MD_TOKEN` finds every `<name>.md` token (bare or path-qualified) in a line,
+and `_scan` refuses it unless its basename is in `git ls-files`' own output (`TRACKED_BASENAMES`) or is one of
+the small, closed set of names this framework's own code writes as a run's output and never commits
+(`ALLOWED_RUNTIME_MD_NAMES`: `HANDOFF.md`, `OWNER_NOTE.md`, `STATE.md`, `TASKS.md`, `ISSUES.md`, `DECISIONS.md`,
+`HUMAN_INBOX.md`, `OWNER_TASKS.md`, `REFERENCE.md`, `prompt.md`, `followup_prompt.md`, `summary.md` -- each a
+literal path component a module under `supervisor/` or `examples/` writes into a project's own tree, checked by
+`test_runtime_md_names_are_still_the_ones_the_package_writes`
+below), or a small, named set of invented, illustrative filenames this repository's own documentation and code
+already agree on for a legal-artifact-path or projection-path example (`ALLOWED_MD_PLACEHOLDERS`: `x.md`,
+`Report.md`/`report.md`, `WEEKLY.md`, `D-001-project-setup.md`). A list of refused names can always miss the
+next spelling by not being on it; a list of *trusted* ones, checked against what the repository actually
+tracks, cannot. This check does not run over `tests/` (anywhere in the path, including a plugin package's own
+`tests/`): a test invents and consumes its own throwaway fixture filename constantly (`D-1.md`, `zorblax_notes.md`,
+`out.md`, dozens more, one test apiece) and none of them is a citation, so holding "untracked implies a pointer"
+there would be the enumerated-list mistake in reverse -- an allow-list that could only ever grow. The other five
+shapes above carry no such noise and are held in `tests/` exactly as everywhere else.
+
+One kind of file is out of the whole scan rather than one shape of it: a third-party web asset this repository
+ships verbatim from upstream (`VENDORED_ASSETS`). Such a file's own text points at its own project's
+documentation, and there is no wording here that could fix it -- editing a vendored file to satisfy this check
+would fork it from the version it is a copy of. The exception is bounded instead of trusted: every entry must be
+tracked, live under `supervisor/ui/static/`, be a `.js` or `.css` asset, and not be one of the two assets this
+repository writes itself, so the list can never excuse a module, a document, a configuration file or a test --
+the places a citation of another project's records actually gets written
+(`test_vendored_assets_are_only_third_party_web_assets`).
+
+Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
+review-finding id (`R-20`, `C-1`, `P3-R2-6`, `P2-1`), a design-section citation (`I2 §1.2`, and the bare `§2.5` or
+`§8.2's migration` the same documents are cited by), and a phrase naming a specific past review round
+(`review 0.1.0 R1`, `the 0.1.0 round-2 review`, `review of 0.2.0`, `0.3.0's review`, `the framework review`;
+every version in this file is invented, since a real one would be the citation it is here to refuse).
+Each of these was a citation like "(R-10)" beside a plain-English statement of the same
+rule; the fix removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
+defines and documents itself (`RF-nn`, `F9`, a gate name) is not one of these -- it is this repository's own,
+versioned vocabulary, not a pointer into another project's private review history; `supervisor.plans.REFUSAL_RULES`
+and `docs/TASK_CONTRACT.md`'s own table (held equal by a test in `tests/test_plans.py`) are what make it safe to
+keep. A shipped `CHANGELOG.md` entry for a released version is never rewritten for these three shapes (rewriting
+published history is its own, separate decision); only the `## Unreleased` section is scanned for them, the one
+part of the file this release still owns.
+
+A seventh shape carries the same pointer in a different notation: a numbered step or phase of a plan that lives
+only in a project's planning tree, pinned either to a release (`2.8.0 step 14`) or to itself (`phase 3 step 2`),
+or named directly (`the order of work`). A bare `step 2` or `phase 1` with neither number beside it is held only
+by inspection, not by this test, because it is this repository's own vocabulary just as often as a citation (see
+`STEP_PHASE_PLAN`'s own comment for why); every site this release found, fixed or deliberately left bare, is
+listed in the release record instead.
+
+An eighth shape pins the same kind of record to a *date* instead of a version, a round or a filename: a bare
+ISO date (`2026-10-23`, never the `T<time>` form a real timestamp carries) sitting within a few words of a noun
+that names a record (`review`, `finding`, `decision`, `request`, `ruling`, `rule`, `note`, `plan`, singular or
+plural), in either order (`2026-10-23 review finding`, `owner decision 2026-10-29`). Held by `DATE_RECORD` the
+same way as the other shapes carrying a project-only pointer, and over the same scope (not the shipped
+`CHANGELOG.md` history). A full timestamp (a test fixture's `now_iso()` value, a `g5_date` or similar data
+field) is not this shape: it carries a time-of-day, which no record pointer here ever does. The regex itself
+knows nothing about "a data value" -- it refuses any bare date within forty characters of the noun regardless
+of what holds the date -- so a fixture that ever wrote a bare date beside such a noun (a `note` key next to a
+date-only `at` value, say) would be refused the same as a real citation. Nothing in this repository does that
+today only because this repository's own stores always write the full timestamp; if one ever wrote a bare date
+there, the fix is to write the timestamp the store already writes everywhere else, not to allow-list the site.
+
+A ninth shape names the record not by its filename, its id, its version or its date but by one of its own
+*section headings*, quoted in prose ("see \"<heading>\""). Held by `QUOTED_HEADING` and the same question the
+bare-filename shape asks: a quoted phrase after a word that points at a place to read is refused when that
+phrase occurs nowhere in this repository except at the citing site, and passes when it is a heading of a
+document this repository really holds.
 
 The fifth shape the finding names is the project itself: its name, and the nicknames it gives the people and
 agents who work in it. A literal name cannot be written down here -- the word list belongs in a local,
@@ -17,10 +84,12 @@ position is one project's own vocabulary, and the note attributed to it is a poi
 records. G1d catches a name only when the local word list happens to carry it, which is the owner's choice and
 not this repository's to rely on; this test holds the structure instead.
 
-The id, filename and path shapes are the ones a word list cannot hold at all: a decision id, an inbox/issue id,
-a task id, a plan/review filename and a record's path are generic patterns every project using this framework's
-planning convention produces, not one project's distinctive vocabulary, so G1d catches them only for the few ids
-a particular local list happens to name.
+The id and path shapes are the ones a word list cannot hold at all: a decision id, an inbox/issue id, a task id
+and a record's path are generic patterns every project using this framework's planning convention produces, not
+one project's distinctive vocabulary, so G1d catches them only for the few ids a particular local list happens
+to name. A plan/review filename is the one of these a word list is not even the right tool for, since it is not
+this framework's own vocabulary at all but a fact about one other repository's working tree -- `git ls-files`
+already answers it exactly.
 
 Scope: every tracked file in the repository, excluding `supervisor/template/agents/schemas/` -- the placeholder
 and sample data a *new* project fills in with records of its own (a `task_ref` pattern example, sample ids in
@@ -60,23 +129,311 @@ import supervisor
 REPO_ROOT = Path(supervisor.__file__).resolve().parent.parent
 TEMPLATE_SAMPLES = REPO_ROOT / "supervisor" / "template" / "agents" / "schemas"
 THIS_FILE = Path(__file__).resolve()
+CHANGELOG = (REPO_ROOT / "CHANGELOG.md").resolve()
 
 TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json"}
+# Third-party web assets shipped verbatim: the next upstream version replaces such a file wholesale, so nothing
+# in it is this repository's own wording to restate (htmx's own extension header points a reader at htmx's own
+# documentation tree). Out of the scan entirely, and bounded by
+# `test_vendored_assets_are_only_third_party_web_assets` rather than taken on trust -- see the module docstring.
+VENDORED_ASSETS = {"supervisor/ui/static/htmx.min.js", "supervisor/ui/static/htmx-sse.js",
+                   "supervisor/ui/static/idiomorph.min.js"}
+# The two static assets this repository writes itself, named here only so the exception above cannot grow to
+# cover one of them.
+OWN_STATIC_ASSETS = {"supervisor/ui/static/live.js", "supervisor/ui/static/style.css"}
 
 TASK_ID = re.compile(r"\bT[1-9]-\d\d\d?(\.[a-z]\d+)*\b")
 DECISION_ID = re.compile(r"\bD-0\d\d\b")
 INBOX_ISSUE_ID = re.compile(r"\bH-0\d\d\b|\bOT-0\d\d\b|\bI-0\d\d\b")
-DOC_NAME = re.compile(
-    r"\bRECOVERY_PLAN\.md\b|docs/plan/LONG_WORK\.md|\bATTEMPT_MODEL\.md\b|\bCONTRIBUTOR_RULING\.md\b|"
-    r"\bRELEASE_REVIEW_[\w.\-]*\.md\b|\bREVIEW_PROMPT_[\w.\-]*\.md\b|\bFRAMEWORK_REVIEW_[\w.\-]*\.md\b|"
-    r"\bRELEASE_RECORD[\w.\-]*\.md\b|docs/plan/PHASE\d+\.md|\bCONTRIBUTION_DRYRUN\.md\b|\bTESTING_GAPS\.md\b|"
-    r"\bFRAMEWORK_SURFACE\.md\b|\bBOUNDARY_RULING\.md\b|\bVERIFY_RULING\.md\b|\bCANDIDATE_HEAD\.md\b"
-)
+# A plan or review document's bare filename: held by the shape (any `<name>.md` token this repository does not
+# track), not by a list of the names a past review happened to use -- an enumerated list only ever catches the
+# names it was written against; the next one escapes by not being on it (exactly what happened to
+# `step9-writers-switch.md`, found cited at `supervisor/conversations.py` while naming no file this worktree's
+# own `git ls-files` lists). `MD_TOKEN` finds the token; `TRACKED_BASENAMES` (every tracked file's own basename)
+# and `ALLOWED_RUNTIME_MD_NAMES` (below) are the only two ways one is let through.
+MD_TOKEN = re.compile(r"\b(?:[\w.\-]+/)*[\w.\-]+\.md\b")
 # A record's path, not only its bare filename: this repository tracks no `docs/releases/<release>/...` and no
 # `docs/plan/<DOCUMENT>.md` of its own (`git ls-files` has neither), so such a path is a pointer into the
 # planning records of the project that commissions this framework's development. `docs/plan/PROJECT_PLAN.md` is
 # the one exception and is allow-listed below: it is the documented path a *new* project writes its own plan to.
 RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][\w.\-]*\.md)")
+
+# A review-finding id: a project's own review numbers a specific finding, never defined anywhere in this
+# repository. `R-\d+`, `C-\d+` and the phase-round forms (`P3-R2-6`, bare `P2-1`) are the shapes a past review
+# used, each sometimes carrying a trailing letter (a sub-point of the same numbered finding, `R-07d`, `R-07a/b`)
+# or using a letter instead of a digit for the finding itself (`P3-R2-B`). Which letter stands in front of the
+# hyphen decides nothing: `C-1` is the same unfollowable pointer as `R-20`, so both are held, and a comment that
+# read "served from the shared parse cache (C-1)" now says what the cache is for instead. A refusal *code*
+# (`RF-\d+`) never matches *this* pattern -- the letter before the hyphen is never bare `R` or `C` -- so
+# `FINDING_ID` needs no exclusion for it: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md),
+# not a citation. `RELEASE_FINDING_CODE` below is a different pattern and makes no such promise: it reads any
+# `[A-Z]{1,2}-?\d+` beside a version, so "RF-16, added in 2.10.0" would be refused with no citation to remove.
+# Nothing in this repository is spelled that way today (a refusal code beside its own release always has a word
+# between them); a future one that drops the word between is fixed by putting one back, not by allow-listing the
+# code -- the same choice this module already makes for `sec` (seconds) and for `P\d+-\d+` (a part number) below.
+#
+# Two breadths here are wider than the citation they are after. `\bP\d+-\d+[a-z]?\b` matches any
+# `P<digits>-<digits>` token, so a part number, a pin label or a port range spelled that way would be refused
+# with no citation to remove; and `C-\d+` matches a filename or an identifier built the same way (a fixture
+# called `C-1.json`). Both are reworded where they turn up -- spell the number out, or name the fixture after
+# what it stands for -- never added to an allow-list, which is how the enumerated-name mistake this module
+# already refuses gets back in.
+FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bC-\d+[a-z]?\b"
+                        r"|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b")
+# A design-section citation, in any spelling: the section sign ("I2 §1.2", a bare "(§2.5)", "§8.2's migration"),
+# the word form with or without a dot or a space ("section 3.3", "Section 8.5 note 6", "section 8, step 7"), and
+# the ASCII abbreviation with or without a dot or a space ("Sec2.5", "Sec. 2.5", "sec 8") -- a numbered section of
+# a design document that lives only in a project's own planning tree. Every spelling is the same pointer and is
+# held the same way: a number is followable only where the document it numbers is here, and a design document
+# that commissions this framework's development is not.
+#
+# Two forms are allowed, each because the document really is in this repository, and each held below rather than
+# taken on trust:
+#  - "plan §<n>" / "the plan's §<n>" / "§<n> of the plan" -- the project-plan template's eight numbered headings,
+#    which a *new* project fills in as its own plan (`supervisor/template/docs/plan/PROJECT_PLAN.md`), cited that
+#    way by this repository's setup documentation. Held by
+#    `test_the_only_section_numbers_this_repository_allows_are_ones_it_defines`.
+#  - a flat "section <n>" inside a prose document (`.md`) that numbers that section itself -- a
+#    document referring to its own numbered parts, or to the same-numbered part of a sibling document written to
+#    the same shape (the skills do both). Never in code: a module has no numbered sections to refer to, so every
+#    "section <n>" in a `.py`, `.yaml` or `.toml` file points outside this repository.
+#
+# The ASCII branch is wider than the citation too: `\bsec\.?\s?\d+` also reads `sec` as the abbreviation for
+# seconds ("sec 30", "sec5"). Nothing in this repository spells a duration that way today, and a timeout comment
+# that starts to is reworded ("30 seconds", "30s") rather than allow-listed -- there is no document behind such a
+# match to follow, so nothing is lost by writing the word out.
+DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsec(?:tions?)?\.?\s?\d+(?:\.\d+)*)")
+PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+(?:§\s?|sections?\s+)\d+(?:\.\d+)*"
+                          r"|(?:§\s?|\bsections?\s+)\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
+PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJECT_PLAN.md"
+# A flat section number cited inside a prose document that numbers that section itself ("## 3. ..." in a
+# Markdown file, "   3. ..." in the licence). Sub-numbered forms ("section 3.3") are never self-references: no
+# document in this repository numbers a sub-section.
+PROSE_SUFFIXES = {".md"}
+OWN_SECTION_HEADING = re.compile(r"^\s{0,6}#{0,4}\s*(\d+)\.\s", re.M)
+FLAT_SECTION = re.compile(r"(?i:\bsections?\s+(\d+)(?:\s*-\s*(\d+))?)(?!\.\d)")
+# A project-only planning document named in prose rather than by filename: a hyphenated feature name plus
+# "design" ("the <feature>-<aspect> design"), "the design"/"the ruling" used as a definite reference to one, and
+# a numbered phase or decision of a named plan ("<name> plan phase 3", "phase 3 of the <name> plan"). A
+# document this repository holds says where something stands, not in what order it was built: it numbers no
+# phases and records no decisions, so a phase or decision number of a plan resolves nowhere here even when the
+# plan's own subject has a document in `docs/`. Ordinary English about this codebase is not this shape: "by
+# design", "a design question", "a design error", and a role's own act of judgement ("their ruling is binding")
+# name no document at all. What this cannot hold is a *bare* "<name> plan" with no phase or decision number
+# after it: "recovery plan", "project plan" and "the plan" are this framework's own vocabulary, so the noun
+# alone says nothing about where the document is, and it is the number hanging off it that makes one a pointer.
+DOC_PHRASE = re.compile(r"(?i:\bthe\s+(?:\w+\s+)?(?:design|ruling)(?:'s)?\b"
+                        r"|\b[a-z]+-[a-z]+\s+design\b"
+                        r"|\b[\w-]+\s+plan(?:'s)?\s+phase\s+\d+"
+                        r"|\bphase\s+\d+\s+of\s+the\s+[\w-]+\s+plan\b"
+                        r"|(?:\"\"\"|#\s*)rulings?\b)")
+# A phrase naming a specific past review round. A release version is how such a review is named, and the shape is
+# the version *tied to the review as its subject* -- by a preposition ("review of 0.2.0", "finding on 0.2.0"), by
+# a possessive ("0.3.0's review"), or by apposition ("review 0.1.0 R1", "the 0.1.0 review", "0.1.0 round 2",
+# "0.2.0, a trial finding", "0.2.0, second round"). The same words tied to a version as a *time* instead
+# ("a review recorded before 0.1.0", "a review from before 0.1.0") are this framework's own behaviour, stated
+# against the release that introduced it, and are not this shape. Also held: a round-scoped phrase with no version
+# ("round-2 review"), a round pinned to a finding code or an ordinal sub-point ("round-3 F6", "round 3 #1"), a
+# numbered probe of a past pass ("probe p1"), and the one-off "the framework review" -- while a bare "round 2"
+# with nothing pinning it to a specific past review is this repository's own generic vocabulary for "the Nth
+# review pass on one task" and is not this shape.
+#
+# One alternative reaches past the citation: `<version>[,:] <word> (review|round|finding|probe)` also matches a
+# sentence that names one of this framework's own shipped parts after the release that shipped it, when that
+# part's name happens to end in one of those four nouns ("2.9.0, the review-rounds plugin ..."). The scanned
+# `## Unreleased` section is where such a sentence would be written, so the fix is to put the version somewhere
+# else in the sentence ("the review-rounds plugin, shipped in 2.9.0, ...") rather than to carve the name out:
+# a carve-out would also let through the citation this alternative exists to catch.
+_V = r"\d+\.\d+\.\d+(?:\.\d+)?"
+NAMED_REVIEW = re.compile(
+    r"(?i:(?:release\s+)?reviews?\s+(?:of\s+|on\s+)?" + _V
+    + r"|findings?\s+(?:of|on|in)\s+" + _V
+    + r"|" + _V + r"'s\s+(?:own\s+)?(?:review|round|finding|probe)"
+    + r"|" + _V + r"\s+review\b"
+    + r"|" + _V + r"\s*,?\s*\bround[- ]?\d+\s+review"
+    + r"|" + _V + r"\s*[,:]\s*(?:an?\s+)?[\w-]*\s*\b(?:review|round|finding|probe)s?\b"
+    + r"|" + _V + r"\s*,?\s*\bround[- ]?\d+\b"
+    + r"|\bround[- ]?\d+\s+review"
+    + r"|\bround[- ]?\d+\s+F\d+\b"
+    + r"|\bround[- ]?\d+\s*#\d+\b"
+    + r"|\bprobes?\s+[a-z]\d+\b"
+    + r"|the framework review)"
+)
+# A finding code pinned to a release, in any word order and any spelling the code and the release happen to
+# sit next to each other in -- not only adjacent ("0.1.0 G1", "(G1, 0.1.0)") but with a sub-point letter in
+# parentheses between the code and the digits ("M11(a), first shape (2.5.0)", "(M11(b), 2.5.0)") or the two split
+# across a line break inside the same parenthetical ("(N6,\n2.5.0)."): the review of that release is what numbered
+# the finding, so the code can only be resolved inside a review document that lives in a project's own history.
+# Held by proximity, not by one adjacency or spelling, the way `DATE_RECORD` above holds a date beside a record
+# noun -- scanned over the whole file's text, not line by line, with the code and the version allowed up to forty
+# characters apart in either order -- because the citation decides nothing about which side it sits on, how it is
+# punctuated, or whether a line break falls between the two; holding one adjacency only is how first twenty, then
+# eight more, of these survived a sweep that reported the shape clean.
+#
+# A *bare, unhyphenated* code with no release beside it (`F9`, `G1d`, `R4`, `M7`, and the
+# `test_f9_*.py`/`test_r28_*.py`/`test_c1_c2_*.py` file-naming convention `tests/test_file_naming.py` allows,
+# where a stable label is the one thing that does not go stale) is this repository's own shorthand for "the Nth
+# item of some past pass" and names no document at all; it is the release beside it that makes it a pointer. The
+# *hyphenated* families are a different thing and are held by `FINDING_ID` above with no release needed: `R-20`
+# and `C-1` are how a review document numbers a finding, so the hyphen, not the letter, is the line.
+#
+# A forty-character window over whole-file text does not know a sentence from two unrelated ones sitting next to
+# it, so it needs three narrower guards the tight, single-spelling version this shape replaced did not:
+#  - This repository's own gate names (`G1`-`G7`, every one defined by `docs/BOUNDARY.md`'s own gate table) share
+#    a spelling with a project's own release-review labels, so "G6, 0.2.0" reads as a gate to anyone who follows
+#    it and a citation to this scanner unless something tells them apart. The table's own purpose is pairing a
+#    gate with the release that introduced or changed it ("**G5**... | 1.12.0", "G2 (from 1.11.0)"), but only in
+#    the handful of places that actually define, run or document the gates: the table itself, the contract that
+#    describes what each gate checks, the CI workflow the gates run as, the release skill's own checklist, gate
+#    G5's installed-package proof and its test, and the gate module's own docstring (`GATE_DEFINING_FILES`).
+#    `GATE_NAMES` is read from the table (`test_gate_names_are_the_table_this_repository_really_defines` holds it
+#    equal to what the table defines, so the set cannot silently grow past it); `GATE_DEFINING_FILES` is held to
+#    the files this repository still tracks (`test_gate_self_reference_files_are_still_tracked`) and to every
+#    legitimate pairing actually being inside one of them (`test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined`).
+#    `_is_gate_self_reference` skips a match only when the citing file is one of those and every code in it (a
+#    slash-chain included) is a member of `GATE_NAMES` with nothing but an optional sub-point letter attached --
+#    the identical spelling anywhere else in `supervisor/`, the documentation or a test's prose (where the 20
+#    citations this shape was built to catch all sat) is still held, never waved through by spelling alone.
+#  - `T` immediately followed by a hyphen-or-digit (`T0-13`, `T-01`) is excluded outright: `T<n>` and `T0-<nn>`
+#    are this repository's own task-id convention (`TASK_ID`, `ALLOWED_TASK_IDS` above), used constantly as
+#    fixture and illustrative data throughout `tests/`, and no real citation in this corpus has ever used `T` as
+#    its finding-code letter (the family seen in practice is `F`, `G`, `M`, `N`, `R` bare). Excluding one
+#    already-spoken-for letter is not the enumerated-name mistake this module refuses elsewhere -- the letter, not
+#    a string, is what is excluded, and it is excluded everywhere, not only at the sites a sweep happened to find.
+#  - The version side never matches inside a longer run of dot-separated numbers (`(?<!\d\.)` before it, `(?!\.\d)`
+#    after): a four-part address (`10.0.4.17`, `127.0.0.1`) reads as a three-part version on any three consecutive
+#    octets without this guard, and such addresses are routine fixture data in `tests/test_boundary.py` and
+#    `tests/test_migrations_plugin_config_sections.py`. No version in this repository's own history has ever had a
+#    fourth segment either, so the guard costs this shape nothing it needs.
+#
+# `[A-Z]{1,2}-?\d+` also matches a refusal code (`RF-16`) beside a version, with nothing in the shape to tell the
+# two apart -- "RF-16, added in 2.10.0" would be refused with no citation to remove. No site in this repository is
+# spelled that way today (a refusal code beside its own release always has a word between them, e.g. the sentence
+# just given); a future one that drops the word between is fixed by putting one back, the same choice this module
+# makes for `sec` (seconds) and `P\d+-\d+` (a part number) elsewhere in this file, never by allow-listing the code.
+_FINDING_CODE = (r"\b(?!T-?\d)[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?"
+                 r"(?:/[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?)*(?![A-Za-z0-9])")
+_RELEASE_VERSION = r"(?<!\d\.)\d+\.\d+\.\d+(?!\.\d)"
+RELEASE_FINDING_CODE = re.compile(
+    r"(?P<code1>" + _FINDING_CODE + r")[\s\S]{0,40}?\b" + _RELEASE_VERSION + r"\b"
+    r"|\b" + _RELEASE_VERSION + r"\b(?:'s)?[\s\S]{0,40}?(?P<code2>" + _FINDING_CODE + r")"
+)
+GATE_TABLE = (REPO_ROOT / "docs" / "BOUNDARY.md")
+GATE_NAMES = set(re.findall(r"\*\*G(\d+)\*\*", GATE_TABLE.read_text(encoding="utf-8")))
+GATE_NAMES = {f"G{n}" for n in GATE_NAMES}
+_GATE_CODE = re.compile(r"^(G\d+)(\([a-z]\)|[a-z])?$")
+# The only places a gate name beside a version is this repository's own already-public history rather than a
+# citation: the gate table itself, the contract row that describes what each gate checks, the CI workflow the
+# gates run as, the release skill's own gate checklist, gate G5's installed-package proof and its test, and the
+# boundary module's own docstring (gate G1's home). Held to the files this repository still tracks by
+# `test_gate_self_reference_files_are_still_tracked`, and to every pairing this corpus actually has being inside
+# one of them by `test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined` -- not trusted by
+# the file list alone.
+GATE_DEFINING_FILES = frozenset({
+    "docs/BOUNDARY.md",
+    "docs/TASK_CONTRACT.md",
+    ".github/workflows/ci.yml",
+    ".claude/skills/framework-release/SKILL.md",
+    "tools/ci_installed_plugin.py",
+    "tests/test_ci_installed_plugin.py",
+    "supervisor/boundary.py",
+})
+# The other side of that exclusion is held by shape, not by this list: every file this repository tracks and
+# `GATE_DEFINING_FILES` does not name must be refused, which is what
+# `test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined` asserts over `git ls-files` --
+# so no module, document, test or `CHANGELOG.md` section can sit outside both families and go unheld. This list
+# is the evidence beside that shape, not a substitute for it: the files that really carried a gate name beside a
+# version before this release restated them, each one held to be a path this repository still tracks and still
+# outside the gates' own home (`test_gate_self_reference_samples_are_tracked_paths_outside_the_gates_own_home`).
+# A path no file here has would prove nothing about the module it misnames, and a path belonging to a document
+# that lives outside this repository would itself be the pointer this module refuses.
+GATE_NON_DEFINING_SAMPLES = (
+    "supervisor/models/task.py", "supervisor/packets.py", "supervisor/verify.py",
+    "supervisor/tasks.py", "supervisor/gate.py", "supervisor/escalation.py", "supervisor/loop.py",
+    "tests/test_plans.py", "docs/PLUGIN_API.md",
+)
+
+
+def _is_gate_self_reference(code_text: str, rel_path: str) -> bool:
+    """True when `rel_path` is one of `GATE_DEFINING_FILES` and every code in `code_text` (a slash-chain
+    included) names a gate this repository's own `docs/BOUNDARY.md` table really defines, with nothing but an
+    optional sub-point letter attached -- the structural exclusion `RELEASE_FINDING_CODE`'s own comment explains.
+    The identical spelling in any other file is not a self-reference: it is held exactly as any other finding
+    code pinned to a release, which is why `GATE_NAMES` by itself was never enough to decide this."""
+    if rel_path not in GATE_DEFINING_FILES:
+        return False
+    for part in code_text.split("/"):
+        m = _GATE_CODE.match(part)
+        if not m or m.group(1) not in GATE_NAMES:
+            return False
+    return True
+
+# A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
+# document cannot resolve on its own: a step or phase pinned to a release ("2.8.0 step 14", "2.9.0's step 12" --
+# the review that shipped that release numbered it, never a document in this repository), a phase-and-step
+# combination ("phase 3 step 2" -- the plan's own two-level numbering, which no document here explains), and the
+# phrase naming that plan directly ("the order of work"). A *bare* "step 2" or "phase 1" with neither a release
+# nor the other number beside it is this repository's own vocabulary just as often as it is a citation -- a
+# test's own fixture string, a comment numbering that test's own actions, this repository's own task-phase field,
+# or a step genuinely defined by a document this repository holds (a skill's own numbered list, a sibling skill's
+# matching section and step, `tools/ci_package.py`'s own `_step(n, ...)`) -- so a bare number is fixed by
+# inspection, never matched here; every site this release found, held or not, is listed in the record.
+#
+# The inspection sweep that finds those bare sites must itself look past this regex's own spelling: a hyphen or
+# underscore joins the word to the number as tightly as a space does ("a pre-step-15 writer", "the phase-2
+# facade"), and the pointer is found in a path or an identifier exactly as often as in prose (a test file named
+# `test_step15_...py`, a test function named `..._phase_4_...`). None of those four positions is a shape this
+# module can hold mechanically without reopening the same false-positive hole the bare-number carve-out above
+# already refuses (a filename or identifier containing a small integer is this repository's own vocabulary far
+# more often than a citation), so each is swept and classified by hand; the full list, fixed or carved out, is in
+# the release record rather than left for the next round to find by hand again.
+STEP_PHASE_PLAN = re.compile(
+    r"(?i:" + _V + r"(?:'s)?\s+steps?\s+\d+"
+    r"|\bsteps?\s+\d+(?:-\d+)?\s+of\s+" + _V + r"\b"
+    r"|\bphase\s+\d+\s+steps?\s+\d+"
+    r"|\border of work\b)"
+)
+
+# An eighth shape: a project-only record pinned to a bare date rather than to a version, a round or a filename.
+# `DATE_NOUN` is the small, closed set of record nouns a date pins down ("review", "finding", "decision",
+# "request", "ruling", "rule", "note", "plan"); `DATE_RECORD` holds a bare `YYYY-MM-DD` date within a few words
+# of one, in either order, and excludes a full timestamp (`(?!T\d)`: a real one always carries a time-of-day,
+# which no record pointer here does) and a date that is part of a filename token (`notes.txt`, not the record
+# noun "notes") rather than beside one. The gap between the date and the noun is bounded by characters, not
+# words, so it tolerates the pointer sitting across a line break ("the owner's rule\n(2026-10-28): ...") without
+# also reaching across an unrelated date and noun several sentences apart.
+DATE_NOUN = r"(?:review|finding|findings|decision|decisions|request|requests|ruling|rulings|rule|rules|note|notes|plan|plans)"
+DATE_NOT_FILENAME = r"(?!\.[a-z]{2,4}\b)"
+DATE_RECORD = re.compile(
+    r"(?i:\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r"[\s\S]{0,40}\d{4}-\d{2}-\d{2}\b(?!T\d)"
+    r"|\d{4}-\d{2}-\d{2}\b(?!T\d)[\s\S]{0,40}\b" + DATE_NOUN + r"\b" + DATE_NOT_FILENAME + r")"
+)
+
+# A ninth shape cites a document by one of its own section headings instead of by its filename, its id or its
+# date: a quoted phrase after a word that points at a place to read ("see", "under", "per", "named", "headed",
+# "titled", "section", "in"). It is held by the same question the bare-filename shape asks -- "is that text
+# anywhere in this repository?" -- and not by a list of headings: `QUOTED_HEADING` finds the quoted phrase and
+# `_scan` refuses it only when it occurs nowhere in the repository but at the citing site itself. A heading of a
+# document this repository really holds therefore passes untouched ("under \"Recovery plan refusal codes\" in
+# docs/TASK_CONTRACT.md", "under \"Needs your attention\"", a heading of a sibling document), while a heading
+# that exists only in a project's own release record resolves nowhere and is refused.
+#
+# The phrase must carry an internal space: a single quoted token in code is a string literal being compared,
+# matched or logged far more often than a citation (`for tid in "ABCDEFG"`, `is not named "delivery"`), and a
+# section heading is prose. That bound is why no allow-list is needed here; a one-word heading cited this way is
+# the shape's known blind spot, and is fixed by inspection like the other bare notations above.
+#
+# `in` is the widest of the eight trigger words -- it precedes a multi-word quoted phrase after almost any verb,
+# not only one that points at a place to read -- so a multi-word string literal logged or asserted right after
+# "in" (with no document behind it) would be refused the same as a real heading citation. No site in this
+# repository is spelled that way today, by the internal-space bound above and by this repository's own style of
+# quoting a short code literal, not a sentence, after "in"; a future one is fixed by rewording the sentence so the
+# quoted phrase does not immediately follow "in", not by narrowing the trigger word, which would also narrow the
+# citations it is here to catch ("in \"Needs your attention\"" is exactly how this repository's own documentation
+# points at a heading).
+QUOTED_HEADING = re.compile(
+    r"(?i:\b(?:see|under|per|in|named|headed|titled|sections?)\s+\"([A-Za-z][^\"\n]*\s[^\"\n]{2,70})\")"
+)
 
 # The fifth shape: a named identity credited with a record or an act of judgement. Three positions a name is
 # used in, each read as "whoever owns this must be a role or a thing this repository names, never a nickname".
@@ -98,6 +455,27 @@ ALLOWED_DECISION_IDS = {"D-001"}
 # documented plan path (the setup skill, the interview doc and the template all name it) and one fixture's
 # stand-in document name, written and read inside that test alone.
 ALLOWED_RECORD_PATHS = {"PROJECT_PLAN.md", "NOTE.md"}
+# The bare filenames this framework's own code writes as a run's output -- a literal path component under
+# `supervisor/handoff.py`, `loop.py`, `conversations.py`, `render.py` or an adapter, or under `examples/`, where
+# the reference plugin writes the projection it declares -- and so never a citation of another project's document
+# even though no such file is ever committed here (it lives only in a project's own `state/`/`runs/` tree). Held
+# equal to what that code actually writes by `test_runtime_md_names_are_still_the_ones_the_package_writes`, so a
+# name added here without a matching write site (or removed from the code without being removed here) fails.
+ALLOWED_RUNTIME_MD_NAMES = {"HANDOFF.md", "OWNER_NOTE.md", "STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md",
+                            "HUMAN_INBOX.md", "OWNER_TASKS.md", "REFERENCE.md", "prompt.md", "followup_prompt.md",
+                            "summary.md"}
+# The roots whose own code may write one of those names: the package, and the example plugin that ships with it.
+RUNTIME_WRITE_ROOTS = ("supervisor", "examples")
+# An invented, illustrative filename a docstring or a documentation table uses to show a legal artifact path or
+# a plugin-declared projection path -- never a citation, the same reasoning `NAMED_REVIEW`'s invented versions
+# and `DOC_PHRASE`'s invented document name already rest on. Each is the *one* name this repository's own
+# documentation and code agree on for that illustration (`supervisor/plans.py` and `docs/TASK_CONTRACT.md` both
+# use "Final Report.md"; `docs/FRAMEWORK_VS_PLUGIN.md` and `docs/TASK_CONTRACT.md`'s `projection` row both use
+# "WEEKLY.md"; `docs/SETUP_INTERVIEW.md` and the setup skill both use "D-001-project-setup.md" for a *new*
+# project's own first decision record, the filename form of `ALLOWED_DECISION_IDS`'s "D-001"), not a private,
+# per-site invention -- a test file's own one-off fixture name (`D-1.md`, `zorblax_notes.md`, ...) is a different
+# thing entirely and is why this check does not run over `tests/` at all (see `is_test_file` below).
+ALLOWED_MD_PLACEHOLDERS = {"x.md", "Report.md", "report.md", "WEEKLY.md", "D-001-project-setup.md"}
 
 # Who may own a record here: a role, or the generic noun of the thing that produced it. A review finding this
 # repository's own history recorded is written as a bare number (`F5`, `G7`, `R-16`), an ordinal (`1`, `4`) or a
@@ -128,7 +506,7 @@ def _repo_files() -> list[Path]:
     out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
     files = []
     for rel in out.stdout.splitlines():
-        if not rel:
+        if not rel or rel in VENDORED_ASSETS:
             continue
         p = REPO_ROOT / rel
         if TEMPLATE_SAMPLES in p.parents:
@@ -142,15 +520,132 @@ def _repo_files() -> list[Path]:
     return files
 
 
+def _tracked_paths() -> set[str]:
+    """Every tracked file's own repository-relative path, the fact `VENDORED_ASSETS` is checked against."""
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
+    return {rel for rel in out.stdout.splitlines() if rel}
+
+
+def _tracked_basenames() -> set[str]:
+    """Every tracked file's own basename, regardless of suffix or location -- the fact `MD_TOKEN` checks an
+    `<name>.md` citation against, instead of an enumerated list of the names a past review happened to use."""
+    out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
+    return {Path(rel).name for rel in out.stdout.splitlines() if rel}
+
+
+TRACKED_BASENAMES = _tracked_basenames()
+
+
+def _repo_text() -> str:
+    """Every scanned file's text, lowercased, as one blob -- the fact a `QUOTED_HEADING` citation is checked
+    against ("is that heading anywhere in this repository?"). This test's own file is not in it, so a citation
+    can never be excused by quoting the heading in the docstring that describes the shape."""
+    parts = []
+    for p in _repo_files():
+        try:
+            parts.append(p.read_text(encoding="utf-8").lower())
+        except (UnicodeDecodeError, OSError):
+            continue
+    return "\n".join(parts)
+
+
+def _own_section_numbers(path: Path, text: str) -> set[str]:
+    """The section numbers this file itself defines: a prose document's own numbered headings. Empty for code --
+    a module defines no numbered sections, so nothing in it can be a self-reference."""
+    if path.suffix.lower() not in PROSE_SUFFIXES:
+        return set()
+    return set(OWN_SECTION_HEADING.findall(text))
+
+
+def _own_section_spans(line: str, own_sections: set[str]) -> list[tuple[int, int]]:
+    """The spans of `line` holding a flat section citation this file's own headings answer for (`sections 1-3`
+    needs both ends). Empty when the file numbers no sections of its own."""
+    if not own_sections:
+        return []
+    spans = []
+    for m in FLAT_SECTION.finditer(line):
+        cited = [n for n in m.groups() if n]
+        if all(n in own_sections for n in cited):
+            spans.append(m.span())
+    return spans
+
+
+def _changelog_unreleased_end_line() -> int:
+    """The line number of the first version header after `## Unreleased` -- everything from there on is a
+    shipped release's own history, never rewritten for a citation inside it (see the module docstring)."""
+    lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
+    for i, line in enumerate(lines, 1):
+        if line.startswith("## ") and "Unreleased" not in line:
+            return i
+    return len(lines) + 1
+
+
 def _scan() -> list[str]:
     hits = []
+    changelog_cutoff = _changelog_unreleased_end_line()
+    repo_text = _repo_text()
     for p in _repo_files():
         rel = p.relative_to(REPO_ROOT).as_posix()
         try:
             text = p.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
+        is_changelog = p.resolve() == CHANGELOG
+        is_test_file = "tests" in p.parts
+        own_sections = _own_section_numbers(p, text)
+        # DATE_RECORD and RELEASE_FINDING_CODE are matched against the whole file, not line by line: the pointer
+        # each holds can sit across a line break ("the owner's rule\n(2026-10-28): ...", "(N6,\n2.5.0)."), which a
+        # per-line scan would never join.
+        for m in DATE_RECORD.finditer(text):
+            date_no = text.count("\n", 0, m.start()) + 1
+            if is_changelog and date_no >= changelog_cutoff:
+                continue
+            snippet = m.group(0).replace("\n", " ")
+            line_text = text.splitlines()[date_no - 1].strip()
+            hits.append(f"{rel}:{date_no}: a project-only record dated {snippet!r}: {line_text!r}")
+        for m in RELEASE_FINDING_CODE.finditer(text):
+            code = m.group("code1") or m.group("code2")
+            if _is_gate_self_reference(code, rel):
+                continue
+            code_no = text.count("\n", 0, m.start()) + 1
+            if is_changelog and code_no >= changelog_cutoff:
+                continue
+            snippet = m.group(0).replace("\n", " ")
+            line_text = text.splitlines()[code_no - 1].strip()
+            hits.append(f"{rel}:{code_no}: a finding code pinned to a release, {snippet!r}: {line_text!r}")
         for no, line in enumerate(text.splitlines(), 1):
+            shipped_changelog_history = is_changelog and no >= changelog_cutoff
+            if not shipped_changelog_history:
+                for m in FINDING_ID.finditer(line):
+                    hits.append(f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
+                allowed_sections = [m.span() for m in PLAN_SECTION.finditer(line)]
+                allowed_sections += _own_section_spans(line, own_sections)
+                for m in DESIGN_SECTION.finditer(line):
+                    if any(a <= m.start() and m.end() <= b for a, b in allowed_sections):
+                        continue
+                    hits.append(f"{rel}:{no}: a design-section citation {m.group(0)!r}: {line.strip()!r}")
+                for m in DOC_PHRASE.finditer(line):
+                    hits.append(f"{rel}:{no}: a document named in prose, {m.group(0)!r}: {line.strip()!r}")
+                for m in NAMED_REVIEW.finditer(line):
+                    hits.append(f"{rel}:{no}: a phrase naming a review, {m.group(0)!r}: {line.strip()!r}")
+                for m in STEP_PHASE_PLAN.finditer(line):
+                    hits.append(f"{rel}:{no}: a numbered step or phase of a project-only plan, {m.group(0)!r}: "
+                                f"{line.strip()!r}")
+                for m in QUOTED_HEADING.finditer(line):
+                    heading = m.group(1).lower()
+                    # Resolvable when the heading is written somewhere other than this citation itself: the
+                    # citing line is in `repo_text` too, so its own occurrences are discounted first.
+                    if repo_text.count(heading) > line.lower().count(heading):
+                        continue
+                    hits.append(f"{rel}:{no}: a section heading no file here holds, {m.group(1)!r}: "
+                                f"{line.strip()!r}")
+                if not is_test_file:
+                    for m in MD_TOKEN.finditer(line):
+                        name = m.group(0).rsplit("/", 1)[-1]
+                        if (name not in TRACKED_BASENAMES and name not in ALLOWED_RUNTIME_MD_NAMES
+                                and name not in ALLOWED_MD_PLACEHOLDERS):
+                            hits.append(f"{rel}:{no}: a document this repository does not track, "
+                                        f"{m.group(0)!r}: {line.strip()!r}")
             for m in TASK_ID.finditer(line):
                 if not _is_allowed_task_id(m.group(0)):
                     hits.append(f"{rel}:{no}: task id {m.group(0)!r}: {line.strip()!r}")
@@ -160,8 +655,6 @@ def _scan() -> list[str]:
             for m in INBOX_ISSUE_ID.finditer(line):
                 if m.group(0) not in ALLOWED_INBOX_ISSUE_IDS:
                     hits.append(f"{rel}:{no}: inbox/issue id {m.group(0)!r}: {line.strip()!r}")
-            for m in DOC_NAME.finditer(line):
-                hits.append(f"{rel}:{no}: review/plan filename {m.group(0)!r}: {line.strip()!r}")
             for m in RECORD_PATH.finditer(line):
                 if m.group(1) not in ALLOWED_RECORD_PATHS:
                     hits.append(f"{rel}:{no}: a record's path {m.group(0)!r}: {line.strip()!r}")
@@ -179,14 +672,133 @@ def _scan() -> list[str]:
 
 
 def test_the_framework_repository_cites_no_other_project_history():
-    """D-005: the framework repository never holds another project's files or information. A task id, a
-    decision id, an inbox or issue id, a plan/review document's filename or path, or a named identity credited
-    with a record, found anywhere in this repository (excluding the sample data under
-    `supervisor/template/agents/schemas/` and this test's own file), is a pointer into a record that lives only
-    in that other project's own state -- never something this repository may cite as its own evidence. Every one
-    of these was once a citation like "(RECOVERY_PLAN.md section 3.3, D-027 decision 9)" or "<Name>'s probe"
-    beside a plain-English statement of the same rule; the fix removes the citation and keeps the rule. A name
-    this test cannot name is still held here by the position it is used in: gate G1d's word list is the owner's
-    local file, and catches a name only if that list happens to carry it (see the module docstring)."""
+    """The framework repository never holds another project's files or information. A task id, a decision id, an
+    inbox or issue id, a plan/review document's filename or path, a review-finding id, a design-section citation,
+    a phrase naming a specific past review round, a finding code pinned to a release in either word order, a
+    numbered step or phase of a project-only plan, a project-only record pinned to a bare date, a section heading
+    no document here holds, or a named identity credited with a record, found anywhere in
+    this repository (excluding the sample data under `supervisor/template/agents/schemas/`, this test's own file,
+    and a shipped `CHANGELOG.md` entry for an already-released version), is a pointer into a record that lives
+    only in that other project's own state -- never something this repository may cite as its own evidence.
+    Every one of these was once a citation like "(RECOVERY_PLAN.md section 3.3, decision 9)" or "<Name>'s probe"
+    or "(review 0.1.0 R1)" beside a plain-English statement of the same rule; the fix removes the citation and
+    keeps the rule. A name this test cannot name is still held here by the position it is used in: gate G1d's
+    word list is the owner's local file, and catches a name only if that list happens to carry it (see the
+    module docstring)."""
     hits = _scan()
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)
+
+
+def test_gate_names_are_the_table_this_repository_really_defines():
+    """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
+    instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,
+    rather than trusted: a gate added to that table without a matching change here would silently widen the
+    exclusion, and this assertion is what stops that happening unnoticed."""
+    assert GATE_NAMES == {"G1", "G2", "G3", "G4", "G5", "G6", "G7"}, GATE_NAMES
+
+
+def test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined():
+    """A gate name beside a version is this repository's own history only in the handful of places that define,
+    run or document the gates themselves (`docs/BOUNDARY.md`'s table, `docs/TASK_CONTRACT.md`,
+    `.github/workflows/ci.yml`, the release skill, gate G5's installed-package proof and its test, and
+    `supervisor/boundary.py`'s own docstring); the same spelling ("G1, 2.4.0") anywhere else in `supervisor/` or
+    in a test's prose is indistinguishable from a project's own release-review label and must still be held.
+    `_is_gate_self_reference` therefore needs the citing file's own path, not the code text alone -- a two-line
+    comment restating the exclusion in `supervisor/models/task.py`, say, is not one of these places and must not
+    be waved through.
+
+    The complement is held by shape rather than by a list of example paths: every file this repository tracks
+    that `GATE_DEFINING_FILES` does not name is asserted to be refused, so there is no third family of paths in
+    neither set and no example that can go stale or be quietly chosen for being convenient. `_tracked_paths` is
+    what both sides are read from, so adding a file to `GATE_DEFINING_FILES` moves it between the two sides of
+    this one assertion instead of out of its reach."""
+    for rel in GATE_DEFINING_FILES:
+        assert _is_gate_self_reference("G1", rel), rel
+        assert _is_gate_self_reference("G1/G3/G5", rel), rel
+    others = sorted(_tracked_paths() - GATE_DEFINING_FILES)
+    assert len(others) > 100, f"only {len(others)} tracked files outside the gates' own home; is the scan working?"
+    for rel in others:
+        assert not _is_gate_self_reference("G1", rel), rel
+        assert not _is_gate_self_reference("G1/G3/G5", rel), rel
+
+
+def test_gate_self_reference_samples_are_tracked_paths_outside_the_gates_own_home():
+    """`GATE_NON_DEFINING_SAMPLES` records where a gate name beside a version actually sat before this release
+    restated those citations -- the only place in this repository that says so -- and it is worth no more than
+    the paths it names. Every entry must therefore be a file this repository really tracks and must be outside
+    `GATE_DEFINING_FILES`, which is exactly what puts it inside the complement the scoping assertion holds by
+    shape: a renamed or deleted module leaves a name here that stands for nothing, and an entry naming a
+    document that lives outside this repository would itself be the pointer this module exists to refuse.
+    Neither is caught anywhere else -- the scoping assertion reads `git ls-files`, not this list, and the
+    repository-wide scan skips this file."""
+    tracked = _tracked_paths()
+    missing = [rel for rel in GATE_NON_DEFINING_SAMPLES if rel not in tracked]
+    assert not missing, f"names no file this repository tracks, so it stands for nothing: {missing}"
+    inside = sorted(set(GATE_NON_DEFINING_SAMPLES) & GATE_DEFINING_FILES)
+    assert not inside, f"the gates' own home, so not where a restated citation sat: {inside}"
+
+
+def test_gate_self_reference_files_are_still_tracked():
+    """`GATE_DEFINING_FILES` names the gates' own home, not a path trusted by assertion -- every entry must still
+    be a file this repository tracks, so a rename or removal that leaves a stale path here fails loudly instead
+    of silently widening the exclusion to nothing."""
+    tracked = _tracked_paths()
+    missing = sorted(rel for rel in GATE_DEFINING_FILES if rel not in tracked)
+    assert not missing, f"GATE_DEFINING_FILES names a path this repository no longer tracks: {missing}"
+
+
+def test_runtime_md_names_are_still_the_ones_the_package_writes():
+    """`ALLOWED_RUNTIME_MD_NAMES` is let through because this repository's own code really does write a file by
+    that exact name, not because the set says so: every name in it must be a quoted string literal somewhere
+    under one of `RUNTIME_WRITE_ROOTS` (outside `tests/`), and none of them is already a document this repository
+    tracks -- a tracked name needs no exception, since `TRACKED_BASENAMES` already lets it through. A name kept
+    here after the line that wrote it is gone, or a name added here that nothing ever writes, fails."""
+    blob = "\n".join(p.read_text(encoding="utf-8")
+                     for root in RUNTIME_WRITE_ROOTS for p in (REPO_ROOT / root).rglob("*.py")
+                     if "__pycache__" not in p.parts and "tests" not in p.parts)
+    missing = [name for name in ALLOWED_RUNTIME_MD_NAMES if f'"{name}"' not in blob and f"'{name}'" not in blob]
+    assert not missing, f"no literal write site found under {'/, '.join(RUNTIME_WRITE_ROOTS)}/ for: {missing}"
+    already_tracked = ALLOWED_RUNTIME_MD_NAMES & TRACKED_BASENAMES
+    assert not already_tracked, f"already tracked, so no exception is needed: {already_tracked}"
+
+
+def test_vendored_assets_are_only_third_party_web_assets():
+    """`VENDORED_ASSETS` takes whole files out of the scan, so what may go on it is held here rather than left to
+    the next author's judgement: every entry is a tracked file, under `supervisor/ui/static/`, with a `.js` or
+    `.css` suffix, and is none of the static assets this repository writes itself. A module, a document, a
+    configuration file or a test can therefore never be excused this way -- for those, a citation is removed by
+    restating the rule it stood for, which is this module's whole subject."""
+    missing = sorted(rel for rel in VENDORED_ASSETS if rel not in _tracked_paths())
+    assert not missing, f"not tracked, so nothing is being excused: {missing}"
+    misplaced = sorted(rel for rel in VENDORED_ASSETS
+                       if not rel.startswith("supervisor/ui/static/") or not rel.endswith((".js", ".css")))
+    assert not misplaced, f"only a third-party web asset may be skipped whole: {misplaced}"
+    own = sorted(VENDORED_ASSETS & OWN_STATIC_ASSETS)
+    assert not own, f"this repository writes these itself, so their wording is its own to fix: {own}"
+
+
+def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
+    """The design-section shape is allowed exactly one form, "plan §<n>" -- a section of the project-plan
+    template a *new* project fills in as its own plan -- and that form is followable only for as long as this
+    repository really defines those sections. Every number cited that way must be a numbered heading of
+    `supervisor/template/docs/plan/PROJECT_PLAN.md`. Nothing else here defines a section by number: no `docs/*.md`
+    heading, no module docstring, no table. That is the whole justification for the allow-list, and for reading
+    every other `§<n>` as a pointer into a design document that lives only in a project's own planning tree -- so
+    it is held here rather than taken on trust. A sub-numbered citation ("plan §2.5") fails this test too: the
+    template has eight flat sections and no sub-sections for one to name."""
+    headings = set(re.findall(r"^#{2,3}\s+(\d+)\.\s", PLAN_TEMPLATE.read_text(encoding="utf-8"), re.M))
+    assert headings, f"{PLAN_TEMPLATE} defines no numbered sections, so no `plan §<n>` citation is followable"
+    cited: dict[str, str] = {}
+    for p in _repo_files():
+        rel = p.relative_to(REPO_ROOT).as_posix()
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for no, line in enumerate(text.splitlines(), 1):
+            for m in PLAN_SECTION.finditer(line):
+                cited[re.search(r"\d+(?:\.\d+)*", m.group(0)).group(0)] = f"{rel}:{no}"
+    assert cited, "no `plan §<n>` citation left in the repository: drop the allow-list with it"
+    unknown = {n: where for n, where in cited.items() if n not in headings}
+    assert not unknown, ("a `plan §<n>` citation naming a section the plan template does not define: "
+                         + repr(unknown) + f"; the template's own sections are {sorted(headings)}")

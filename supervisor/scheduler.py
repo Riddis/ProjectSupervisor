@@ -92,7 +92,7 @@ def adapter_name(task: Task, layout: Layout | None = None) -> str:
 
 @dataclass(frozen=True)
 class Resolved:
-    """Where a delivery job runs, what it carries, and why (R-16): the one return shape for the first dispatch,
+    """Where a delivery job runs, what it carries, and why: the one return shape for the first dispatch,
     an automatic revision, a continuation and a fallback alike, so a role's own routing never has to be
     re-derived (or forgotten) by each of those separately. `model`/`effort` are the job overrides to apply, if
     any — the adapter's own `prepare()` still supplies the role's default model when neither is set. `reason`
@@ -106,7 +106,7 @@ class Resolved:
 
 def resolve_lane(layout: Layout, task: Task, *, role: str | None = None, home: str | None = None,
                  revision: bool = False, senior: bool = False) -> Resolved:
-    """The role's configured lane (`adapter_name`, reading routing.yaml — calling it with no layout is the R-16
+    """The role's configured lane (`adapter_name`, reading routing.yaml — calling it with no layout is a known
     bug: a role's own adapter is silently forgotten and every caller falls back to the cost-lane default), moved
     to the role's configured fallback only when `review.lane_for` finds the primary unavailable. `home`, given,
     is asked about instead of re-deriving the role's current config — a continuation or a fallback keeping the

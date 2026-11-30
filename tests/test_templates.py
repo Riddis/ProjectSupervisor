@@ -1,5 +1,5 @@
 """supervisor/templates.py: the loader and validator for `config/job_templates.yaml`. The framework ships none of its own; a project's file is validated whole, never partially,
-and the shell-argv rule of section 1.4 is enforced here, before any job block is ever checked against it."""
+and the shell-argv rule is enforced here, before any job block is ever checked against it."""
 from __future__ import annotations
 
 import sys
@@ -56,7 +56,7 @@ def test_python_template_without_fn_is_refused(layout):
         templates.load(layout)
 
 
-# ----------------------------------------------------------------------- the shell-argv rule (section 1.4)
+# ----------------------------------------------------------------------- the shell-argv rule
 
 def test_shell_argv0_refused_when_not_owner_only(layout):
     _write(layout, {"version": 1, "templates": {"t": {

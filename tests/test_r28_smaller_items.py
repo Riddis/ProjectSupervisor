@@ -1,4 +1,4 @@
-"""R-28: five small defects the review listed and nothing had owned.
+"""five small defects the review listed and nothing had owned.
 
 1. `runtime.is_live`'s fixed 180s heartbeat window reads a turn that is still legitimately blocking (a repo-wide
    snapshot, a git commit) as an offline loop, and the Overview then enables Start -- clicking it while the loop is
@@ -52,7 +52,7 @@ def test_start_is_not_enabled_while_that_long_turn_is_still_running(layout):
 
 
 def test_a_genuinely_dead_loop_still_reads_offline(layout):
-    """A legacy-shaped document (no {pid, create_time} recorded -- the fallback path, R-09's turn_s=2.0 pattern
+    """A legacy-shaped document (no {pid, create_time} recorded -- the fallback path, the turn_s=2.0 pattern
     pre-dates it) with an ordinary last turn and a heartbeat now far older than that must still read offline --
     the fix must not make every stall silent."""
     runtime.write(layout, status="RUNNING", pid=12345, heartbeat_epoch=time.time() - 400, turn_s=2.0)

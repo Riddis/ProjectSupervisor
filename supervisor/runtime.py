@@ -67,13 +67,13 @@ def _process_alive(pid, create_time) -> bool:
 
 
 def is_live(layout: Layout, max_age_s: float = 180.0) -> bool:
-    """A fixed heartbeat-age window alone (R-28) reads a turn that is still legitimately blocking -- a repo-wide
+    """A fixed heartbeat-age window alone reads a turn that is still legitimately blocking -- a repo-wide
     snapshot, a git commit, a synchronous dispatch -- as an offline loop the moment it runs longer than
     `max_age_s`, which also enables Start in the Control Center on a loop that is still running. Scaling that
     window by the last turn's own recorded length fixes the long-turn case but then has no ceiling: a turn that
     legitimately ran a whole verification reads as live for however long that turn took, doubled, even after the
-    process is gone. `heartbeat()` now records the writer's own {pid, create_time} (R-09's established pattern,
-    leases._pid_alive / adapters/process.py), so a live document is believed only while that exact process is
+    process is gone. `heartbeat()` now records the writer's own {pid, create_time}, the same pattern
+    leases._pid_alive / adapters/process.py already use, so a live document is believed only while that exact process is
     still running -- immediately false the moment it dies, no matter how long its last turn was. The age window,
     capped at HEARTBEAT_CEILING_S, is a fallback only, for a document an older build left with no pid recorded."""
     doc = read(layout)

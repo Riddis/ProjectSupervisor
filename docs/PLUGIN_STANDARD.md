@@ -3,7 +3,7 @@
 One shape for every plugin, so any project can install one and any contributor can read one. A project-local
 plugin follows the same rules as a packaged one, minus the packaging; promoting it is then a move, not a rewrite.
 `PLUGIN_API.md` is what a plugin may call; this document is what a plugin must declare. Both are part of
-the boundary (`BOUNDARY.md`); the standard arrives with 1.12.0 (boundary plan phase 3).
+the boundary (`BOUNDARY.md`); the standard arrives with 1.12.0.
 
 Three names are kept apart:
 - **The identity**: the stable name in the manifest, which saved state refers to. Only this matters to the framework.

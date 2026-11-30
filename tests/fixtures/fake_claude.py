@@ -1,4 +1,4 @@
-"""A stand-in for the `claude` binary: emits stream-json like Claude Code 2.1.x (R01 §7). Behaviour via FAKE_CLAUDE_MODE:
+"""A stand-in for the `claude` binary: emits stream-json like Claude Code 2.1.x. Behaviour via FAKE_CLAUDE_MODE:
   ok           → rate_limit_event + result with a fenced delivery JSON
   nojson       → result without JSON; on --resume returns the JSON (follow-up path)
   auth         → authentication error text, exit 1

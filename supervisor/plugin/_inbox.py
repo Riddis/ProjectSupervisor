@@ -89,7 +89,7 @@ def update_owned_item(layout: Layout, item_id: str, fn: Callable[[dict], dict | 
 
     def guarded(doc: dict) -> dict:
         _check(item_id, doc.get("kind"), who, owners)
-        # A deep copy: `fn` gets the document itself and may change the answer dict in place (review 1.11.0 F2).
+        # A deep copy: `fn` gets the document itself and may change the answer dict in place.
         before = {k: copy.deepcopy(doc[k]) if k in doc else _ABSENT for k in _FIXED}
         out = fn(doc)
         doc = out if isinstance(out, dict) else doc

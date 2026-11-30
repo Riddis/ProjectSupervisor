@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (task-author): a task whose `owned_paths` names a folder that does not exist yet
+"""A task whose `owned_paths` names a folder that does not exist yet
 failed its first delivery with "undeclared changes inside owned paths: <folder>", and spent a revision. Before the
 job the delivery manifest records the folder as missing, after it as a directory, and that change was counted as
 an undeclared write, although the only real change was the declared file inside. A folder appearing (or going away)

@@ -85,8 +85,8 @@ def _canonical(root: Path, path: str) -> str:
 
 def _not_yet_accepted(layout: Layout) -> list[str]:
     """Delivered paths of tasks not yet durably checkpointed, as given: their own checkpoint commits them, as
-    accepted. A path may be a directory, and then everything under it waits (review 1.12.1 R1). Protection is
-    released only for `committed`/`unchanged` (R-08): a `refused`, `failed` or still-`committing` checkpoint record
+    accepted. A path may be a directory, and then everything under it waits. Protection is
+    released only for `committed`/`unchanged`: a `refused`, `failed` or still-`committing` checkpoint record
     exists, but none of them means the bytes on disk are what was accepted, so a generic state commit must never
     sweep them in regardless — otherwise the bookkeeping commit launders exactly the change the checkpoint refused."""
     out = set()
@@ -102,7 +102,7 @@ def _not_yet_accepted(layout: Layout) -> list[str]:
 
 def _held_back(path: str, delivered: list[str], root: Path) -> bool:
     """Whether root-relative `path` is, or lies under, a path a task delivered without acceptance, both resolved the
-    way the delivery manifest resolves them (review 1.12.1 R1, round 2: `state/./decisions`, `state//decisions` and
+    way the delivery manifest resolves them (`state/./decisions`, `state//decisions` and
     `state/tasks/../decisions` all cover `state/decisions/`). A delivered project root covers everything."""
     file = _canonical(root, path)
     for d in delivered:
@@ -127,7 +127,7 @@ def _own_repository(root: Path) -> bool:
 def commit(layout: Layout, reason: str, extra: list[str] | None = None, title: str | None = None,
            only: list[str] | None = None) -> dict:
     """Commit the loop's records now (and `extra` root-relative files, as migrate does). With `only`, commit those
-    root-relative files and nothing else: no record under state/, no projection (`skills update`; review 1.13.0 R2).
+    root-relative files and nothing else: no record under state/, no projection (`skills update`; an earlier review).
     {"status": "committed", "commit", "paths"} or {"status": "unchanged"} or {"status": "skipped", "reason"}."""
     if not settings(layout)["enabled"]:
         return {"status": "skipped", "reason": "checkpoint.state_commits is off"}
@@ -167,7 +167,7 @@ def commit(layout: Layout, reason: str, extra: list[str] | None = None, title: s
 
 def _commit_in_own_index(root: Path, files: list[str], message: str) -> dict:
     """Commit `files` (their working-tree content, a deletion included) and nothing else, in a temporary index built
-    from HEAD (review 1.12.1 R2). The project's own index is touched only after the commit exists, and only for these
+    from HEAD. The project's own index is touched only after the commit exists, and only for these
     paths (`git reset -- <paths>`, which sets them to the new HEAD), so the owner's staging of other paths stays as it
     was; when anything fails, the project's index is exactly as it was and a later attempt starts clean."""
     fd, index = tempfile.mkstemp(prefix="state-commit-", suffix=".index")

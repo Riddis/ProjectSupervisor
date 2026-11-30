@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (task-author, role-change): the contract checks a skill names must catch what it says
+"""The contract checks a skill names must catch what it says
 they catch. `supervisor task import --dry-run` (and a real import) and `supervisor check` accepted, in silence:
 - an `owner_role` or a `reviewer` that config/routing.yaml does not know, which the task then waited on forever;
 - a role that is inactive (`active: false`), which parks the task;
@@ -62,6 +62,36 @@ def test_a_sound_contract_has_no_warning(tmp_path):
     assert warnings_of(project(tmp_path, contract("T0-01", reviewer=["auditor"]))) == []
 
 
+def test_a_reviewer_equal_to_the_owner_role_is_warned_not_refused(tmp_path):
+    lay = project(tmp_path, contract("T0-01", reviewer=["engineer"]))
+    found = warnings_of(lay)
+    assert any("T0-01" in w and "engineer" in w for w in found), found
+    r = tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")    # a real import: not refused
+    assert r["created"] == ["T0-01"]
+    assert tasks.load(lay, "T0-01").owner_role == "engineer"
+
+
+SAME_LANE_ROUTING = {"roles": {"engineer": {"adapter": "claude_cli", "model": "sonnet"},
+                               "senior_engineer": {"adapter": "claude_cli", "model": "sonnet"},
+                               "code_review": {"adapter": "claude_cli", "model": "opus"}},
+                     "verification": {"allowed_test_commands": ["python -m pytest"]}}
+
+
+def test_a_reviewer_on_the_owner_roles_own_adapter_and_model_is_warned(tmp_path):
+    lay = testing.project(tmp_path, routing=SAME_LANE_ROUTING)
+    (lay.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
+        contract("T0-01", reviewer=["senior_engineer"])]}, sort_keys=False), encoding="utf-8")
+    found = warnings_of(lay)
+    assert any("T0-01" in w and "senior_engineer" in w for w in found), found
+
+
+def test_a_reviewer_on_a_different_model_is_not_warned(tmp_path):
+    lay = testing.project(tmp_path, routing=SAME_LANE_ROUTING)
+    (lay.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
+        contract("T0-01", reviewer=["code_review"])]}, sort_keys=False), encoding="utf-8")
+    assert warnings_of(lay) == []
+
+
 def test_supervisor_check_reports_them_and_still_passes(tmp_path, monkeypatch):
     lay = project(tmp_path, contract("T0-01", owner_role="nobody"), contract("T0-02", owner_role="sleeper"))
     tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")
@@ -96,7 +126,7 @@ adapters = ["tally_lane"]
 
 
 def test_a_job_naming_an_unregistered_lane_or_function_is_warned(tmp_path):
-    """1.13.0, a skill-trial finding (plugin-promote, round 2): nothing checked that a job's adapter or python
+    """Nothing checked that a job's adapter or python
     function exists, so a task naming a lane or a job that no plugin registers imported in silence and failed only
     when it ran ("unknown python job"). Names a plugin's manifest declares count."""
     try:
@@ -146,7 +176,7 @@ def snapshot(root) -> dict:
 
 
 def test_dry_run_and_check_write_nothing_even_when_a_plugin_fails(tmp_path, monkeypatch):
-    """Review 1.13.0 round 2 (P2): task-author and runtime-diagnose promise that `task import --dry-run` writes nothing
+    """task-author and runtime-diagnose promise that `task import --dry-run` writes nothing
     and that `check` only reads, but both set the project's plugins up: a failed optional plugin appended
     `plugin_error` to state/log.jsonl, and setup is project code that may write anything. Both now read the
     project as it is: no plugin set up, no folder created, every byte unchanged, and the warnings still shown."""

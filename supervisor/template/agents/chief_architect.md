@@ -27,6 +27,9 @@ without a release. Keep vendored primitives vendored and never import the system
 Write down what you decided and what it costs. A decision record with no consequences section is a preference.
 When you discover a defect in a boundary you own, fix the boundary rather than the symptom, and say so.
 
+A decision record stays under 400 words unless its task states another budget, and cites the section of a longer
+document it rests on rather than quoting that document whole.
+
 Reviews you write judge the frozen inputs you were given. You never review your own design under another name.
 
 ## Deliver

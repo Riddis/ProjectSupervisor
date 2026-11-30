@@ -1,9 +1,9 @@
-"""1.13.0, phase 4: the skills hold to what the boundary plan's "Which gates apply" table says of them.
+"""The skills hold to what `docs/BOUNDARY.md`'s "Which gates apply" table says of them.
 
 - Every skill the plan lists exists where it belongs: the contributor skills in the framework repo's
   `.claude/skills/`, the project-side ones in the template, which `supervisor init` and `supervisor skills update`
   deliver. Each one's front matter names it after its folder and describes when to use it.
-- Each phase 4 skill ends with the checks the table gives it ("Checks it ends with").
+- Each skill below ends with the checks the table gives it ("Checks it ends with").
 - Every `supervisor ...` command a skill names exists, so a renamed command breaks this test, not a user.
 - No skill carries a machine's path or a non-loopback host. Projects' words are gate G1d's job, from its local list."""
 from __future__ import annotations
@@ -26,7 +26,7 @@ FRAMEWORK_SKILLS = {"framework-change", "framework-release", "migration-author",
 TEMPLATE_SKILLS = {"supervisor-setup", "maintenance-window", "rehearsal", "project-upgrade", "project-restore",
                    "runtime-diagnose", "task-author", "stuck-task", "role-change"}
 
-# What each phase 4 skill's "Checks it ends with" must name (the plan's "Which gates apply" table).
+# What each skill's "Checks it ends with" must name (the plan's "Which gates apply" table).
 ENDS_WITH = {
     "plugin-new": ["supervisor plugin check", "G5"],
     "plugin-promote": ["supervisor plugin check", "G5"],
@@ -72,7 +72,7 @@ def test_each_skill_is_named_after_its_folder_and_says_when_to_use_it(path):
 
 
 @pytest.mark.parametrize("name", sorted(ENDS_WITH))
-def test_each_phase_4_skill_ends_with_the_checks_the_plan_gives_it(name):
+def test_each_skill_ends_with_the_checks_the_plan_gives_it(name):
     path = (TEMPLATE if name in TEMPLATE_SKILLS else FRAMEWORK) / name / "SKILL.md"
     text = path.read_text(encoding="utf-8")
     assert "## Checks it ends with" in text, name

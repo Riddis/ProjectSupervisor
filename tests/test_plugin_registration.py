@@ -1,4 +1,4 @@
-"""Registration only in setup() (phase 2 step 3): `registry.adapter()` and `registry.python_job()` are how an
+"""Registration only in setup(): `registry.adapter()` and `registry.python_job()` are how an
 plugin adds a lane or a python job; they refuse to take over a built-in lane or another plugin's name, the
 registry lists what each project's plugins added. A name stays its registering plugin's across
 `plugins.reset()`, which keeps registered lanes as it did before 1.11.0 (a project's test suite relies on that);
@@ -297,7 +297,7 @@ def items(layout):
 
 @pytest.mark.parametrize("order", [["bundle", "bundle.child"], ["bundle.child", "bundle"]])
 def test_the_most_specific_plugin_owns_its_module(tmp_path, order):
-    """Review 1.11.0 F4: with a package `bundle` and its module `bundle.child` both configured, code in child.py is
+    """with a package `bundle` and its module `bundle.child` both configured, code in child.py is
     `bundle.child`'s, whatever the order: its config section, its inbox kind and its log lines."""
     lay = testing.project(tmp_path, plugins=order, routing={"child": {"x": 1}},
                           files={"plugins/bundle/__init__.py": BUNDLE, "plugins/bundle/child.py": CHILD})

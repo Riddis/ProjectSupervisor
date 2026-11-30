@@ -59,7 +59,7 @@ def test_a_failed_agent_run_is_retried_within_the_budget_then_diagnosed(layout, 
     run_until(layout, lambda: diag_records(layout, "T") and diag_records(layout, "T")[0].get("diag_action"))
     # first run + one revision: the identical failure signature twice stops retrying and opens the exception route
     assert len(delivery_records(layout, "T")) == 2
-    # §4.6: a job's own note moved onto its `jobs[]` entry in the new shape (never the attempt's own `.note`)
+    # a job's own note moved onto its `jobs[]` entry in the new shape (never the attempt's own `.note`)
     job_notes = [j.get("note") or "" for a in tasks.load(layout, "T").attempts for j in a.jobs]
     assert any("revision after worker_failed" in n for n in job_notes)
 
@@ -208,7 +208,7 @@ def test_a_note_command_can_carry_guidance(layout):
     assert "use the runbook script" in packets.delivery_brief(layout, tasks.load(layout, "T"))
 
 
-# ---- deliberate holds (independent review of 1.6.0, finding 1)
+# ---- deliberate holds
 
 def test_sweep_leaves_an_owner_hold_alone(layout):
     make_task(layout, "T")
@@ -219,7 +219,7 @@ def test_sweep_leaves_an_owner_hold_alone(layout):
 
 
 def test_sweep_leaves_a_non_owner_hold_alone(layout):
-    """M11(b), 2.5.0: `held` is the durable identity, set by any actor the owner's workflow delegates to - not
+    """`held` is the durable identity, set by any actor the owner's workflow delegates to - not
     only one whose name starts with `owner`. The sweep must read `held` itself; guessing from the actor's name on
     the stop missed a manager's own Hold (`tasks.hold()` accepts any actor) and let the sweep retry/escalate a
     task that actor had deliberately stopped."""
@@ -259,7 +259,7 @@ def test_a_human_rejection_collected_after_it_was_given_is_not_retried(layout):
 
 def test_a_replayed_guidance_note_repairs_missing_guidance(layout):
     """Interrupted after the note but before the guidance (state written by the pre-fix two-step path): the replay
-    must complete the guidance, not answer "already applied" (independent review of 1.6.0, finding 4)."""
+    must complete the guidance, not answer "already applied"."""
     from supervisor import commands, packets
     make_task(layout, "T")
     tasks.add_note(layout, "T", "use the runbook script", actor="owner", command_id="C1")       # note only

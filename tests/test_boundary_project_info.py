@@ -1,5 +1,5 @@
-"""Gate G1d (supervisor.boundary): no project information anywhere in the framework repository. The owner's rule
-(2026-10-28): the framework repo never contains any project's files or information. A project's words are listed in
+"""Gate G1d (supervisor.boundary): no project information anywhere in the framework repository -- the framework
+repo never contains any project's files or information. A project's words are listed in
 a local file outside the repository (`SUPERVISOR_PROJECT_TERMS`, else ~/.config/supervisor/project-terms.toml),
 never in boundary.toml, so the list itself is not project information in the repo. Every tracked text file is
 scanned, not only supervisor/, and a hit is a violation. Without the local file (CI) the rule reports that it did not
@@ -97,7 +97,7 @@ def test_ignored_files_are_not_scanned(tmp_path, monkeypatch):
 
 
 def test_a_new_file_not_yet_added_is_scanned(tmp_path, monkeypatch):
-    """1.13.0, a skill-trial finding (boundary-review, round 2): G1d read only what git tracks, so a new file in
+    """G1d read only what git tracks, so a new file in
     uncommitted work was never checked, and a clean G1d says nothing. Untracked files that are not ignored count
     too: they are what the next commit adds."""
     terms_file(tmp_path, monkeypatch)
@@ -420,7 +420,7 @@ def test_a_malformed_allowance_stops_the_check(tmp_path, monkeypatch, text):
         boundary.load_package_allowances()
 
 
-# ---------------------------------------------------------------- review 2.0.0 R1: the allowance stays in its package
+# ---------------------------------------------------------------- the allowance stays in its package
 # It matched any packages/<distribution> pair at any depth, any folder named after the distribution, and any archive
 # whose file name began like it. It now holds for packages/<distribution>/ at the top of the git repository the files
 # are in, and for an archive whose wheel or sdist file name AND its own metadata name that distribution.
@@ -461,7 +461,7 @@ supervisor-plugin-cedar = ["cedar"]
 
 
 def test_a_bang_in_an_ordinary_folder_name_gets_no_allowance(tmp_path, monkeypatch):
-    """Review 2.0.0 round 2, F2: `!` is legal in an ordinary directory name, so `outside!packages/...` must not
+    """`!` is legal in an ordinary directory name, so `outside!packages/...` must not
     read as an archive member inside packages/ and borrow that package's allowance. Same hits with or without it."""
     terms_file(tmp_path, monkeypatch, BANG_ALLOWING)
     root = package(tmp_path, {"outside!packages/supervisor-plugin-cedar/notes.txt": "cedar\n"})
@@ -576,7 +576,7 @@ def test_a_lookalike_archive_gets_no_allowance(tmp_path, monkeypatch):
     assert (f"{nameless.name}!{member}", 1, "quuxify") in hits(boundary.scan_words(nameless, terms, allowed=allowed))
 
 
-# ---------------------------------------------------------------- review 2.0.0 round 2, F4: tar link members
+# ---------------------------------------------------------------- tar link members
 # The tar branch emitted only info.isfile() members: a symbolic- or hard-link member's name, and the target it
 # points at, were never scanned, though the published archive exposes that path. The archives below point their
 # links at a member absent from the archive, so a scan that followed or extracted the link would raise, not report

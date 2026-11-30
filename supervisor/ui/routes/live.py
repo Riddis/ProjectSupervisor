@@ -1,6 +1,6 @@
 """`GET /live/version`: what an open page polls to learn that the project changed (see supervisor.ui.live).
 `GET /commands/<id>/status`: what an action result still marked `data-pending` polls, so "queued" becomes applied
-or failed once the loop has processed the command (R-19) instead of sitting there until the page is reloaded."""
+or failed once the loop has processed the command instead of sitting there until the page is reloaded."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends

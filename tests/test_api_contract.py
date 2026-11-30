@@ -330,7 +330,7 @@ def test_the_command_line_check_passes_on_this_repository():
     ("def f(*args, **kwargs):\n    pass\n", "def f(args, *rest, **kwargs):\n    pass\n", "f()"),
 ], ids=["positional-only-name-now-collides-with-kwargs", "required-parameter-named-like-an-old-collector"])
 def test_review_1_11_0_f3_signature_changes_that_break_a_call_are_breaking(tmp_path, old, new, broken_call):
-    """Review 1.11.0 F3: two changes that make a previously valid call fail, at the comparison and at the gate."""
+    """two changes that make a previously valid call fail, at the comparison and at the gate."""
     namespace_old, namespace_new = {}, {}
     exec(old, namespace_old)                                           # noqa: S102 - the test's own literal source
     exec(new, namespace_new)                                           # noqa: S102 - the test's own literal source
@@ -351,7 +351,7 @@ def test_review_1_11_0_f3_signature_changes_that_break_a_call_are_breaking(tmp_p
 ], ids=["keyword-only-moved-into-old-args", "keyword-only-moved-into-a-positional-only-slot"])
 def test_review_1_11_0_r2_2_a_keyword_only_parameter_a_positional_argument_now_reaches_is_breaking(
         tmp_path, old, new, broken_call):
-    """Review 1.11.0 R2-2: a keyword-only parameter that becomes positional-or-keyword in a slot an old call could
+    """a keyword-only parameter that becomes positional-or-keyword in a slot an old call could
     fill by position (old `*args`, or an old positional-only parameter) gets two values from `f(1, a=2)`."""
     namespace_old, namespace_new = {}, {}
     exec(old, namespace_old)                                           # noqa: S102 - the test's own literal source
@@ -379,7 +379,7 @@ def test_a_keyword_only_parameter_no_old_positional_argument_reaches_may_become_
     assert ac.compare(before, after).breaking == []
 
 
-# ---------------------------------------------------------------- the human contract (review 1.11.0 F5)
+# ---------------------------------------------------------------- the human contract
 
 NO_API = "# Changelog\n\n## 1.11.1 - 2026-11-02\n\n- Fixed something else. No API changes.\n\n## 1.11.0\n\n- old\n"
 
@@ -396,7 +396,7 @@ def test_every_public_name_has_its_own_documented_section(tmp_path):
 
 
 def test_the_review_probe_deleting_every_description_is_caught(tmp_path):
-    """Review 1.11.0 F5's probe: the same signatures, a document of bare names, a patch release, no API line."""
+    """an earlier review's probe: the same signatures, a document of bare names, a patch release, no API line."""
     c = planted(tmp_path, BASE)
     result = run_check(c, baseline=c, version="1.11.1", baseline_version="1.11.0", changelog=NO_API,
                        api_doc="# Plugin API\n\n`write`, `Lane`, `LIMIT`, `extra`.\n")

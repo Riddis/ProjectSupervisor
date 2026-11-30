@@ -1,5 +1,5 @@
 "use strict";
-/* Proves the reload-side fix to C-2's refresh decision against the real live.js source, under plain node (no npm,
+/* Proves the reload-side half of the same refresh decision against the real live.js source, under plain node (no npm,
    no jsdom) - same harness as live_poll_refresh_test.js. Run directly from a source checkout:
    `node tests/js/live_reload_dirty_field_test.js` (exit 0 = pass). An optional first argument names live.js's own
    path instead - the pytest wrapper passes the installed package's own static/live.js.

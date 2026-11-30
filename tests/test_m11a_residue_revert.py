@@ -1,4 +1,4 @@
-"""M11(a), first shape only (2.5.0): a write inside a verification window the attempt under verification did not
+"""A write inside a verification window the attempt under verification did not
 make. Of three shapes (the attempt's own cleanup of a previous attempt's edit of an unowned path; another attempt
 running concurrently; a human edit outside Settings), this release builds the loop's revert for the first shape
 only - its own recurrence ("two edits, two cleanups" in an earlier release): a rejected attempt's write outside its
@@ -110,7 +110,7 @@ def test_a_rejected_attempts_own_residue_is_reverted_and_quarantined(layout, sco
 
 
 def test_a_reverted_path_is_named_in_one_note_on_the_task_and_opens_no_owner_item(layout, scoped, repo):
-    """The other half of §5.2's Log row: the event alone is not enough. The next attempt reads the task, not
+    """The other half of what the log must carry: the event alone is not enough. The next attempt reads the task, not
     `state/log.jsonl`, and a tree that changed under it between attempts is otherwise unexplained - so one note on
     the task names the reverted paths and where their previous content is quarantined. No owner item, though: an
     automatic repair that files an inbox item against itself is not a repair."""
@@ -163,7 +163,7 @@ def test_the_retrys_own_cleanup_of_already_reverted_residue_is_not_charged(layou
 
 
 def test_a_human_edit_of_an_unowned_path_is_also_reverted(layout, scoped, repo):
-    """§5.1: the revert cannot tell a human's edit of an unowned path from an agent's - and must not pretend to. A
+    """The revert cannot tell a human's edit of an unowned path from an agent's - and must not pretend to. A
     change to `other/shared.txt` present in a rejected attempt's own manifest is reverted and quarantined the same
     way whatever made it, which is what makes the mechanism safe for a human edit too: nothing is deleted, so a
     wrongly reverted edit is recoverable from the attempt's own run directory."""
@@ -266,7 +266,7 @@ def test_each_cause_of_a_left_path_is_named_by_its_own_reason(layout, scoped, re
 
 
 def test_a_created_paths_quarantine_mismatch_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """Round 5's own finding (chief_architect, round 4 review): for a path the attempt *created*,
+    """Round 5's own finding (chief_architect): for a path the attempt *created*,
     `path.replace(dest)` already moves it out of the tree before the post-move integrity re-read can raise, so a
     mismatch there used to leave the path gone - not "as found" - while the reason string still said `a
     quarantine or restore error` as if nothing had moved. The put-back now runs before that reason is used, so
@@ -388,12 +388,12 @@ def test_a_concurrent_tasks_verification_is_not_charged_for_the_revert_of_a_modi
 
 
 def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """P3-2's twin of round 5's created-path finding: for a path the attempt *deleted*, restoring it means writing
+    """The twin of the created-path case: for a path the attempt *deleted*, restoring it means writing
     git's content back via `write_bytes`. `mutated` used to be set AFTER that call, so an `OSError` raised by the
     write itself - a full disk after part of the content has already landed - left `mutated` False, and the
     put-back (`_restore_current_bytes`) was never even attempted: a partial fragment of `other/shared.txt` stayed
     on disk where the path had been absent, while the note still read the plain, now-dishonest, `a quarantine or
-    restore error` reason, the same wording round 5 reserved for a path genuinely left as found. `mutated` now
+    restore error` reason, the same wording reserved for a path genuinely left as found. `mutated` now
     being set before the write means the fragment is put back to absent - the path's actual state before this
     revert attempt - before that reason is used."""
     run_dir = layout.runs / "T" / "T.a1"
@@ -428,9 +428,9 @@ def test_a_deleted_paths_partial_restore_is_put_back_before_being_called_found(l
 
 def test_a_modified_paths_quarantine_copy_failure_is_put_back_before_being_called_found(layout, scoped, repo,
                                                                                           monkeypatch):
-    """The same ordering bug at the other site named by P3-2: for a *modified* path the quarantine step is
+    """The same ordering bug at another site: for a *modified* path the quarantine step is
     `shutil.copy2`, not a move, and `mutated` used to be set AFTER that call too. An `OSError` the copy itself
-    raises - not the post-copy mismatch round 5 already covers, where `mutated` was already True by the time of
+    raises - not the post-copy mismatch already covered elsewhere, where `mutated` was already True by the time of
     the check - left `mutated` False, so the put-back was never even attempted for this site either. The live
     path happens to be untouched by a failed copy regardless (copy2 only ever writes its destination), so the
     put-back's own write is a safe no-op here - but the mechanism must not depend on that accident: the fix makes

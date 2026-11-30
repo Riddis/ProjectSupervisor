@@ -6,7 +6,7 @@ applied-file write would re-run them; the applied-file check closes the second w
 
 A file that is not readable JSON, or whose JSON is not an object, is not a handler failure: it is rejected before
 any handler runs, with its bytes moved to commands/quarantine/ and a failed outcome in applied/, and every command
-queued behind it in the same turn still applies (R-02)."""
+queued behind it in the same turn still applies."""
 from __future__ import annotations
 
 import json
@@ -30,17 +30,17 @@ def new_id() -> str:
 
 
 def _submitted_by(actor: str, job_id: str | None) -> dict:
-    """Who to notify about this command's outcome (R-19): the job attempt that queued it (explicit `job_id` only —
+    """Who to notify about this command's outcome: the job attempt that queued it (explicit `job_id` only —
     never inferred from the calling process's own environment, which a job's `SUPERVISOR_ATTEMPT` can leak into
-    unrelated work, R-24), else the interactive actor that submitted it. A job's result is not ingested as complete
+    unrelated work), else the interactive actor that submitted it. A job's result is not ingested as complete
     while one of its own commands is still unresolved (supervisor.loop.ingest); an interactive submission is simply
     reported back to whoever is watching the page. Every CLI verb that can queue a command reads
     `SUPERVISOR_ATTEMPT` once, at the CLI boundary (`cli._job_id()`), and passes it on, deliberately, as `job_id`
-    (P2-1) — not only `supervisor cmd`, the one verb a process job's own argv invokes.
+ — not only `supervisor cmd`, the one verb a process job's own argv invokes.
 
     Three escapes stay interactive even with `SUPERVISOR_ATTEMPT` set in the shell: running the CLI with the
     variable blanked or unset (`SUPERVISOR_ATTEMPT=`); the Control Center's own `act()`, which never reads it;
-    and calling this module, or the plugin API's `submit_command()`, directly with no `job_id` (P3-R2-2)."""
+    and calling this module, or the plugin API's `submit_command()`, directly with no `job_id`."""
     return {"kind": "job", "id": job_id} if job_id else {"kind": "interactive", "actor": actor}
 
 
@@ -49,7 +49,7 @@ def submit(layout: Layout, kind: str, payload: dict, actor: str = "cli", command
     """Queue a command. `command_id` (default: a new id) names the command file and becomes `payload["_id"]`: a
     caller that resubmits with the same id gets the command applied once, because apply_all() skips a pending file
     whose applied record already exists. `job_id` names the job attempt this command is part of (default: `None`,
-    tagging the command interactive) — this library reads no environment variable itself (R-24); the CLI is what
+    tagging the command interactive) — this library reads no environment variable itself; the CLI is what
     reads `SUPERVISOR_ATTEMPT` and passes it in, at its own boundary — see `_submitted_by`."""
     layout.commands.mkdir(parents=True, exist_ok=True)
     cid = command_id or new_id()
@@ -73,7 +73,7 @@ def _read_json(p: Path) -> dict | None:
 
 
 def for_job(layout: Layout, job_id: str) -> list[dict]:
-    """Every command job `job_id` submitted, pending or applied, oldest first (R-19): a pending entry carries
+    """Every command job `job_id` submitted, pending or applied, oldest first: a pending entry carries
     `pending: True`; an applied one carries `ok` and, on failure, `error`."""
     out = []
     for p in sorted(layout.commands.glob("*.json")):
@@ -92,7 +92,7 @@ def outcome_for_job(layout: Layout, job_id: str) -> str | dict | None:
     """`None` when `job_id` queued no command; `"pending"` while any of them has not been applied yet; the first
     failed one's applied record (`ok: False`, with `kind`/`error`) once any has failed; `"ok"` when every one of
     them applied cleanly. A job's result must not be treated as complete on `"pending"`, and must be failed with
-    the named command's error on anything but `None`/`"ok"` (R-19)."""
+    the named command's error on anything but `None`/`"ok"`."""
     cmds = for_job(layout, job_id)
     if not cmds:
         return None
@@ -148,7 +148,7 @@ def _note(layout, payload, actor):
 
 @handler("task.approve")
 def _approve(layout, payload, actor):
-    """Idempotent by command id, and a replay always finishes the transition (R-08): a crash between the durable
+    """Idempotent by command id, and a replay always finishes the transition: a crash between the durable
     approval write and advance() must not strand the task WAITING_FOR_HUMAN forever with evidence that already
     says it is done — deduping the record is not enough on its own, so advance() runs whether or not this call
     wrote anything."""
@@ -207,7 +207,7 @@ def _create(layout, payload, actor):
 @handler("task.patch")
 def _task_patch(layout, payload, actor):
     """Change named contract fields of one existing task (add/remove a dependency, retitle, ...) without resending
-    the whole contract (R-07d)."""
+    the whole contract."""
     return tasks_mod.patch_task(layout, payload["task_id"], payload.get("fields") or {}, actor)
 
 
@@ -269,7 +269,7 @@ def _set_job(layout, payload, actor):
 
 @handler("checkpoint.retry")
 def _checkpoint_retry(layout, payload, actor):
-    """Force one checkpoint attempt for a COMPLETE task right now, bypassing the retry bound (R-08): for a `failed`
+    """Force one checkpoint attempt for a COMPLETE task right now, bypassing the retry bound: for a `failed`
     record that has already spent its automatic retries, once the owner has dealt with whatever git problem caused
     them. `checkpoint()` itself still decides refused/failed/committed/unchanged — this only gets it called again."""
     from . import checkpoint as checkpoint_mod
@@ -308,7 +308,7 @@ def _deliver(layout, payload, actor):
 
 @handler("task.verify")
 def _verify(layout, payload, actor):
-    """Idempotent by digest+outcome, and a replay always finishes the transition (R-08, same shape as task.approve)."""
+    """Idempotent by digest+outcome, and a replay always finishes the transition (same shape as task.approve)."""
     t = tasks_mod.load(layout, payload["task_id"])
     v = t.delivery.verification if t.delivery else None
     already = bool(v and v.digest == payload["digest"] and v.ok == bool(payload.get("ok", True)))
@@ -321,7 +321,7 @@ def _verify(layout, payload, actor):
 
 @handler("task.review")
 def _review(layout, payload, actor):
-    """Idempotent by digest+role+verdict, and a replay always finishes the transition (R-08, same shape as
+    """Idempotent by digest+role+verdict, and a replay always finishes the transition (same shape as
     task.approve)."""
     t = tasks_mod.load(layout, payload["task_id"])
     already = bool(t.delivery and any(r.digest == payload["digest"] and r.role == payload["role"]
@@ -345,7 +345,8 @@ def _gate_ack(layout, payload, actor):
 
 @handler("gate.set")
 def _gate_set(layout, payload, actor):
-    gates_mod.set_status(layout, payload["gate_id"], payload["status"], payload.get("evidence", []), actor)
+    gates_mod.set_status(layout, payload["gate_id"], payload["status"], payload.get("evidence", []), actor,
+                         command_id=payload.get("_id"))
     return {}
 
 
@@ -448,7 +449,7 @@ def _agent_extend(layout, payload, actor):
             tasks_mod.log(layout, "job_extend_deduped", actor, task=rec.get("task_id"), attempt=attempt_id,
                           seconds=seconds)
             return {"skipped": "already extended", "deadline": deadline}
-    # RF-32: an Extend whose result would push the job's total duration (its own resolved cap, section 4.2,
+    # RF-32: an Extend whose result would push the job's total duration (its own resolved cap,
     # plus every extension granted including this one) past the lane's resolved ceiling is refused, naming the
     # ceiling -- a clamp would report success for a request it did not grant. Measured from the job's own
     # `spec["timeout_s"]` (the cap `timeout_s` is relative to at launch, `adapters.process.submit`) and the
@@ -595,7 +596,7 @@ def _system_shutdown_cancel(layout, payload, actor):
 
 
 def _open_job_command_issue(layout: Layout, cmd: dict) -> None:
-    """A failed command with no interactive submitter (R-19): the job that queued it has already finished and
+    """A failed command with no interactive submitter: the job that queued it has already finished and
     moved on to its own result, so nothing short of an owner item names the command and its error. Deduped like
     every other escalation issue, by the task (or, with none, the command kind) and a signature of the error."""
     from . import escalation
@@ -643,7 +644,7 @@ def apply_all(layout: Layout, actor_override: str | None = None) -> list[dict]:
             if not isinstance(cmd.get("payload") or {}, dict):
                 raise ValueError(f"a command envelope's payload must be an object, not {type(cmd.get('payload')).__name__}")
         except (OSError, ValueError) as exc:
-            # The envelope itself is rejected, not one handler's work inside it (R-02): quarantine the file with
+            # The envelope itself is rejected, not one handler's work inside it: quarantine the file with
             # its bytes intact, so the owner can see what a plugin or a hand-edit actually wrote, and move on —
             # one bad file must not stop every command queued behind it, loop.pause among them. `raw` is read as
             # bytes before any UTF-8 decode is attempted (F9), so a file that is not valid UTF-8 is quarantined
@@ -670,7 +671,7 @@ def apply_all(layout: Layout, actor_override: str | None = None) -> list[dict]:
             tasks_mod.log(layout, "command", cmd.get("actor", "cli"), kind=cmd.get("kind"), id=cmd.get("id"),
                           ok=cmd["ok"], error=cmd.get("error"))
         if not cmd["ok"] and (cmd.get("submitted_by") or {}).get("kind") == "job":
-            # The job that queued this is already gone - nobody but an owner item is watching the result (R-19).
+            # The job that queued this is already gone - nobody but an owner item is watching the result.
             _open_job_command_issue(layout, cmd)
         atomic_json(layout.commands_applied / p.name, cmd)
         try:

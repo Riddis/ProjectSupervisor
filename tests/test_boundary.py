@@ -67,7 +67,7 @@ def test_g1a_refuses_imports_of_project_or_plugin_code(tmp_path, code, module):
     "from builtins import __import__ as imp\nimp('plugins.bench')\n",
 ])
 def test_g1a_sees_dynamic_imports_however_the_loader_is_named(tmp_path, code):
-    """Review of 1.9.0 (P2): an alias of import_module (`as load`, an assignment, getattr, partial) escaped G1a."""
+    """An alias of import_module (`as load`, an assignment, getattr, partial) escaped G1a."""
     found, _ = rules(framework(tmp_path, {"supervisor/mod.py": code}))
     assert any(r == "G1a" and p == "supervisor/mod.py" for r, p, _ in found), found
 
@@ -82,7 +82,7 @@ def test_g1a_sees_dynamic_imports_however_the_loader_is_named(tmp_path, code):
     ("import importlib\na = importlib.import_module\nb = a\na = b\nb('plugins.bench')\n", "dynamic import"),
 ])
 def test_g1a_alias_analysis_ends_on_rebinding_and_cycles(tmp_path, code, expected):
-    """Review of 1.9.0, second round (P2): a name rebound to different loaders never let the alias fixpoint settle.
+    """A name rebound to different loaders never let the alias fixpoint settle.
     A name that may be any of several loaders is judged as all of them: a path loader among them means a literal
     argument proves nothing, so the call is allowed only in a listed loader file."""
     report = boundary.check(framework(tmp_path, {"supervisor/mod.py": code}), user_names=[])
@@ -165,6 +165,45 @@ def test_g1b_exceptions_are_explicit_per_file(tmp_path):
     assert [(r, p) for r, p, _ in found if r == "G1b"] == [("G1b", "supervisor/b.py")]
 
 
+def test_g1b_a_file_that_cannot_be_decoded_is_a_violation_not_a_skip(tmp_path):
+    """A file in an encoding other than UTF-8 used to be silently skipped by every rule that reads file
+    contents, so a script saved as UTF-16 (PowerShell's own default) and carrying a real host and a drive
+    path, both of which G1b refuses in an ordinary text file, passed the check unseen."""
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"})
+    payload = "RENDER = 'https://render.mycompany.io/api'\nSHARE = 'D:\\\\Repos\\\\Project'\n"
+    (root / "supervisor" / "other.ps1").write_bytes(payload.encode("utf-16"))
+    _, report = rules(root)
+    assert any(f.rule == "G1b" and "decoded" in f.detail for f in report.violations), report.violations
+
+
+def test_g1b_an_undecodable_file_is_allowed_the_same_explicit_way_as_any_other_hit(tmp_path):
+    """Every other G1b hit can be excused by a `[[literals.allowed]]` entry naming the file and the text; the
+    decode finding was appended with no such check, so the first package file that legitimately cannot be UTF-8
+    (the suffix list includes extensionless names) could only be excused by editing the rule. The finding
+    reports the text an entry has to name, so the exception is written the same way as all the others."""
+    cfg = BASE_CONFIG + '\n[[literals.allowed]]\nfile = "supervisor/listed.bin.txt"\ntext = "<undecodable>"\n'
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"}, config=cfg)
+    payload = "SHARE = 'D:\\\\Repos\\\\Project'\n".encode("utf-16")
+    (root / "supervisor" / "listed.bin.txt").write_bytes(payload)
+    (root / "supervisor" / "unlisted.bin.txt").write_bytes(payload)
+    _, report = rules(root)
+    decode = [f for f in report.violations if "decoded" in f.detail]
+    assert [f.path for f in decode] == ["supervisor/unlisted.bin.txt"], report.violations
+    assert decode[0].text == "<undecodable>"
+
+
+def test_g1b_an_undecodable_py_file_is_flagged_not_a_crash(tmp_path):
+    """G1a's own `ast.parse(p.read_text(...))` used to let `UnicodeDecodeError` propagate out of `check()`
+    uncaught (it only catches `SyntaxError`), aborting the whole gate before G1b's own undecodable-file finding
+    ever ran - on a `.py` file, the most common kind under the package."""
+    root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"})
+    payload = "RENDER = 'https://render.mycompany.io/api'\n"
+    (root / "supervisor" / "other.py").write_bytes(payload.encode("utf-16"))
+    _, report = rules(root)                                   # must not raise
+    assert any(f.rule == "G1b" and f.path == "supervisor/other.py" and "decoded" in f.detail
+              for f in report.violations), report.violations
+
+
 # ---------------------------------------------------------------- G1c
 
 def test_g1c_refuses_vendor_names_outside_the_listed_files(tmp_path):
@@ -184,6 +223,18 @@ def test_g1c_does_not_match_inside_other_words_and_reports_stale_entries(tmp_pat
     assert any("supervisor/adapters/claude_cli.py" in n and "remove it" in n for n in report.notes)
 
 
+# The framework's own `boundary.toml` vendor list, injected here as a parameter rather than read off this
+# machine's own installed tools: the current model-family names it must carry, one case per name so a single
+# still-missing name fails on its own instead of being hidden inside one combined assertion.
+CURRENT_MODEL_NAMES = ["grok", "gemma", "phi", "kimi", "glm", "fable"]
+
+
+@pytest.mark.parametrize("name", CURRENT_MODEL_NAMES)
+def test_g1c_vendor_terms_carry_current_model_names(name):
+    terms = {t.lower() for t in boundary.load_config(REPO)["vendor"]["terms"]}
+    assert name in terms, f"{name!r} is a current model name the vendor term list does not carry"
+
+
 # ---------------------------------------------------------------- evidence, CLI, the framework itself
 
 def test_module_entry_point_exit_codes(tmp_path):
@@ -200,7 +251,7 @@ def test_module_entry_point_exit_codes(tmp_path):
 
 
 def test_a_root_without_the_package_cannot_pass(tmp_path):
-    """Review of 1.9.0 (P2): `--root` at a folder with boundary.toml but no supervisor/ scanned nothing and said OK."""
+    """`--root` at a folder with boundary.toml but no supervisor/ scanned nothing and said OK."""
     empty = tmp_path / "elsewhere"
     empty.mkdir()
     (empty / "boundary.toml").write_text(BASE_CONFIG, encoding="utf-8")
@@ -215,14 +266,14 @@ def test_the_framework_package_passes_its_own_boundary_check():
     """G1a-c against this repository's own baseline. G1d (project information) runs here with an injected, empty
     word list -- its own machine-dependent self-check, with the real local file, is
     test_boundary_project_info.py::test_the_framework_repository_holds_no_project_information, which skips cleanly
-    when a machine has no such file (R-27/F21: this test must not)."""
+    when a machine has no such file (this test must not)."""
     report = boundary.check(REPO, user_names=[], terms={}, allowed={})
     assert report.ok, "\n".join(str(f) for f in report.violations)
     assert report.notes == [], report.notes
 
 
 def test_the_self_check_never_reads_the_machines_real_project_terms_file(monkeypatch):
-    """R-27/F21: the self-check above must pass on a machine with no local project-terms file, and must not depend
+    """The self-check above must pass on a machine with no local project-terms file, and must not depend
     on whatever words a contributor's own file happens to list. Prove it by making the real loaders explode: the
     self-check must still pass, because it hands G1d its own injected (empty) word list instead of falling through
     to `boundary.check`'s load-from-home-directory sentinel."""

@@ -1,4 +1,4 @@
-import pathlib, shutil, sys
+import pathlib, sys
 sys.dont_write_bytecode = True   # bytecode from the Linux dev VM must never be reused on Windows (and vice versa)
 import os, tempfile
 os.environ.setdefault("SUPERVISOR_UPDATE_CHECK", "0")   # no origin fetches (network, git subprocesses) from the suite
@@ -48,7 +48,7 @@ def _no_real_capacity_rpc(request, monkeypatch):
     monkeypatch.setattr(up, "poll_codex", unavailable)
 
 
-# ---- no real model client, ever (independent review of 1.6.0, finding 2)
+# ---- no real model client, ever
 
 _MODEL_CLIENTS = {"claude", "codex"}
 _HARMLESS_FLAGS = {"--version", "-v", "--help", "-h"}

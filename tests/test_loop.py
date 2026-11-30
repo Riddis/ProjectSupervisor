@@ -1,7 +1,7 @@
-import json, os, subprocess, sys, time
+import json, sys, time
 import pytest
 
-from supervisor import commands, diagnosis, inbox, jobs, runtime, store, tasks, testing
+from supervisor import commands, diagnosis, inbox, jobs, runtime, tasks, testing
 from supervisor.adapters import python as pyad
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
@@ -71,16 +71,37 @@ def test_python_graph_completes_in_order(layout):
 
 def test_crash_before_submit_redispatches_same_attempt(layout):
     ptask(layout, "A")
-    sup = Supervisor(layout, sleep_s=0)
+    Supervisor(layout, sleep_s=0)
     task = tasks.load(layout, "A")
     from supervisor.adapters import REGISTRY
     spec = REGISTRY["python"].prepare(layout, task, "A.a1")
     jobs.prepare(layout, "A", "A.a1", "python", spec)          # crash here: record exists, nothing launched
     Supervisor(layout, sleep_s=0).once()                       # restart
-    recs = jobs.for_task(layout, "A")       # R-23: COMPLETE now, so the record may have moved to the archive
+    recs = jobs.for_task(layout, "A")       # COMPLETE now, so the record may have moved to the archive
     assert [r["attempt_id"] for r in recs] == ["A.a1"]
     assert recs[0]["phase"] == "DONE"
     assert tasks.load(layout, "A").status == TaskStatus.COMPLETE
+
+
+def test_a_crash_before_a_prepare_failure_s_own_done_write_recovers_the_real_error(layout):
+    """`ad.prepare()` raising leaves a stub spec with no `run_dir` (`Supervisor.dispatch`'s own except branch)
+    and a PREPARED record carrying the real error and `failed_stage: "prepare"`, written before `ingest()` ever
+    moves it on to DONE - a crash in that exact window (the same shape `test_crash_before_submit_redispatches_
+    same_attempt` above exercises for a launched job) leaves `reconcile()` to find it here again on restart.
+    `launch()` must not ask `recover()` to make sense of a spec `prepare()` never finished building."""
+    ptask(layout, "A")
+    stub = {"adapter": "python", "task_id": "A", "attempt_id": "A.a1", "kind": "delivery"}
+    jobs.prepare(layout, "A", "A.a1", "python", stub)
+    jobs.set_phase(layout, "A.a1", "PREPARED",
+                   error="adapter python.prepare() raised RuntimeError: disk full", failed_stage="prepare")
+    # "crash" here: `_adapter_failed`'s own write landed; `ingest()`'s later DONE write never ran
+    Supervisor(layout, sleep_s=0).once()                        # restart: reconcile() finds the PREPARED record
+    rec = jobs.resolve(layout, "A.a1")
+    assert rec["phase"] == "DONE"
+    t = tasks.load(layout, "A")
+    detail = t.delivery.verification.detail or ""
+    assert "disk full" in detail
+    assert "KeyError" not in detail
 
 
 def test_crash_after_submit_adopts_live_child(layout):
@@ -95,7 +116,7 @@ def test_crash_after_submit_adopts_live_child(layout):
     deadline = time.time() + 10
     while time.time() < deadline and jobs.resolve(layout, job_id)["phase"] != "DONE":
         sup2.once(); time.sleep(0.2)
-    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # R-23: COMPLETE now, maybe archived
+    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # COMPLETE now, maybe archived
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
     assert len(jobs.for_task(layout, "P")) == 1
 
@@ -108,7 +129,7 @@ def test_crash_after_result_before_done_ingests_without_rerun(layout):
     time.sleep(1.5)                                              # child finished, result.json written, record still SUBMITTED
     assert (layout.root / "P.txt").exists()
     Supervisor(layout, sleep_s=0).once()
-    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # R-23: COMPLETE now, maybe archived
+    assert jobs.resolve(layout, job_id)["phase"] == "DONE"          # COMPLETE now, maybe archived
     assert len(jobs.for_task(layout, "P")) == 1
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
 
@@ -162,7 +183,7 @@ def test_pause_stops_dispatch_and_resume_restarts(layout):
 
 
 def test_dispatch_under_pause_leaves_a_failed_tasks_status_alone_across_several_turns(layout):
-    """2.7.0 review, P3-2 (observed, pre-existing): `launch()` called `_ensure_in_progress()` before the one
+    """Observed, pre-existing: `launch()` called `_ensure_in_progress()` before the one
     gate (`gate.check`), so a FAILED task whose only queued job the gate then refuses (PAUSE: "decision is
     PAUSE") was still flipped to IN_PROGRESS at prepare time even though nothing launched. The status must
     stay FAILED while every launch is refused, across several paused turns, and only move once the decision
@@ -228,7 +249,7 @@ def test_direct_command_when_no_loop(layout):
 
 def test_crash_between_submit_and_submitted_record_adopts_not_duplicates(layout, monkeypatch):
     proc_task(layout, "P", seconds=1.5)
-    sup = Supervisor(layout, sleep_s=0)
+    Supervisor(layout, sleep_s=0)
     task = tasks.load(layout, "P")
     from supervisor.adapters import REGISTRY
     spec = REGISTRY["process"].prepare(layout, task, "P.a1")
@@ -245,7 +266,7 @@ def test_crash_between_submit_and_submitted_record_adopts_not_duplicates(layout,
     while time.time() < deadline and jobs.resolve(layout, "P.a1")["phase"] != "DONE":
         sup2.once(); time.sleep(0.2)
     assert tasks.load(layout, "P").status == TaskStatus.COMPLETE
-    assert len(jobs.for_task(layout, "P")) == 1    # R-23: COMPLETE now, maybe archived; no duplicate either way
+    assert len(jobs.for_task(layout, "P")) == 1    # COMPLETE now, maybe archived; no duplicate either way
 
 
 def test_command_not_reapplied_after_crash_between_handler_and_ack(layout, monkeypatch):
@@ -344,7 +365,7 @@ def test_recover_does_not_relaunch_a_child_that_finished_during_the_scan(layout,
 
 
 def test_one_unreadable_task_file_does_not_stop_the_loop(layout):
-    """R-02: a task file that does not parse must not raise on every turn. A healthy task next to it keeps
+    """a task file that does not parse must not raise on every turn. A healthy task next to it keeps
     running, the task pages render instead of 500ing, the broken file shows as such, and exactly one owner item
     names it — it is not re-opened on every later load."""
     ptask(layout, "A"); ptask(layout, "B", deps=["A"])
@@ -422,7 +443,7 @@ def test_result_for_a_task_whose_file_turned_unreadable_while_its_job_ran_closes
 
 
 def test_diagnosis_result_for_a_task_whose_file_turned_unreadable_closes_the_record(layout):
-    """F7 (round 2 of 2.6.1's review): `launch()` and `ingest()` both skip `_ensure_in_progress()` for a
+    """`launch()` and `ingest()` both skip `_ensure_in_progress()` for a
     diagnosis-kind record, so F1's two catches never run for it; `diagnosis.ingest()` then loaded the task
     itself with no guard. A diagnosis job that corrupts its own task file before returning its result must
     still close the record with that result, not raise past once() - the turn goes on and a healthy task
@@ -482,7 +503,7 @@ def test_prepared_diagnosis_record_then_the_task_file_breaks_before_launch_does_
 
 
 def test_malformed_command_file_is_quarantined_and_later_commands_still_apply(layout):
-    """R-02: a command file whose JSON parses but is not an object must not stop every command queued behind it
+    """a command file whose JSON parses but is not an object must not stop every command queued behind it
     in the same turn, `loop.pause` included."""
     ptask(layout, "A")
     layout.commands.mkdir(parents=True, exist_ok=True)
@@ -507,8 +528,8 @@ def test_malformed_command_file_is_quarantined_and_later_commands_still_apply(la
     ("list_kind", '{"kind":["loop.pause"]}'),
 ])
 def test_command_envelope_with_wrong_typed_kind_or_payload_is_quarantined_and_later_commands_still_apply(layout, name, raw):
-    """F2 (round-1 review of 2.6.1, finding F2): a command file that *is* a JSON object but whose `kind` or
-    `payload` has the wrong type raises past the per-file guard R-02 added (`isinstance(cmd, dict)` only) -
+    """A command file that *is* a JSON object but whose `kind` or
+    `payload` has the wrong type raises past the per-file guard (`isinstance(cmd, dict)` only) -
     `payload="x"` and `payload=["a","b"]` raise `ValueError` in `dict(payload, ...)`, `kind=["loop.pause"]` raises
     `TypeError` in `HANDLERS.get([...])` - so the file is never quarantined and a `loop.pause` queued behind it
     never applies."""
@@ -533,7 +554,7 @@ def test_command_envelope_with_wrong_typed_kind_or_payload_is_quarantined_and_la
 
 
 def test_directory_named_like_a_command_file_is_reported_once_and_the_loop_runs_on(layout):
-    """F8 (round-3 review of 2.6.1, probe i5): a directory named like a command file must not stop every
+    """A directory named like a command file must not stop every
     command queued behind it. `apply_all()` called `Path.unlink()` on the lookalike after the per-file guard
     already caught the read failure, which raises again (PermissionError on Windows, IsADirectoryError on
     POSIX) uncaught, so the turn fails every time and the loop reaches BLOCKED after five errors with the
@@ -553,7 +574,7 @@ def test_directory_named_like_a_command_file_is_reported_once_and_the_loop_runs_
 
 
 def test_command_file_with_non_utf8_bytes_is_quarantined_with_its_bytes_intact(layout):
-    """F9 (round-3 review of 2.6.1, probe i4): `apply_all()` only captured `raw` after a successful
+    """`apply_all()` only captured `raw` after a successful
     `read_text(encoding="utf-8")`, so a file whose bytes are not valid UTF-8 never reached the quarantine copy
     even though the loop stayed healthy and the `loop.pause` queued behind it still applied."""
     ptask(layout, "A")
@@ -598,7 +619,7 @@ def test_lost_job_record_does_not_reuse_its_id_or_run_dir(layout):
 
 
 def test_overview_and_agents_pages_never_touch_an_unreadable_job_record(layout):
-    """R-03: `open_records` (every Overview and Agents GET) must only read the jobs folder, never write or
+    """`open_records` (every Overview and Agents GET) must only read the jobs folder, never write or
     delete under it, however broken a record is."""
     ptask(layout, "A")
     sup = Supervisor(layout, sleep_s=0)
@@ -633,7 +654,7 @@ def test_a_task_written_before_the_counter_existed_still_gets_the_right_next_num
 
 
 def test_dispatch_refuses_a_run_directory_that_already_exists(layout):
-    """R-03: a job id must never be used a second time while its old run directory is still there."""
+    """a job id must never be used a second time while its old run directory is still there."""
     ptask(layout, "A")
     sup = Supervisor(layout, sleep_s=0)
     runtime.set_decision(layout, "PAUSE", "test")
@@ -648,10 +669,10 @@ def test_dispatch_refuses_a_run_directory_that_already_exists(layout):
     assert (stray / "marker.txt").exists()     # the stray directory was not touched
 
 
-# ------------------------------------------------------------------ R-04: cancel retires jobs
+# ------------------------------------------------------------------ cancel retires jobs
 
 def test_cancelled_tasks_queued_job_never_launches_on_resume(layout):
-    """R-04: `tasks.set_status` changes only the status; `reconcile` launches every PREPARED record regardless;
+    """`tasks.set_status` changes only the status; `reconcile` launches every PREPARED record regardless;
     `gate.check` has no terminal-status test. A job queued while paused must not run once the task is
     cancelled and the loop resumes."""
     ptask(layout, "A")
@@ -671,7 +692,7 @@ def test_cancelled_tasks_queued_job_never_launches_on_resume(layout):
 
 
 def test_cancel_terminates_a_running_job_and_its_late_result_changes_nothing(layout):
-    """R-04: a running job is not stopped by cancelling its task, and a late result for a terminal task must not
+    """a running job is not stopped by cancelling its task, and a late result for a terminal task must not
     record a delivery or a verification."""
     proc_task(layout, "P", seconds=20)
     sup = Supervisor(layout, sleep_s=0)
@@ -682,7 +703,7 @@ def test_cancel_terminates_a_running_job_and_its_late_result_changes_nothing(lay
     commands.submit(layout, "task.set_status", {"task_id": "P", "status": "CANCELLED", "note": "owner cancel"},
                     actor="owner")
     commands.apply_all(layout)
-    closed = jobs.resolve(layout, rec["attempt_id"])   # R-23: CANCELLED is terminal, so this may be archived
+    closed = jobs.resolve(layout, rec["attempt_id"])   # CANCELLED is terminal, so this may be archived
     assert closed["phase"] == "DONE"
     assert closed["result"] == "CANCELLED"
     time.sleep(0.5)
@@ -695,7 +716,7 @@ def test_cancel_terminates_a_running_job_and_its_late_result_changes_nothing(lay
 
 
 def test_cancel_through_an_inbox_decision_also_retires_jobs(layout):
-    """R-04: `inbox.apply_decision` cancels a task the same way `task.set_status` does; its CANCEL answer must
+    """`inbox.apply_decision` cancels a task the same way `task.set_status` does; its CANCEL answer must
     retire jobs too."""
     ptask(layout, "A")
     sup = Supervisor(layout, sleep_s=0)
@@ -713,7 +734,7 @@ def test_cancel_through_an_inbox_decision_also_retires_jobs(layout):
 
 
 def test_cancel_then_reopen_then_dispatch_gives_the_new_job_its_own_id(layout):
-    """R-04: cancelling and reopening a task must leave its old job closed, and the next dispatch must get a
+    """cancelling and reopening a task must leave its old job closed, and the next dispatch must get a
     distinct id rather than reuse or revive the cancelled one."""
     ptask(layout, "A")
     sup = Supervisor(layout, sleep_s=0)
@@ -728,13 +749,13 @@ def test_cancel_then_reopen_then_dispatch_gives_the_new_job_its_own_id(layout):
     assert tasks.load(layout, "A").status == TaskStatus.NOT_STARTED
     new = sup.dispatch(tasks.load(layout, "A"), "python")["attempt_id"]
     assert new != old
-    old_rec = jobs.resolve(layout, old)   # R-23: belonged to the now-closed CANCELLED episode, may be archived
+    old_rec = jobs.resolve(layout, old)   # belonged to the now-closed CANCELLED episode, may be archived
     assert old_rec["phase"] == "DONE"
     assert old_rec["result"] == "CANCELLED"
 
 
 def test_gate_refuses_every_job_kind_for_a_terminal_task(layout):
-    """R-04: `gate.check` has no terminal-status test today; a late-arriving record of any kind must never
+    """`gate.check` has no terminal-status test today; a late-arriving record of any kind must never
     launch against a task that is already CANCELLED or COMPLETE."""
     from supervisor import gate
     ptask(layout, "A")

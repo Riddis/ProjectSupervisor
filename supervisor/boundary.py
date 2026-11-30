@@ -38,6 +38,9 @@ TEMPLATE = "supervisor/template/"
 TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json", ".bat", ".ps1",
                  ".sh", ".cfg", ".ini", ""}
 SKIP_DIRS = {"__pycache__"}
+# What a G1b decode finding reports as its text, so a file that legitimately cannot be UTF-8 is excused by an
+# ordinary `[[literals.allowed]]` entry naming this exact string, the same as any other excused finding text.
+UNDECODABLE = "<undecodable>"
 
 DRIVE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:(?:\\\\|\\|/)[^\s'\"`<>|*?)\]]*")
 HOME_PATH = re.compile(r"(?:/home/|/Users/|[\\/]Users[\\/]+)([A-Za-z0-9][A-Za-z0-9._-]*)")
@@ -216,6 +219,8 @@ def check_imports(root: Path, files: list[Path], cfg: dict) -> list[Finding]:
         except SyntaxError as exc:
             out.append(Finding("G1a", rel, exc.lineno or 0, "", f"cannot be parsed ({exc.msg})"))
             continue
+        except UnicodeDecodeError:
+            continue   # G1b reports this file (every rule reading file contents hits the same decode failure)
         for line, module, how in _import_targets(tree, rel in loaders):
             if not module:
                 out.append(Finding("G1a", rel, line, "", how))
@@ -265,7 +270,17 @@ def check_literals(root: Path, files: list[Path], cfg: dict, user_names: list[st
         rel = _rel(root, p)
         try:
             text = p.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
+        except OSError:
+            continue
+        except UnicodeDecodeError:
+            # A file in an unexpected encoding (UTF-16, a stray Latin-1 byte, …) used to pass unseen: the one
+            # place left that could carry a drive path or a real host and never be read. It cannot be
+            # line-scanned, so it is flagged once here rather than silently skipped by every rule that reads
+            # file contents — and excused the same explicit way as any other G1b hit, since the suffix list
+            # takes extensionless names and the package may one day ship a file that is genuinely not text.
+            if not _allowed_literal(cfg, rel, UNDECODABLE):
+                out.append(Finding("G1b", rel, 0, UNDECODABLE,
+                                   "cannot be decoded as UTF-8 (wrong or mixed encoding)"))
             continue
         for no, line in enumerate(text.splitlines(), 1):
             hits: list[tuple[str, str]] = []
@@ -428,7 +443,7 @@ def _declared_name(text: str) -> str | None:
 def _archive_distribution(archive: Path) -> str | None:
     """The distribution an archive is, or None: a wheel (`<dist>-<version>[-<build>]-<py>-<abi>-<platform>.whl`) or
     an sdist (`<dist>-<version>.tar.gz`) whose file name and own metadata (the wheel's `*.dist-info/METADATA`, the
-    sdist's `<top>/PKG-INFO`) both name it (review 2.0.0 R1: a name that only began like it was enough)."""
+    sdist's `<top>/PKG-INFO`) both name it (a name that only began like it was enough)."""
     import tarfile
     import zipfile
     name = archive.name
@@ -473,7 +488,7 @@ def _allowed_here(scope: tuple[str, str] | None, rel: str, allowed: dict[str, li
     """The words a project allows in this file: its package's own name, inside `packages/<distribution>/` at the top
     of the git repository the file is in, or in that distribution's own wheel or sdist. Nothing else: not a
     lookalike path deeper in the tree, a folder named like the package elsewhere, a folder outside git, or an
-    archive whose file name or metadata names another distribution (review 2.0.0 R1). The catalog index
+    archive whose file name or metadata names another distribution. The catalog index
     (`plugins-catalog/index.yaml`) is not decided here: `_catalog_path` and `_catalog_line_distributions` scope its
     allowance per entry, per line, because the allowance is for the words allowed to
     that entry's own distribution - one set for the whole file would let one listed package's word sit unflagged
@@ -504,7 +519,7 @@ def _catalog_line_distributions(lines: list[str]) -> list[str | None]:
     "that entry's own distribution"), for every line of that entry - including
     `identity`, read before `distribution` in the schema's own key order - or None for a line outside any entry, or
     inside one that names none. A line-based approximation, not a YAML parse (G1d stays standard library only), and
-    never wider than that rule: a word belongs to one entry only, by that entry's own `distribution:` line,
+    never wider than this: a word belongs to one entry only, by that entry's own `distribution:` line,
     wherever in the entry it is read from."""
     starts = [i for i, line in enumerate(lines) if _CATALOG_ENTRY_START.match(line)]
     spans = list(zip(starts, starts[1:] + [len(lines)]))
@@ -559,10 +574,10 @@ def _members(target: Path):
     else every file but caches), a wheel or zip, or a tar archive (an sdist). `label` is the display name used in a
     Finding, archive-prefixed (`archive-name!member/path`) for a wheel or tar; `real path` is the member's actual
     path, used to decide whether a package allowance applies, and never carries that display prefix — an ordinary
-    folder's member is never relabelled, so a directory named with a literal `!` cannot be mistaken for one (review
-    2.0.0 R1, F2). Bytes are None when the file cannot be read. A tar's symbolic- or hard-link member is never
+    folder's member is never relabelled, so a directory named with a literal `!` cannot be mistaken for one.
+    Bytes are None when the file cannot be read. A tar's symbolic- or hard-link member is never
     followed or extracted: its name is scanned like any other member's, and its target is scanned as that member's
-    one line of published metadata (review 2.0.0 R2, F4)."""
+    one line of published metadata."""
     import tarfile
     import zipfile
     if target.is_dir():

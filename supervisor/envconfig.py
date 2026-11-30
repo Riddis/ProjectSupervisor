@@ -1,4 +1,4 @@
-"""The declared job environment (R-24): a process job's subprocess starts from an
+"""The declared job environment: a process job's subprocess starts from an
 allow-listed base plus its lane's own additions, never from the loop's whole environment
 (`os.environ`, `adapters/process.py` before this module) — a deny-list is wrong by default, because every new
 vendor variable would leak into every lane until someone noticed and added it to a list. An allow-list fails
@@ -34,7 +34,7 @@ from .paths import Layout
 # `PYTHONIOENCODING`; a Python install's own user site-packages/cache resolution needs `APPDATA`/
 # `LOCALAPPDATA` on Windows), so narrowing a process job to less than that would be a worse regression than
 # this release's own fix. An upgrading project that already relies on something outside even this widened set
-# still names it once, in its own `env.base` (see the release doc's upgrade note, 2.8.0 step 12).
+# still names it once, in its own `env.base` (see the CHANGELOG's upgrade note for this widening).
 DEFAULT_BASE: tuple[str, ...] = ("PATH", "SystemRoot", "ComSpec", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG",
                                 "LC_ALL", "TZ", "PYTHONHASHSEED", "PYTHONPATH", "PYTHONIOENCODING", "APPDATA",
                                 "LOCALAPPDATA", "PATHEXT", "SystemDrive", "windir", "NUMBER_OF_PROCESSORS")

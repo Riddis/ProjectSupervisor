@@ -1,4 +1,4 @@
-"""Hook contracts (phase 2 step 7): the reference plugin (examples/reference_plugin/reference), copied into a
+"""Hook contracts: the reference plugin (examples/reference_plugin/reference), copied into a
 temporary project and loaded through the real loader as a project would, uses every registry hook through
 supervisor.plugin only. Each hook's contract is checked through it, and a hook added to plugin.Registry without a check
 here fails test_every_documented_hook_is_exercised."""

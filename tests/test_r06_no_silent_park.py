@@ -1,4 +1,4 @@
-"""R-06: an owner answer that is not one of a decision item's three keywords (REQUEUE/CANCEL/DEFER) must not park
+"""an owner answer that is not one of a decision item's three keywords (REQUEUE/CANCEL/DEFER) must not park
 the task with nothing watching it; an idle alert must name every non-terminal task waiting, not only three
 statuses, and must not fire for a task the owner is deliberately holding; a review that cannot be dispatched for
 capacity must leave a reason behind, not fail silently."""

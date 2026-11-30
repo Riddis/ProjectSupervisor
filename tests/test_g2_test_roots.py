@@ -1,4 +1,4 @@
-"""2.4.0 G2: a declared command's `cwd` must lie inside the task's own `test_roots`, and the interpreter is chosen
+"""A declared command's `cwd` must lie inside the task's own `test_roots`, and the interpreter is chosen
 by the verifier (that directory's `.venv` if it has one, else the supervisor's own) — never by what the command's
 own argv[0] spells. Invented directories throughout: "widget-lib" is not a real project."""
 import os
@@ -37,7 +37,7 @@ def test_a_cwd_outside_test_roots_is_refused_and_never_run(layout, tmp_path):
     outside = tmp_path.parent / "not-allowed"
     outside.mkdir(exist_ok=True)
     marker = outside / "ran.txt"
-    command = f"{sys.executable} -m pytest --version"       # an allowed command; only its cwd is the problem
+    command = f"{sys.executable} -m ruff check ."            # an allowed command; only its cwd is the problem
     ok, results = verify.run_declared_tests(layout.root, [{"command": command, "cwd": str(outside)}], roots=())
     assert ok is False
     assert "test_roots" in results[0]["error"]
@@ -80,8 +80,8 @@ def test_brief_states_the_project_root_only_rule_when_test_roots_is_empty(layout
 
 
 def test_no_cwd_runs_under_the_supervisors_own_interpreter_even_when_the_root_has_a_venv(layout, monkeypatch):
-    """Ruling §3, resolution step 1: "No `cwd` in the entry -> cwd = root, interpreter sys.executable. Unchanged
-    from today." A project root that owns its own `.venv` must not change which interpreter an entry without
+    """The resolution rule for an entry with no `cwd`: cwd = the root, interpreter `sys.executable` — unchanged
+    by this release. A project root that owns its own `.venv` must not change which interpreter an entry without
     `cwd` runs under (the worktree's own `_cwd_interpreter()` test above only exercises a bare directory)."""
     venv_py = layout.root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     venv_py.parent.mkdir(parents=True)
@@ -110,7 +110,7 @@ def test_a_contract_check_without_cwd_also_runs_under_the_supervisors_own_interp
 
     def fake_run(argv, **kw):
         calls.append(list(argv))
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="1 passed in 0.00s\n", stderr="")
     monkeypatch.setattr(verify.subprocess, "run", fake_run)
 
     outcome = verify.verify(layout, task, [], checks=[c.model_dump() for c in task.checks])

@@ -6,7 +6,7 @@ loop - same pid/create_time handle and result.json contract as every other `proc
 (`gpu = True`): only one GPU-bound lane runs at a time, serialised by `limits.max_resource_jobs` against the job
 record's own `gpu` flag (routing.yaml's `resources.<name>.single_job` is not read).
 
-Ported from a project-local extension of the same shape (boundary plan phase 5, step 4: the model store's drive
+Ported from a project-local extension of the same shape (the model store's drive
 is an optional `models_store_drive` key, never assumed to be a particular drive, and there is no default model -
 a task's job or the `plugins.local_llm` section must name one). Import only `supervisor.plugin` and
 `supervisor.testing` (in tests); register only inside setup()."""
@@ -87,7 +87,7 @@ class LocalLlmAdapter(plugin.ProcessAdapter):
         return super().submit(spec)
 
     def env(self, spec: dict) -> dict:
-        """The declared base (R-24): `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
+        """The declared base: `_worker.py` takes `base_url`/`model`/`prompt`/`schema` from `request.json`,
         never from its own environment, so this lane needs nothing beyond `ProcessAdapter`'s default. A project
         whose Ollama needs something unusual (a proxy, a non-default `OLLAMA_MODELS`) names it under
         `env.lanes.local_llm.add`/`.secrets` in `config/routing.yaml`, keyed by this adapter's own `name` -
@@ -166,8 +166,6 @@ def _manifest_paths(store: Path, alias: str) -> list[Path]:
 
 
 def check_ollama(layout: plugin.Layout) -> plugin.Check:
-    import requests
-
     try:
         cfg = local_llm_config(layout)
     except plugin.PluginError as exc:

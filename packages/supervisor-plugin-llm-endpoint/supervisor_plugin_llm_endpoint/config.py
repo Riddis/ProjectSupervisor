@@ -6,7 +6,7 @@ argv assumes a project. `base_url` defaults to `llama.cpp`'s own documented loop
 not a project's); a project that runs a different endpoint, or more than one profile, overrides it entirely.
 `argv` has no default: the server command line (binary path, model path, tensor split, `--n-cpu-moe`, context
 length, ...) is a project's own measured values, never guessed here. Unlike the framework's single-card
-GPU-locked lanes, this one has no `vram_device` selector: the design's whole point is a model split by layer
+GPU-locked lanes, this one has no `vram_device` selector: this lane's whole point is a model split by layer
 across every configured card, so the adapter's preflight (`resources.gpu.devices`) checks every one of them
 against its own floor, not a single chosen one.
 
@@ -17,7 +17,7 @@ a project serving plain English prose may raise it.
 
 `defer_budget_s`: after this many continuous seconds of deferral the adapter raises
 one idempotent owner inbox item naming what the adapter last gave as the reason, and keeps deferring - "Silence
-is not a report". 7200 (two hours) is the design's own default; a project may lower it for a faster heads-up.
+is not a report". 7200 (two hours) is the default here; a project may lower it for a faster heads-up.
 A float, not an int: the arithmetic it is compared against (`time.time()` deltas) is already float, and a test
 wants a sub-second budget to prove the behaviour without a real wait.
 

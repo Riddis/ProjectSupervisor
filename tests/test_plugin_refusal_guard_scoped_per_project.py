@@ -1,4 +1,4 @@
-"""Review 1.12.0 round 2, R2-2 (P2): an installed plugin's refusal belongs to the project that refused it. Approval
+"""an installed plugin's refusal belongs to the project that refused it. Approval
 depends on a project's configuration: `client` requires `dep`, so a project listing only `client` refuses it, and a
 project listing both accepts it. The refusal guard used to ban the installed module's name for the whole process, so
 after project A refused `client`, project B, whose own approval accepts it, could not load it.

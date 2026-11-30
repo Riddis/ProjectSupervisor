@@ -11,7 +11,7 @@ together; reviews (read-only lane) and chat turns own nothing and are never bloc
 """
 from __future__ import annotations
 
-from . import capacity, leases, routing_config, runtime, tasks as tasks_mod
+from . import capacity, gates as gates_mod, leases, routing_config, runtime, tasks as tasks_mod
 from ._vendor.contract import CapacityDeferred, overlaps
 from .adapters import REGISTRY
 from .models.task import EXCLUSIVE, TERMINAL, Task
@@ -19,7 +19,7 @@ from .paths import Layout
 
 MODEL_LANES = ("claude_cli", "codex_cli", "claude_api")
 # Lanes that run a worker's own subprocess, so a plain stdout/stderr tail is the only account of a silent failure
-# that exists (R-12). Named, not inferred from "not a model lane": a plugin model lane (e.g. an HTTP endpoint) or
+# that exists. Named, not inferred from "not a model lane": a plugin model lane (e.g. an HTTP endpoint) or
 # `human` is neither, and must not have its own transcript leaked by the same fallback. A plugin that wants the
 # fallback opts in by adding its name here; the default for everything else is no tail.
 PLAIN_PROCESS_LANES = ("process", "python")
@@ -81,7 +81,7 @@ def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: st
 
 def routing_doc(layout: Layout | None) -> dict:
     """config/routing.yaml as a mapping; {} when absent or malformed (every reader then uses its default).
-    Delegates to `routing_config.load` -- the one place that opens and parses the file (R-28)."""
+    Delegates to `routing_config.load` -- the one place that opens and parses the file."""
     return routing_config.load(layout)
 
 
@@ -93,7 +93,7 @@ def role_config(layout: Layout | None, role: str | None) -> dict:
 
 
 def removed_routing_settings(layout: Layout | None) -> list[str]:
-    """One line per key `routing_doc()` still carries that R-26 found no reader for — a warning for `doctor`,
+    """One line per key `routing_doc()` still carries that no code anywhere reads — a warning for `doctor`,
     never a refusal: a document carrying one of these keeps loading exactly as it does today; the key is simply
     never consulted. `version` (top-level) was never checked against anything (unlike `job_templates.yaml`'s own
     `version`, which `templates.py` does check). `roles.<role>.active_from` and `roles.<role>.second_opinion` were
@@ -137,22 +137,30 @@ def _preflight_failure_reason(pf) -> str:
     return f"preflight failed ({detail.get('code', 'unknown')}): {detail.get('message', detail)}"
 
 
-def preflight_binding(task: Task | None, adapter_name: str, kind: str):
+def preflight_binding(layout: Layout, task: Task | None, adapter_name: str, kind: str):
     """The task's own job block, when this launch's preflight rule binds it at all -- `kind == "delivery"`, the
-    block's own `adapter` matching this launch's, and that adapter among `PREFLIGHT_ADAPTERS` -- else `None`.
-    A verify, review or diagnosis job never runs the task's own stored `job` block (each builds its own spec and
-    launches it on whatever adapter that needs, `process` among them), so a task whose own delivery is a model
-    lane's (never preflighted, by design: `preflight.attach` skips every adapter outside `PREFLIGHT_ADAPTERS`)
-    must not have an unrelated, stale `job.preflight` borrowed and refused the moment one of those launches for
-    it. The one guard `preflight_reason` and `why_not_runnable` both apply before reading a stored preflight at
-    all, so the two can never bind it differently."""
+    block's own adapter (its `adapter` field when spelled out, else the lane `scheduler.adapter_name` resolves
+    for it from the cost-category mapping) matching this launch's, and that adapter among `PREFLIGHT_ADAPTERS` --
+    else `None`. The resolved fallback matters: a job that never spells `adapter` and reaches `process`/`python`
+    only through `cost_lanes` is a `process`/`python` job all the same, and must be bound and refused exactly
+    like one that names its lane outright -- `preflight.attach` resolves the same fallback at write time, so a
+    block this binds at launch is one `attach` already preflighted. A verify, review or diagnosis job never runs
+    the task's own stored `job` block (each builds its own spec and launches it on whatever adapter that needs,
+    `process` among them), so a task whose own delivery is a model lane's (never preflighted, by design) must not
+    have an unrelated, stale `job.preflight` borrowed and refused the moment one of those launches for it. The
+    one guard `preflight_reason` and `why_not_runnable` both apply before reading a stored preflight at all, so
+    the two can never bind it differently."""
     if kind != "delivery" or task is None:
         return None
     job = task.job
-    if job is None or job.adapter != adapter_name:
+    if job is None:
+        return None
+    from . import scheduler as scheduler_mod
+    bound_adapter = job.adapter or scheduler_mod.adapter_name(task, layout)
+    if bound_adapter != adapter_name:
         return None
     from . import preflight as preflight_mod
-    if adapter_name not in preflight_mod.PREFLIGHT_ADAPTERS:
+    if bound_adapter not in preflight_mod.PREFLIGHT_ADAPTERS:
         return None
     return job
 
@@ -160,7 +168,7 @@ def preflight_binding(task: Task | None, adapter_name: str, kind: str):
 def stored_preflight_reason(layout: Layout, job) -> str | None:
     """None when `job`'s own *stored* preflight (never a freshly run one) clears it to launch; else why not --
     side-effect-free, so this is also safe to call from a 5s poll. The one case it cannot resolve on its own is
-    an absent preflight (`pf is None`) while section 3.3's backfill window is still open: that needs a live probe
+    an absent preflight (`pf is None`) while the backfill window is still open: that needs a live probe
     against what is on disk (`preflight_reason`'s own next branch), which this never runs, so it returns `None`
     there too -- not a clearance, just "not yet decided by what is stored". Call `preflight_binding` first; this
     assumes the binding already holds."""
@@ -187,7 +195,7 @@ def preflight_reason(layout: Layout, task: Task | None, adapter_name: str, kind:
     `why_not_runnable` reads for its own, read-only classification.
 
     An absent preflight (`pf is None`) is not always an outright refusal while the window is still open:
-    section 3.3's backfill preflights a block that predates the check right here, synchronously, against exactly
+    the backfill preflights a block that predates the check right here, synchronously, against exactly
     what is on disk, and the result stored before this launch is allowed to proceed -- the loop's own bounded
     sweep (`loop.Supervisor.preflight_backfill`) covers whatever this window does not reach first. Once the sweep
     records that nothing is left pending, the window is closed and `stored_preflight_reason` refuses an absent
@@ -195,7 +203,7 @@ def preflight_reason(layout: Layout, task: Task | None, adapter_name: str, kind:
     stored the same for any task, but opens an owner item only when `task.status` is not `TERMINAL` -- a
     `COMPLETE` task cannot launch again to act on it, and the owner item exists so someone can; see
     `loop.preflight_backfill`'s own docstring for why `CANCELLED` is still swept rather than skipped."""
-    job = preflight_binding(task, adapter_name, kind)
+    job = preflight_binding(layout, task, adapter_name, kind)
     if job is None:
         return None
     reason = stored_preflight_reason(layout, job)
@@ -272,9 +280,14 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
     runs as (a review's reviewer role, say); for a delivery it defaults to the task's owner role. A role configured
     `active: false` is refused here, so a record queued before the owner disabled the role never launches either.
     A `delivery` whose task is `held` is refused here too (F11), whatever queued it or which lane it is on.
-    A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright
-    (R-04): `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
-    this refusal at all means a record it missed, or one dispatched in the gap before that write landed."""
+    A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright:
+    `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
+    this refusal at all means a record it missed, or one dispatched in the gap before that write landed.
+
+    A `delivery` whose task's own phase is not open (gates.yaml) is refused here too, on every retry, not only at
+    `tasks.eligible()`'s own first pick: a record queued while the phase was open, an automatic revision, and the
+    stall sweep's own repair all reach a launch through this one gate, so closing the gate the phase needed after
+    any of them was queued holds every one of them the same way."""
     if task is not None and task.status in TERMINAL:
         return f"task is {task.status.value}"
     decision = decision or runtime.read(layout).get("decision", "RUN")
@@ -293,9 +306,16 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
     if kind == "delivery" and task is not None:
         dep = tasks_mod.unmet_dependency(layout, task, tasks)
         if dep:
-            # G6, 2.4.0: a revision re-dispatched before the work it depends on is finished. The record stays
+            # A delivery is never launched while the work it depends on is unfinished -- including a revision
+            # re-dispatched past `tasks.eligible()`, which is how this case arises. The record stays
             # PREPARED (retried every reconcile()) instead of launching a worker against unfinished dependencies.
             return f"waiting on {dep}"
+        if not gates_mod.phase_open(layout, task.phase):
+            # `tasks.eligible()` only ever offers a fresh pick from an open phase; a record already queued while
+            # the phase was open (or dispatched straight past eligible(), the way a revision and the stall sweep's
+            # own repair both are) must be refused here too, on every retry, the same as the dependency rule just
+            # above -- else closing the gate a phase needed after the record was queued never catches up with it.
+            return f"phase {task.phase} is not open (gates.yaml phases)"
     if role is None and task is not None and kind in OWNER_ROLE_KINDS:
         role = task.owner_role
     if role and role_inactive(layout, role):

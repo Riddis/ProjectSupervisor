@@ -69,12 +69,13 @@ def reconcile_until(sup, predicate, timeout=25):
 def grants(layout, tid):
     """The grants the escalation route made for `tid`, read from the task's history rather than its live status.
     once() ingests a finished diagnosis in reconcile() and plans the same iteration, so the loop can launch the task
-    the grant just queued before a run_until() predicate is ever checked (the race review 1.10.1 F4 names): the
+    the grant just queued before a run_until() predicate is ever checked (the race an earlier review names): the
     status is then IN_PROGRESS again, by `loop`, and only the recorded transition still shows the grant."""
     return [h for h in tasks.load(layout, tid).history if h["to"] == "READY" and h["by"] == "escalation"]
 
 
-def test_continuations_exhausted_reaches_manager_diagnosis_not_the_inbox(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_continuations_exhausted_reaches_manager_diagnosis_not_the_inbox(layout):
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "requeue"
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
@@ -94,7 +95,8 @@ def test_continuations_exhausted_reaches_manager_diagnosis_not_the_inbox(layout,
     assert len(grants(layout, "T")) == 1                        # the diagnosis granted a fresh continuation budget
 
 
-def test_the_continuation_cap_is_still_enforced_once_the_diagnosis_budget_is_spent(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_the_continuation_cap_is_still_enforced_once_the_diagnosis_budget_is_spent(layout):
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     sup = Supervisor(layout, sleep_s=0)
@@ -117,7 +119,8 @@ def test_the_continuation_cap_is_still_enforced_once_the_diagnosis_budget_is_spe
 # ------------------------------------------------------------------ R4 regressions: explicit, replay-safe grants
 
 
-def test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_grants_none(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_grants_none(layout):
     """The owner's REQUEUE always retires the old continuation markers (supervisor.inbox); a diagnosis-granted
     requeue must do the same (R4), and only once per diagnosis job — a replayed ingest (a crash between the
     decision and the job record's own DONE write) must not spend a second grant."""
@@ -140,7 +143,8 @@ def test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_g
     assert escalation._load(layout, "T").get("resets") == 1
 
 
-def test_the_next_continuation_after_a_grant_runs_and_the_fresh_chain_still_hits_its_own_cap(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_the_next_continuation_after_a_grant_runs_and_the_fresh_chain_still_hits_its_own_cap(layout):
     """Scoped to the new grant: MAX_CONTINUATIONS fresh continuations after the grant all go through (the old cap
     is not immediately hit again), and exhausting the FRESH chain opens a new issue and dispatches a second,
     independent manager diagnosis instead of silently reusing the grant-1 issue/diagnosis forever."""
@@ -185,10 +189,11 @@ def test_a_torn_continuation_write_below_the_cap_is_still_repaired(layout):
     assert len(recs) == before + 1                        # the missed continuation is queued now
     assert recs[-1]["spec"]["kind"] == "delivery"
     assert jobs.read(layout, "T.a1").get("continued") is True
-    assert recs[-1].get("reason") and "continued on its lane" in recs[-1]["reason"]   # R-16: never silent
+    assert recs[-1].get("reason") and "continued on its lane" in recs[-1]["reason"]   # never silent
 
 
-def test_repair_continuations_enforces_the_same_cap_as_requeue(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_repair_continuations_enforces_the_same_cap_as_requeue(layout):
     """R4: repair_continuations() must never dispatch a fresh delivery for a task that already hit
     MAX_CONTINUATIONS — not even when the capped attempt's own DONE write was interrupted before `continued` was
     set (a torn write AT the cap boundary, not below it)."""
@@ -210,7 +215,8 @@ def test_repair_continuations_enforces_the_same_cap_as_requeue(layout, fake_clau
     assert (layout.issues / "I-001.yaml").exists()         # routed through escalation instead of repair's own dispatch
 
 
-def test_repeated_manager_requeues_spend_the_diagnosis_budget_instead_of_looping(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_repeated_manager_requeues_spend_the_diagnosis_budget_instead_of_looping(layout):
     """A five-round reviewer probe, `continuation_cap_bypass`: a manager
     requeue used to leave the old continuation markers in place and the stale issue/diagnosis deduped every
     later exhaustion away, so repair_continuations() could dispatch new deliveries without ever consulting
@@ -255,7 +261,7 @@ def test_repeated_manager_requeues_spend_the_diagnosis_budget_instead_of_looping
 
 
 def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_generation(layout):
-    """Round-2 review F4: `diagnosis.ingest`'s `architect` branch dispatched the next level without the
+    """`diagnosis.ingest`'s `architect` branch dispatched the next level without the
     originating diagnosis's own grant, so `dispatch`'s default (`grant=0`) let a generation-1 manager's architect
     request dedupe against the generation-0 architect record — `already()` only excludes by grant generation, and
     the omitted `grant` made every architect request look like generation 0. `dispatch` then returned None and the
@@ -263,7 +269,7 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
     the ordinary budget-spent transition, must not reproduce that: each generation reaches its OWN architect
     diagnosis, with no owner item until DIAGNOSIS_BUDGET (counted across both levels) is actually spent.
 
-    Round-3 review F7: an interrupted hand-off WITHIN one generation is a second way `dispatch` returning `None`
+    an earlier review: an interrupted hand-off WITHIN one generation is a second way `dispatch` returning `None`
     reads as "lane unavailable" — `already()` matches the architect record `dispatch` itself just created, not
     only a stale one from an earlier grant. If the process stops after that architect job record is durable but
     before the manager's own `ingest()` call returns, a replay (the same manager rec/result ingested again, exactly
@@ -377,7 +383,8 @@ def requeue_result():
     return Result(status="COMPLETE", raw={"kind": "diagnosis", "action": "requeue", "summary": "again", "guidance": "retry"})
 
 
-def test_a_crash_before_retirement_starts_in_the_diagnosis_path_is_finished_on_replay(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_crash_before_retirement_starts_in_the_diagnosis_path_is_finished_on_replay(layout, monkeypatch):
     """The reset (escalation.reset_retries) is one durable write; retirement (escalation.grant_continuations) is a
     second one. A crash between them left the grant spent and every old marker still counted (F2). Gating
     grant_continuations on `reset_retries`'s own "was this fresh" flag is exactly what left it unreachable on a
@@ -398,7 +405,8 @@ def test_a_crash_before_retirement_starts_in_the_diagnosis_path_is_finished_on_r
     assert old_markers(layout, "T") == []                               # the replay finished retiring every old marker
 
 
-def test_a_crash_partway_through_the_retirement_loop_in_the_diagnosis_path_is_finished_on_replay(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_crash_partway_through_the_retirement_loop_in_the_diagnosis_path_is_finished_on_replay(layout, monkeypatch):
     """escalation.py:250-253's per-record loop can itself be interrupted after retiring some markers but not all
     (F2); a replay must finish retiring exactly the rest, not restart from scratch and not skip them."""
     sup = Supervisor(layout, sleep_s=0)
@@ -425,7 +433,8 @@ def test_a_crash_partway_through_the_retirement_loop_in_the_diagnosis_path_is_fi
     assert old_markers(layout, "T") == []
 
 
-def test_a_replay_after_new_continuations_already_exist_retires_only_the_old_grant(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_replay_after_new_continuations_already_exist_retires_only_the_old_grant(layout):
     """The existing test (`test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_grants_none`)
     only replays a grant that already retired everything before any fresh continuation existed. F2's third gap:
     once the fresh chain has earned its own continuation, a late-arriving replay of the grant decision (the exact
@@ -456,7 +465,8 @@ def _raise(*_a, **_k):
     raise RuntimeError("crash before escalation")
 
 
-def test_a_capped_attempt_interrupted_before_requeue_s_own_escalation_is_finished_by_reconcile_alone(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_capped_attempt_interrupted_before_requeue_s_own_escalation_is_finished_by_reconcile_alone(layout, monkeypatch):
     """requeue()'s cap branch marks the attempt DONE/continued/capped, then calls escalation.record_failure() for
     it. A crash between those two writes used to leave the job terminal and the task IN_PROGRESS with no issue or
     diagnosis, and nothing — not the torn-write repair above (it skips anything already `continued`), not the
@@ -493,7 +503,8 @@ def test_a_capped_attempt_interrupted_before_requeue_s_own_escalation_is_finishe
     assert deliveries_after == deliveries_before             # no bypassing requeue past the cap
 
 
-def test_a_capped_attempt_interrupted_before_repair_s_own_escalation_is_finished_by_reconcile_alone(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_capped_attempt_interrupted_before_repair_s_own_escalation_is_finished_by_reconcile_alone(layout, monkeypatch):
     """The recovery-cap branch: repair_continuations() enforcing the cap itself, for a torn write AT the boundary
     (continued never set, as test_repair_continuations_enforces_the_same_cap_as_requeue builds), repeats the same
     write-then-escalate ordering — and can be interrupted the exact same way. A fresh Supervisor's reconcile()
@@ -533,7 +544,8 @@ def test_a_capped_attempt_interrupted_before_repair_s_own_escalation_is_finished
 # not merely "the task left IN_PROGRESS"
 
 
-def test_a_capped_attempt_s_issue_without_its_status_transition_is_finished_by_reconcile_alone(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_capped_attempt_s_issue_without_its_status_transition_is_finished_by_reconcile_alone(layout, monkeypatch):
     """escalation._apply saves the issue, then moves the task off IN_PROGRESS, then dispatches the manager. A
     crash between the issue write and the status write used to leave the status write skipped forever on replay
     (it only ran `if issue is None`), while the dispatch below it still ran unconditionally: a manager requeue on
@@ -574,7 +586,8 @@ def test_a_capped_attempt_s_issue_without_its_status_transition_is_finished_by_r
     assert deliveries_after == deliveries_before             # no bypassing requeue past the cap
 
 
-def test_a_capped_attempt_s_blocked_status_without_its_manager_dispatch_is_finished_by_reconcile_alone(layout, fake_claude, monkeypatch):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_capped_attempt_s_blocked_status_without_its_manager_dispatch_is_finished_by_reconcile_alone(layout, monkeypatch):
     """A crash between the BLOCKED write and the manager dispatch used to make the recovery guard
     (`_repair_capped_escalation`) return at once: it read "left IN_PROGRESS" as proof the escalation had
     finished, but BLOCKED is this same event's own intermediate state, not only a sign of something else. Ordinary
@@ -706,7 +719,7 @@ def test_a_torn_delivery_reroute_is_repaired_with_the_fallback_s_own_job_and_fla
     assert new.get("same_vendor") is True                                 # flagged exactly like a fallback review
     assert new.get("rerouted_from") == "F.a1"
     assert jobs.read(layout, "F.a1").get("continued") is True
-    assert new.get("reason") and "fallback:" in new["reason"] and "claude_cli" in new["reason"]   # R-16: never silent
+    assert new.get("reason") and "fallback:" in new["reason"] and "claude_cli" in new["reason"]   # never silent
 
 
 def test_a_torn_diagnosis_reroute_is_repaired_with_the_same_vendor_flag_too(layout):

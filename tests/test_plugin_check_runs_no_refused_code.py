@@ -1,4 +1,4 @@
-"""Review 1.12.0 round 2, R2-1 (P2): G5 runs no code of a refused plugin. It used to set the refusal guard up only
+"""G5 runs no code of a refused plugin. It used to set the refusal guard up only
 in its own process and to start the fresh interpreter for `import_side_effects` before looking at the approval, so:
 - checking an accepted plugin that imports a refused sibling ran the sibling in that interpreter;
 - checking a refused plugin ran it there before the framework-range finding;

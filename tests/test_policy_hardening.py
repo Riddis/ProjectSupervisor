@@ -1,17 +1,13 @@
 """The policy boundary, hardened: fail-closed credential scanning, numeric credentials, key-aware redaction and
 the screening of a log record's actor and event. Complements tests/test_policy.py."""
-import importlib
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from supervisor import packets, policy, tasks
-from supervisor.adapters import REGISTRY, claude_api
-from supervisor.adapters.process import scrub_env
 from tests.conftest import make_task
 
 # A key-shaped string (matches policy's anthropic pattern) and a value that looks like nothing at all: the
@@ -511,5 +507,47 @@ def test_a_shaped_key_as_the_actor_is_screened_even_without_a_store(layout):
     tasks.log(layout, "probe", f"agent {SHAPED_KEY}")
     line = layout.log.read_text(encoding="utf-8").strip().splitlines()[-1]
     assert SHAPED_KEY not in line and json.loads(line)["actor"] == "agent [REDACTED]"
+
+
+# ---------------------------------------------------------------------------- a configured pattern shadowing a
+# ---------------------------------------------------------------------------- built-in name
+
+def test_a_configured_pattern_under_a_builtin_name_with_a_different_regex_is_flagged(layout):
+    """`secrets.patterns` is unioned by the whole (name, regex) pair, not keyed by name: giving a configured
+    entry a built-in's own name does not override it, it adds a second, independent pattern under that name,
+    and both end up active. `shadowed_pattern_names` names both regexes so the owner can see the duplicate."""
+    write_policy(layout, {"version": 1, "secrets": {"patterns": [
+        {"name": "anthropic_api_key", "regex": r"(?i)not-the-builtin-shape-[0-9]{4}"}]}})
+    shadowed = policy.shadowed_pattern_names(layout)
+    assert len(shadowed) == 1
+    assert "anthropic_api_key" in shadowed[0] and "not-the-builtin-shape" in shadowed[0]
+    builtin_regex = next(s["regex"] for s in policy.DEFAULTS["secrets"]["patterns"]
+                         if s["name"] == "anthropic_api_key")
+    assert repr(builtin_regex) in shadowed[0]
+
+
+def test_a_configured_pattern_under_a_builtin_name_with_the_same_regex_is_silent(layout):
+    """Re-stating a built-in's own regex under its own name is not a collision - it is the same pattern twice,
+    unioned away to one entry - and must not be reported."""
+    builtin_regex = next(s["regex"] for s in policy.DEFAULTS["secrets"]["patterns"]
+                         if s["name"] == "anthropic_api_key")
+    write_policy(layout, {"version": 1, "secrets": {"patterns": [
+        {"name": "anthropic_api_key", "regex": builtin_regex}]}})
+    assert policy.shadowed_pattern_names(layout) == []
+
+
+def test_doctor_warns_on_a_shadowed_pattern_name_and_is_silent_when_they_agree(layout):
+    from supervisor import doctor
+    builtin_regex = next(s["regex"] for s in policy.DEFAULTS["secrets"]["patterns"]
+                         if s["name"] == "anthropic_api_key")
+    write_policy(layout, {"version": 1, "secrets": {"patterns": [
+        {"name": "anthropic_api_key", "regex": r"(?i)not-the-builtin-shape-[0-9]{4}"}]}})
+    check = doctor.check_policy(layout)
+    assert check.ok and check.warn and "anthropic_api_key" in check.detail
+
+    write_policy(layout, {"version": 1, "secrets": {"patterns": [
+        {"name": "anthropic_api_key", "regex": builtin_regex}]}})
+    check = doctor.check_policy(layout)
+    assert check.ok and not check.warn
 
 

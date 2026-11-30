@@ -1,4 +1,4 @@
-"""2.4.0 G4: a run-directory file declared as an artifact is dropped (like a volatile store file), never a
+"""A run-directory file declared as an artifact is dropped (like a volatile store file), never a
 containment failure, and a contract artifact under `runs/` or `state/` (outside `state/decisions/`) is refused at
 import — no file there can ever satisfy a delivery."""
 from pathlib import Path

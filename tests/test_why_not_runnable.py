@@ -4,6 +4,7 @@ the Overview and the task page all read it — so the three surfaces can never s
 same task, and each listed task is offered only the choices its own reason admits."""
 from __future__ import annotations
 
+import re
 import sys
 import time
 
@@ -46,6 +47,15 @@ def test_every_non_terminal_status_produces_one_of_the_closed_codes(layout):
         assert isinstance(why.get("blockers"), list)
 
 
+def test_alert_if_idle_names_the_code_set_the_count_free_way_this_module_does():
+    """`Supervisor.alert_if_idle` describes the same closed code set this module's own docstring names above --
+    in the count-free phrasing this test file already uses, never a repeated numeral that only drifts again the
+    next time the set's size changes."""
+    doc = Supervisor.alert_if_idle.__doc__
+    assert "closed code set" in doc, doc
+    assert not re.search(r"\b\w+-code set\b", doc), doc
+
+
 def test_unmet_dependency_offers_diagnose_now_and_cancel_task_but_never_resume(layout):
     from supervisor import why_not_runnable as wnr
     make_task(layout, "DEP")                                  # NOT_STARTED: never COMPLETE
@@ -71,7 +81,7 @@ def test_role_inactive_offers_no_choices_and_names_the_configuration_line(layout
 
 
 def test_a_held_task_is_still_not_listed_by_the_idle_alert(layout):
-    """The 2.7.0 behaviour (R-06/R-17) this step must not re-close: a task the owner holds is the owner's own
+    """The 2.7.0 behaviour this step must not re-close: a task the owner holds is the owner's own
     call, never the pipeline's problem."""
     _in_status(layout, "B", "BLOCKED")
     tasks.hold(layout, "B", actor="owner", note="held for now")
@@ -131,7 +141,7 @@ def test_a_long_reason_is_not_truncated_and_stays_byte_identical_in_the_alert(la
 
 
 def test_the_idle_alert_does_not_fire_while_the_loop_is_paused_draining_or_stopped(layout):
-    """A paused/draining/stopped loop is the owner's own call, exactly like a held task (R-17's own precedent):
+    """A paused/draining/stopped loop is the owner's own call, exactly like a held task:
     never raised as idle, rather than raised with every task's reason computed as if decision were still RUN."""
     _in_status(layout, "B", "BLOCKED")
     runtime.set_decision(layout, "PAUSE")
@@ -180,6 +190,57 @@ def test_task_page_shows_no_reason_for_a_task_with_its_own_job_open(layout):
                         "spec": {"kind": "delivery"}})
     ctx = tasks_routes.task_context(layout, "B")
     assert ctx["why_not_runnable"] is None
+
+
+def test_task_page_reports_a_reason_for_a_task_whose_only_open_job_is_held_by_the_launch_gate(layout):
+    """A record the launch gate's own phase rule holds (`gate.check`) stays open at PREPARED with `held` set --
+    it never actually runs, so it must not be read as "this task has a job running right now" the way a genuine
+    in-flight job is (`test_task_page_shows_no_reason_for_a_task_with_its_own_job_open`), or the task page shows
+    no reason for a task permanently stuck behind a closed gate."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])          # phase 1 needs G0, which starts OPEN, not PASSED
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    ctx = tasks_routes.task_context(layout, "B")
+    assert ctx["why_not_runnable"] is not None and "G0" in ctx["why_not_runnable"]
+
+
+def test_overview_shows_a_held_jobs_own_reason_and_lists_its_task_as_blocked(layout):
+    """`now_running` must not call a held, stuck record "about to launch" -- it is not about to do anything --
+    and the task it belongs to must still reach `blocked_preview`, not disappear because `running_ids` counted
+    a held record as if it were in flight."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    live_ctx = overview_routes.overview_live_context(layout)
+    rows = [r for r in live_ctx["now_running"] if r["task_id"] == "B"]
+    assert rows and rows[0]["state"] == "held" and "phase 1" in rows[0]["state_note"]
+    assert any(row["task"].id == "B" for row in live_ctx.get("blocked_preview", []))
+
+
+def test_idle_alert_fires_despite_a_held_job_record_staying_open(layout):
+    """`alert_if_idle` must not read a held, stuck record as "something is in flight" -- else nothing ever tells
+    the owner the whole pipeline stopped behind a gate that will never reopen itself."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    sup = Supervisor(layout, sleep_s=0)
+    now = time.time()
+    sup.alert_if_idle(now=now)
+    item = sup.alert_if_idle(now=now + 3 * 3600)
+    assert item is not None
+
+
+def test_sweep_stalled_does_not_skip_a_task_as_busy_for_a_held_job_record(layout):
+    """`sweep_stalled`'s own busy set must not count a held, stuck record as in flight -- else a FAILED task
+    sitting behind a closed phase is never escalated, swept or otherwise surfaced to the owner."""
+    make_task(layout, "B", phase=1, owned_paths=["x"])
+    tasks.set_status(layout, "B", "IN_PROGRESS")
+    tasks.set_status(layout, "B", "FAILED")
+    jobs.write(layout, {"attempt_id": "B.a1.j1", "task_id": "B", "phase": "PREPARED", "adapter": "claude_cli",
+                        "spec": {"kind": "delivery"}, "held": "phase 1 is not open (gates.yaml phases)"})
+    sup = Supervisor(layout, sleep_s=0)
+    acted = sup.sweep_stalled(now=time.time() + 10 * 3600)
+    assert "B" in acted
 
 
 def test_a_missing_preflight_after_the_backfill_window_closes_is_reported_as_preflight_failed(layout):
@@ -248,8 +309,31 @@ def test_answering_a_diagnose_now_choice_dispatches_a_diagnosis(layout):
     assert answered["choice_applied"]["ok"] is True
 
 
+def test_awaiting_review_names_a_capacity_hold_instead_of_only_not_yet_dispatched(layout, monkeypatch):
+    """A pending reviewer role with no job in flight reads as `"{role} (not yet dispatched)"` whatever the
+    reason it never dispatched -- including a lane out of capacity, which otherwise shows the identical line
+    a genuinely idle reviewer would. The capacity reason belongs in the sentence, the same way the other
+    branches here already name theirs (an inactive role, a verdict still in flight)."""
+    from supervisor import why_not_runnable as wnr
+    from supervisor._vendor.contract import CapacityDeferred
+    make_task(layout, "T", reviewer=("code_review",))
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    tasks.record_delivery(layout, "T", "d" * 64, actor="test", paths=[])
+    tasks.record_verification(layout, "T", "d" * 64, True, detail="ok")
+    tasks.advance(layout, "T")   # -> WAITING_FOR_REVIEW, code_review still pending
+
+    def deny(layout_, engine):
+        raise CapacityDeferred(0.0, "lane is out of capacity")
+    monkeypatch.setattr("supervisor.capacity.require", deny)
+
+    t = tasks.load(layout, "T")
+    why = wnr.why_not_runnable(t, {"T": t}, layout)
+    assert why["code"] == "awaiting_review"
+    assert "capacity" in why["detail"], why["detail"]
+
+
 def test_a_twice_refused_plan_item_offers_only_the_choices_the_item_already_offered(layout):
-    """Guard against re-closing the existing step 9/§2.5 behaviour while wiring the new choice: a plan escalation's
+    """Guard against re-closing the existing plan-escalation behaviour while wiring the new choice: a plan escalation's
     own choice set (cancel_task, hold — never apply_plan) is unrelated to why_not_runnable and must keep working."""
     make_task(layout, "T")
     item = inbox.create(layout, for_role="owner", subject="s", summary="s", kind=inbox.DECISION_KIND,

@@ -25,7 +25,8 @@ def _answer(action="requeue", **extra):
     return Result(status="COMPLETE", raw=dict(kind="diagnosis", action=action, summary="probe", guidance="retry", **extra))
 
 
-def test_a_declined_requeue_writes_its_own_action_and_is_not_counted(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_declined_requeue_writes_its_own_action_and_is_not_counted(layout):
     """Before this fix: the record's own `diag_action` stayed "requeue" even though the decision was declined,
     and that declined record counted against `DIAGNOSIS_BUDGET`."""
     make_task(layout, "T")
@@ -44,7 +45,8 @@ def test_a_declined_requeue_writes_its_own_action_and_is_not_counted(layout, fak
     assert diagnosis.count_requeues(layout, "T") == 0         # a decline spends no budget slot
 
 
-def test_already_does_not_reuse_a_declined_record_for_the_next_identical_escalation(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_already_does_not_reuse_a_declined_record_for_the_next_identical_escalation(layout):
     """`already()` matches a diagnosis job by (signature, level, grant) alone; a declined record must not satisfy
     that match, or the next identical escalation reuses the spent decline instead of asking its own question."""
     make_task(layout, "T")
@@ -60,7 +62,8 @@ def test_already_does_not_reuse_a_declined_record_for_the_next_identical_escalat
     assert diagnosis.already(layout, "T", sig, "manager", grant=0) is None
 
 
-def test_release_then_recap_reaches_a_fresh_diagnosis_on_the_primary_route(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_release_then_recap_reaches_a_fresh_diagnosis_on_the_primary_route(layout):
     """The probe's release-then-recap sequence (r5_hold.txt:6, `declined_requeue_accounting`/`held`): after a
     Hold, a declined requeue and the owner's own release, the task's next identical failure must reach a fresh
     manager diagnosis on the primary route (escalation._apply -> diagnosis.dispatch), not nothing until

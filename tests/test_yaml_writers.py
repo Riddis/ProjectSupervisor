@@ -166,7 +166,7 @@ def test_project_write_without_a_file_writes_the_document(layout):
                                                                                 "remote": None}
 
 
-# ---------------------------------------------------------------- aliases (review 1.11.0 F1)
+# ---------------------------------------------------------------- aliases
 
 def test_an_aliased_list_edited_on_one_key_keeps_the_other(layout):
     """`backup_plugins: *enabled` shares the list with `plugins`: appending to one must not change, or be undone
@@ -200,7 +200,7 @@ def test_the_written_value_has_the_requested_type(old, new):
     assert out == {"x": new, "y": "keep"} and type(out["x"]) is type(new)
 
 
-# ---------------------------------------------------------------- YAML 1.1 strings (review 1.11.0 R2-1)
+# ---------------------------------------------------------------- YAML 1.1 strings
 
 AMBIGUOUS = ("on", "off", "yes", "no", "~", "null", "1.10", "1_000", "0o17", "2026-10-27", ".inf")
 

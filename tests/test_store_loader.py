@@ -1,4 +1,4 @@
-"""R-09: store.read() prefers libyaml's C loader when the interpreter has it, and runs on the pure-Python one
+"""store.read() prefers libyaml's C loader when the interpreter has it, and runs on the pure-Python one
 when it does not — the same documents either way, over task-store and job-record fixtures."""
 import pytest
 import yaml

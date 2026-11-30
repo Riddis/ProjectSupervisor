@@ -1,4 +1,4 @@
-"""Discovery without import (phase 3 step 2): for each name in project.yaml `plugins:`, find the plugin and read
+"""Discovery without import: for each name in project.yaml `plugins:`, find the plugin and read
 its manifest, and execute nothing the plugin ships. A project-local plugin's manifest sits beside its module
 (`plugins/<name>.toml`) or inside its package folder; an installed one is found through the entry point group
 `supervisor.plugins` and its manifest read from the distribution's file list, or, for an editable install whose

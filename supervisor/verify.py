@@ -8,13 +8,17 @@ What is actually checked, and what is not:
     where the whole tree is the task's to touch — but then nothing else writes concurrently, supervisor.gate);
   * no undeclared change inside the scoped owned_paths (sha256 manifest before/after);
   * no change anywhere else in the working tree (repo_manifest before/after) — for EVERY writing job, exclusive or
-    scoped, whenever a pre-dispatch snapshot exists — except the volatile directories in EXCLUDED_DIRS, the `ignore`
-    roots a caller passes for work running concurrently, and files above LARGE_FILE_BYTES which are compared by
-    size+mtime instead of content. An agent can therefore still hide a write under runs/, state/, models/ or .venv —
-    those are the supervisor's own scratch, the task store, the model cache and the environment, all of which
-    legitimately change while an attempt runs;
+    scoped, whenever a pre-dispatch snapshot exists — except the volatile directories in EXCLUDED_DIRS at the ROOT of
+    the walk only, the tool-managed trees in CACHE_DIR_NAMES at any depth, the `ignore` roots a caller passes for work
+    running concurrently, and files above LARGE_FILE_BYTES which are compared by size+mtime instead of content. An
+    agent can therefore still hide a write directly under runs/, state/ or models/ at the project's own root —
+    those are the supervisor's own scratch, the task store and the model cache, all of which legitimately change
+    while an attempt runs, but not inside a same-named folder nested anywhere else in the tree; a `.venv` or `.git`,
+    by contrast, is pruned wherever it sits, since either churns on its own the same way a tool cache does;
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
-    reported tests, all from allow-listed commands, inside a bounded time budget.
+    reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
+    reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
+    and, for a pytest or a unittest run, if its own summary reports no test actually run.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
 to have run and trusts the observed exit code, never the agent's. The commands come from model output, so they are
@@ -41,13 +45,40 @@ from .paths import Layout
 TEST_TIMEOUT_S = 300          # per command
 TEST_BUDGET_S = 900           # total for one verification: the loop is single-threaded and holds state/.lock
 MAX_TEST_COMMANDS = 10
+# Bare `ruff` (no subcommand) can format or fix instead of only checking, so it is not on this list - only its
+# `check` form is; `permitted()` separately refuses `--fix` and the `format` subcommand even once `ruff check`
+# itself matches, and refuses a command that only reports a version, prints help or lists what it would do.
 ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py -m pytest",
-                         "python -m unittest", "ruff check", "ruff",
-                         "python -m ruff", "python3 -m ruff", "py -m ruff"]
-# Volatile or oversized trees the repo-wide scan prunes: the supervisor's own run dirs and task store, the venv,
-# tool caches, the git object store and the (multi-GB) model cache.
-EXCLUDED_DIRS = {".git", ".venv", ".ruff_cache", ".pytest_cache", "__pycache__", "node_modules", "runs", "state",
-                 "models", "secrets", "uploads", ".idea", ".vs"}
+                         "python -m unittest", "ruff check"]
+# Flags and subcommands that make a command's own exit code no evidence about the delivery: each only reports a
+# version, prints help, or lists what pytest or ruff would run or how ruff is configured (`--collect-only`,
+# `--co`, ruff's own `--show-files`, `--show-settings`), without running or checking anything - or (ruff's
+# `--fix`, `--fix-only`, `format`, `--add-noqa`) rewrites the files it is pointed at instead of only reporting on
+# them, or (ruff's `--exit-zero`, `-e`) makes its own exit code always 0 regardless of what it finds, so a clean
+# exit is no evidence the check even passed, or (ruff's `--diff`) only previews the fixes it could make and exits
+# non-zero only when there is a fixable finding, so a violation it cannot fix is neither reported nor counted -
+# the same "checks nothing" harm as an always-0 exit, reached through a mode rather than a flag that disables
+# reporting outright. Or (ruff's `--stdin-filename`, or a bare `-` naming the input itself) reads the code to
+# check from standard input instead of from the path it names, and this module's own re-run gives the child no
+# input of its own, so the check lints an empty stream and reports nothing about the file or package it was
+# pointed at - the same "checks nothing" harm again, reached through where the input comes from rather than
+# through a flag or a mode. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
+# allow-list entry would otherwise match. What no token here can catch: a check narrowed by its own configuration
+# until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently empty `--select`)
+# - a legitimate narrowing and a neutered one share no flag a list could single out.
+NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
+                      "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff",
+                      "--stdin-filename", "-"}
+# Tool-managed trees the repo-wide scan prunes at ANY depth, however deeply a project nests one: a cache
+# regenerates itself, and a git object store or a virtual environment churns on its own, wherever either sits -
+# none of that is ever evidence about what an agent wrote, and pruning only the root copy would let a *nested*
+# one's own churn read as a scoped task's undeclared write.
+CACHE_DIR_NAMES = {".ruff_cache", ".pytest_cache", "__pycache__", "node_modules", ".git", ".venv", ".idea", ".vs"}
+# The supervisor's own run dirs, task store, model cache and upload/secret scratch - pruned only at the ROOT of
+# the walk (repo_manifest): a *nested* folder that happens to share one of these names (a package's own
+# "src/models/", a plugin's own "state/") is an ordinary part of the tree, not the supervisor's scratch, and a
+# write inside it must still be seen.
+EXCLUDED_DIRS = {"runs", "state", "models", "secrets", "uploads"}
 # Rendered views (supervisor.render): the supervisor rewrites these every iteration, so they are never evidence about
 # what an agent wrote.
 EXCLUDED_FILES = {"STATE.md", "TASKS.md", "ISSUES.md", "DECISIONS.md", "HUMAN_INBOX.md", "OWNER_TASKS.md"}
@@ -63,7 +94,7 @@ OWN_WRITES = "own_writes.jsonl"
 # once, a tool's self-tests wrote into the dispatched job's own run directory because SUPERVISOR_RUN_DIR had
 # leaked into it. Kept for the names it already documents and for the plugin API (supervisor.testing checks the
 # two it still carries); the actual filter below drops every `SUPERVISOR_*` name, not only these six, so a
-# marker this release never named still cannot reach a declared command (step 13).
+# marker this release never named still cannot reach a declared command.
 JOB_CONTROL_ENV_VARS = ("SUPERVISOR_ATTEMPT", "SUPERVISOR_JOB", "SUPERVISOR_ATTEMPT_NO", "SUPERVISOR_RUN_DIR",
                         "SUPERVISOR_ROOT", "SUPERVISOR_PROGRESS_FILE")
 
@@ -74,7 +105,7 @@ def declared_test_env(layout: Layout | None = None) -> dict[str, str]:
     process's whole `os.environ`, which is how a vendor variable the project never named in `config/routing.yaml`
     used to reach a declared command just because the loop's own launching session happened to carry it — with
     every `SUPERVISOR_*` name dropped regardless of whether it is on the base (the loop's own identity markers
-    are never a declared command's business, R-13)."""
+    are never a declared command's business)."""
     from . import envconfig
     base = envconfig.base_names(layout)
     env = {k: os.environ[k] for k in base if k in os.environ and not k.startswith("SUPERVISOR_")}
@@ -86,7 +117,7 @@ def declared_environment(layout: Layout | None = None) -> dict[str, str]:
     """The pinned (interpreter, cwd, PATH) a declared command with no `cwd` override runs under by default —
     the one triple `run_declared_tests` actually uses for that case, recorded on `verification.json` and stated
     verbatim in the worker's own brief (`packets.result_contract_delivery`), so a disagreement between what ran
-    and what was promised is visible instead of inferred (R-13)."""
+    and what was promised is visible instead of inferred."""
     root = str(layout.root) if layout is not None else os.getcwd()
     env = declared_test_env(layout)
     return {"interpreter": sys.executable, "cwd": root, "path": env.get("PATH", "")}
@@ -95,7 +126,7 @@ def declared_environment(layout: Layout | None = None) -> dict[str, str]:
 def record_own_write(layout: Layout, rel: str, before: bytes | None, after: bytes | None, actor: str,
                      why: str = "") -> None:
     """Record that the supervisor replaces root-relative `rel`, holding `before` (None: absent), with `after`
-    (None: the write deletes `rel` rather than leaving content — M11(a)'s residue revert, 2.5.0). Called BEFORE the
+    (None: the write deletes `rel` rather than leaving content, as a residue revert does). Called BEFORE the
     write: a crash between the two leaves a transition nothing took, never a supervisor write that verification
     blames on an agent."""
     import hashlib
@@ -130,6 +161,39 @@ def own_transitions(layout: Layout) -> dict[str, set[tuple[str | None, str | Non
         except (ValueError, KeyError, TypeError):
             continue
     return out
+
+
+def own_write_checkpoint_edges(layout: Layout) -> dict[str, set[tuple[str | None, str | None]]]:
+    """path -> {(sha256 before, sha256 after)} for every record_own_write() entry whose actor is "checkpoint" -
+    the narrower subset loop._revert_residue's equals-HEAD guard chains through, via `_supervisor_wrote`, from a
+    residue entry's own `before` digest. Restricted to checkpoint-actor edges (never every own-write, and never
+    just the set of `after` values alone) because a path whose current content happens to equal HEAD for some
+    other reason (an attempt's own `git checkout`/`stash` undoing a stranger's dirty, uncommitted edit, or a
+    stale edge left by an unrelated, earlier checkpoint of the same path) is not this, and must still be
+    reported rather than waved through as explained."""
+    import json
+    out: dict[str, set[tuple[str | None, str | None]]] = {}
+    p = layout.runtime / OWN_WRITES
+    try:
+        lines = p.read_text(encoding="utf-8").splitlines() if p.exists() else []
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            e = json.loads(line)
+            if e.get("actor") == "checkpoint":
+                out.setdefault(str(e["path"]), set()).add((e.get("before"), e.get("after")))
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def own_write_checkpoint_explains(layout: Layout, rel: str, before: dict | None, after: dict | None) -> bool:
+    """True when checkpoint-actor writes alone chain `before` (a residue entry's own snapshot of what `rel` held)
+    to `after` (the content now on disk) — reusing `_supervisor_wrote`'s own reachability walk, restricted to
+    `own_write_checkpoint_edges`'s narrower edge set so a checkpoint of some *other* edit of the same path, whose
+    chain never reaches this `before`, cannot explain it."""
+    return _supervisor_wrote(before, after, own_write_checkpoint_edges(layout).get(rel) or set())
 
 
 def _supervisor_wrote(before: dict | None, after: dict | None, edges: set[tuple[str | None, str | None]]) -> bool:
@@ -172,17 +236,23 @@ class Outcome:
 
 
 def repo_manifest(root: Path, exclude: set[str] = EXCLUDED_DIRS, exclude_files: set[str] | None = None) -> dict:
-    """Content manifest of the whole working tree with `exclude` pruned and the rendered views in `exclude_files`
-    (default EXCLUDED_FILES) skipped, root-relative POSIX keys. Links are recorded, never followed or hashed; files
-    over LARGE_FILE_BYTES are recorded by size+mtime so one dropped checkpoint cannot make verification cost
-    minutes."""
+    """Content manifest of the whole working tree with the rendered views in `exclude_files` (default
+    EXCLUDED_FILES) skipped, root-relative POSIX keys. `exclude` is pruned only at the ROOT of the walk - a same-
+    named folder nested anywhere else (an ordinary package's own `src/models/`) is an ordinary part of the tree
+    and is walked and hashed like any other; CACHE_DIR_NAMES (the tool caches, the git object store, the venv,
+    an IDE's own project folder) is pruned at every depth regardless of `exclude`, since each churns on its own
+    wherever it sits and is never evidence about what an agent wrote. Links are recorded, never followed or
+    hashed; files over LARGE_FILE_BYTES are recorded by size+mtime so one dropped checkpoint cannot make
+    verification cost minutes."""
     import hashlib
     entries: dict[str, dict] = {}
     root = Path(root)
     skip = EXCLUDED_FILES if exclude_files is None else exclude_files
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if d not in exclude and not d.endswith(".egg-info"))
         here = Path(dirpath)
+        at_root = here == root
+        dirnames[:] = sorted(d for d in dirnames if not d.endswith(".egg-info") and d not in CACHE_DIR_NAMES
+                             and not (at_root and d in exclude))
         for name in sorted(filenames):
             p = here / name
             key = p.relative_to(root).as_posix()
@@ -228,7 +298,7 @@ def containment_violations(paths: list[str], owned_paths: list[str], root: Path)
 
 
 def limits(layout: Layout) -> dict:
-    """The three test-evidence limits (G3, 2.4.0): `verification.per_command_timeout_s`, `budget_s` and
+    """The three test-evidence limits a project may configure: `verification.per_command_timeout_s`, `budget_s` and
     `max_commands`, each falling back to this module's own constant when unconfigured or malformed."""
     out = {"per_command_timeout_s": TEST_TIMEOUT_S, "budget_s": TEST_BUDGET_S, "max_commands": MAX_TEST_COMMANDS}
     v = routing_config.load(layout).get("verification") or {}
@@ -257,8 +327,8 @@ def test_argv(command: str) -> list[str]:
     """argv for a declared test command — no shell, quotes stripped (Windows paths keep their backslashes).
     `shlex.split(posix=False)` quotes a whole token (`"a b"` -> one token) but never unquotes one: an option's own
     value after its first `=` (`--basetemp="…"`) survives as one token whose own first character is `-`, not a
-    quote, so the old whole-token check never matched it and the inner quotes reached pytest's own argv (N6,
-    2.5.0). The part after the first `=` in an option token (one starting with `-`) is unquoted the same way the
+    quote, so the old whole-token check never matched it and the inner quotes reached pytest's own argv.
+    The part after the first `=` in an option token (one starting with `-`) is unquoted the same way the
     whole token already is."""
     tokens = shlex.split(command, posix=False)
     out = []
@@ -278,7 +348,7 @@ def _basename(path: str) -> str:
 
 def _module_form(argv: list[str]) -> list[str]:
     """Drop a leading interpreter's own `-m`: `python -m ruff check` and `ruff check` are the same tool for
-    matching, whichever spelling the allow-list names (R-13). This never widens what may run — the remaining
+    matching, whichever spelling the allow-list names. This never widens what may run — the remaining
     argv (the tool name and its own arguments) still has to match some allowed entry exactly; a different module
     (`python -m pip ...` against an allow-list that only names `pytest`/`ruff`) still mismatches."""
     if len(argv) >= 3 and argv[0] in ("python", "python3", "py") and argv[1] == "-m":
@@ -302,13 +372,72 @@ def normalise_command(command: str) -> list[str]:
     return _normalised(test_argv(command))
 
 
+_CLUSTERED_SHORT_FLAGS = re.compile(r"^-[A-Za-z]{2,}$")
+
+
+def _no_evidence_refusal(argv: list[str]) -> tuple[str, str] | None:
+    """The first refusal in `argv[1:]` (never `argv[0]`, the tool itself) as (the refused flag, the argv token it
+    was read out of), or None. Shared by
+    `permitted()`'s own refusal and by `run_declared_tests()`'s message for it: the allow-list-miss message
+    lists every allowed tool, including the one this very token's own command names, which reads as though the
+    command were not recognised at all.
+    For a token starting with `-`, only the option name before its first `=` is compared - the same split
+    `test_argv` already makes to unquote a value - so a refused flag written with a value attached
+    (`--add-noqa=true`) is matched by its own name and not let through as a different, longer token. A token
+    with no leading `-` (the `format` subcommand) is matched whole, as before. For either of those reads the
+    refused flag and the token it was read out of are the same token.
+    A single dash followed by two or more letters and nothing else (`-qe`, never a `--` long flag and never one
+    carrying its own `=value`) is a cluster of that many one-letter flags rather than one flag of that name - the
+    reads above compare it only as a whole and find no match, no matter which of its letters is itself refused.
+    Each letter is tested in turn, in the case the declaration wrote it, as its own short flag (`-q`, then
+    `-e`, ...) against the same refused set - every member of which is lowercase - and the first one found,
+    as `-<letter>`, is the refused flag - not the cluster token itself - so the refusal names the one flag it
+    actually refused, beside the token that letter was read out of, which is the only spelling of it the
+    command itself carries. An uppercase letter matches no lowercase member of the refused set and is not
+    refused by this read: pytest's own `-r` report-character option takes its value in the same token
+    (`-rfE`), and the value's case picks which outcome each letter means, so folding it first would mistake an
+    honest `E` for the refused `-e`."""
+    for a in argv[1:]:
+        low = a.lower()
+        key = low.partition("=")[0] if low.startswith("-") else low
+        if key in NO_EVIDENCE_TOKENS:
+            return a, a
+        if _CLUSTERED_SHORT_FLAGS.match(low):
+            for letter in a[1:]:
+                if f"-{letter}" in NO_EVIDENCE_TOKENS:
+                    return f"-{letter}", a
+    return None
+
+
+def _no_evidence_token(argv: list[str]) -> str | None:
+    """The refused flag half of `_no_evidence_refusal` alone - the whole token for every read but the clustered
+    one, which answers the single letter it refused - for a caller that needs no more than whether a refusal
+    exists and which flag it is."""
+    found = _no_evidence_refusal(argv)
+    return found[0] if found is not None else None
+
+
 def permitted(command: str, allowed: list[str]) -> bool:
     """True when the command's argv matches an allow-listed prefix, with the interpreter compared by basename so
     `.venv/Scripts/python.exe -m pytest tests` and `python -m pytest tests` are the same lane, and the module-
     invocation spelling normalised on both sides so a command and an allow-list entry naming the same tool match
-    whichever of `python -m ruff check` / `ruff check` each one spells (R-13)."""
-    argv = test_argv(command)
+    whichever of `python -m ruff check` / `ruff check` each one spells. A command carrying any token in
+    `NO_EVIDENCE_TOKENS` is refused outright, before the allow-list is even consulted: it would only report a
+    version, print help, list what it would run, rewrite files instead of checking them, or (ruff's
+    `--exit-zero`/`-e`) exit 0 regardless of what it finds, whichever allow-listed tool it otherwise names.
+    Total, never raising: `test_argv`'s `shlex.split` chokes on an unclosed quote, and an apostrophe inside
+    ordinary prose (`"the team's own..."`) is exactly that — one quote character with no partner later in the
+    string — so an unparsable `command` is simply not permitted, the same answer a parsable one outside the
+    allow-list gets. `run_declared_tests` asks `test_argv` itself, in its own try/except, before it ever reaches
+    this call, so its "unparsable command" message is unaffected; the two callers with no such guard of their
+    own (`plans._resolves`, `tasks.py`'s contract lint) get a plain False instead of an exception."""
+    try:
+        argv = test_argv(command)
+    except ValueError:
+        return False
     if not argv or any(re.search(r"[;&|<>`$]", a) for a in argv):   # no shell operators, even though no shell runs it
+        return False
+    if _no_evidence_token(argv) is not None:
         return False
     norm = normalise_command(command)
     for entry in allowed:
@@ -318,9 +447,40 @@ def permitted(command: str, allowed: list[str]) -> bool:
     return False
 
 
+_PYTEST_RAN_RE = re.compile(r"\b\d+\s+(?:passed|failed)\b")
+_UNITTEST_RAN_RE = re.compile(r"\bRan\s+(\d+)\s+tests?\b")
+_UNITTEST_NOT_RAN_RE = re.compile(r"\b(?:skipped|expected failures|unexpected successes)=(\d+)\b")
+
+
+def _pytest_ran_a_test(output: str) -> bool:
+    """True when pytest's own summary reports at least one test that actually passed or failed - a skip, an
+    expected (x)fail/(x)pass or a test merely collected and then filtered out is none of those, however many of
+    them the summary counts. A self-reported exit code of 0 is not trusted alone: a plugin or a future pytest
+    release could make "nothing ran" exit 0 the way `--collect-only` already does, and this is the independent
+    check against that, not a restatement of it."""
+    return bool(_PYTEST_RAN_RE.search(output))
+
+
+def _unittest_ran_a_test(output: str) -> bool:
+    """True when unittest's own summary reports at least one test that actually passed or failed, the same
+    reading `_pytest_ran_a_test` gives the other runner. "Ran N test(s)" alone is not enough: a run every one of
+    whose N tests was skipped (or an expected (x)fail/(x)pass, named the same way `OK`'s own parenthetical names
+    them) reports that same N, so the skipped/expected-failure/unexpected-success counts are subtracted from it;
+    unittest's `main()` exits non-zero only on a genuine failure or error, never on a discovery that matches no
+    file or a module every test of which skips, so a mistyped `-p`, an emptied-out discovery root and an all-skip
+    module all report the same clean exit a real run would - this is the independent check against that, the
+    same role `_pytest_ran_a_test` plays for the other runner."""
+    m = _UNITTEST_RAN_RE.search(output)
+    if not m:
+        return False
+    ran = int(m.group(1))
+    not_ran = sum(int(n) for n in _UNITTEST_NOT_RAN_RE.findall(output))
+    return ran > 0 and not_ran < ran
+
+
 def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
     """Concurrent pytest runs (two agents, or an agent and this verifier) sharing a --basetemp wipe each other's temp
-    dirs on Windows; every run gets its own. (N6, 2.5.0) The vendored handoff text tells every agent to supply its
+    dirs on Windows; every run gets its own. The vendored handoff text tells every agent to supply its
     own `--basetemp` for its own run — right advice for that run, which stays unchanged — but this is the
     verifier's re-run of a declared command, in the verifier's own process, and an agent-supplied basetemp here
     would point back at the agent's own evidence directory, which pytest clears on use. So this always replaces
@@ -345,8 +505,43 @@ def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
     return cleaned + [f"--basetemp={(parent / tag).as_posix()}"]
 
 
+def _pin_ruff_no_fix(argv: list[str]) -> list[str]:
+    """ruff's own documented overrides: a `--no-fix` wins over an earlier `--fix`, over an inline
+    `--config fix=true`, and over a project's own `ruff.toml` or `pyproject.toml` setting `fix = true` - but only
+    where ruff still reads it as an option. Fixing is not one setting but two - `fix-only` is a separate
+    top-level setting with its own separate CLI pair (`--fix-only`/`--no-fix-only`), turned on the same three ways
+    (`--config fix-only=true`, or `fix-only = true` in `ruff.toml` or `pyproject.toml`) and, like `fix`, left
+    untouched by `--no-fix` alone: `--no-fix` only ever sets `fix` to false, and ruff fixes (and exits 0 without
+    reporting what it left) when either setting is on. So both overrides are inserted immediately before the
+    declaration's own `--` end-of-options separator, when it carries one, and appended after everything else when
+    it does not, as before: past that separator ruff reads every token as a path, not an option, so an override
+    appended there would itself become an extra path ruff cannot find, leaving the setting it was meant to
+    override standing. A declared `ruff check` never rewrites the tree it is pointed at, whatever the project
+    configures, through whichever of the two settings. Fixing also
+    gates ruff's `unsafe-fixes` (an additional, no safer than, category of fix that only ever applies once fixing
+    itself is on), so turning fixing off this way needs no second override for it - probed directly, with
+    `unsafe-fixes = true` beside `fix = true` in the project's own configuration: the file came out unchanged
+    either way. Only the `check` subcommand fixes, so only that argv is touched - `ruff format` is untouched, as
+    before - and each override already spelled before the declaration's own `--` is left alone rather than
+    doubled, which ruff rejects outright as a usage error (exit 2), not a lint finding; one spelled past that
+    separator is a path to ruff, not an option already present, so it is not counted and the pin is inserted
+    beside it as for any other declaration."""
+    if len(argv) < 4 or argv[1] != "-m":
+        return argv
+    if _basename(argv[2]).lower().removesuffix(".exe") != "ruff" or argv[3].lower() != "check":
+        return argv
+    insert_at = len(argv)
+    for i, a in enumerate(argv[4:], start=4):
+        if a == "--":
+            insert_at = i
+            break
+    tail = [a.lower() for a in argv[4:insert_at]]
+    extra = [flag for flag in ("--no-fix", "--no-fix-only") if flag.lower() not in tail]
+    return argv[:insert_at] + extra + argv[insert_at:]
+
+
 def _cwd_interpreter(cwd: Path) -> str:
-    """The interpreter a command's `cwd` runs under (G2, 2.4.0): that directory's own `.venv` if it has one, else
+    """The interpreter a command's `cwd` runs under: that directory's own `.venv` if it has one, else
     the supervisor's own — never whatever the declared command's argv[0] spells."""
     venv_py = cwd / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
     return str(venv_py) if venv_py.exists() else sys.executable
@@ -358,7 +553,7 @@ def _resolve_root_relative(p: str, root: Path) -> Path:
 
 
 def _cwd_allowed(resolved: Path, root: Path, roots: tuple[str, ...]) -> bool:
-    """True when `resolved` is the project root itself or lies inside one resolved entry of `roots` (G2)."""
+    """True when `resolved` is the project root itself or lies inside one resolved entry of `roots`."""
     if resolved == root:
         return True
     for r in roots:
@@ -375,14 +570,25 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
                        roots: tuple[str, ...] = (), timeout_s: int = TEST_TIMEOUT_S, budget_s: int = TEST_BUDGET_S,
                        max_commands: int = MAX_TEST_COMMANDS, layout: Layout | None = None) -> tuple[bool, list[dict]]:
     """Re-run each declared command; returns (all passed, observations). Bounded by `max_commands`, `timeout_s`
-    per command and `budget_s` overall (G3, 2.4.0 — defaults are the pre-2.4.0 constants). Each entry's own `cwd`,
-    when given, must resolve inside `roots` (the task's own `test_roots`, G2, 2.4.0) or the project root itself;
+    per command and `budget_s` overall (each limit is a project's own `verification` setting, falling back to this
+    module's constant). Each entry's own `cwd`, when given, must resolve inside `roots` (the task's own
+    `test_roots`) or the project root itself;
     otherwise the command is refused and never run. The supervisor is single-threaded and the owner's PAUSE/STOP
-    cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base of
-    step 12, never this process's own job-control variables) and its own observation names the interpreter, cwd
-    and PATH it ran with (R-13). A pytest command's own `--basetemp` scratch directory is removed once every
+    cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base,
+    never this process's own job-control variables) and its own observation names the interpreter, cwd
+    and PATH it ran with. A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
-    `obs["basetemp"]`."""
+    `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
+    (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list. A `ruff
+    check` command's own fixing is pinned off the same way its basetemp is rewritten for pytest
+    (`_pin_ruff_no_fix`): whatever the project's command line, `ruff.toml` or `pyproject.toml` otherwise say about
+    `fix` or `fix-only`, the command re-run here only ever checks. Every child's own stdin is the null device,
+    never this process's: a command that read from the stream would read nothing honest here anyway, and this
+    way a declared command cannot inherit a terminal and block on it until its own timeout. The observation also
+    carries `argv`: the exact list `subprocess.run` was given, after every pin above and the interpreter
+    substitution two lines below it - so a declaration this function left alone records an `argv` equal to its
+    own parsed tokens, and one it rewrote records the rewrite, rather than leaving either to be re-derived from
+    this module's own source."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -396,15 +602,25 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             ok = False
             continue
         try:
-            allowed_here = permitted(command, allowed)
-        except ValueError as exc:               # shlex chokes on an unclosed quote: a failed observation, not a crash
+            argv = test_argv(command)            # shlex chokes on an unclosed quote: a failed observation, not a crash
+        except ValueError as exc:
             results.append({"command": command, "exit_code": None, "error": f"unparsable command: {exc}"[:300]})
             ok = False
             continue
-        if not allowed_here:
-            results.append({"command": command, "exit_code": None,
-                            "error": "command not in verification.allowed_test_commands; allowed: "
-                                     + ", ".join(allowed) + " (config/routing.yaml verification.allowed_test_commands)"})
+        if not permitted(command, allowed):
+            refusal = _no_evidence_refusal(argv)
+            if refusal is not None:
+                flag, token = refusal
+                # A cluster is refused for one of its letters, which is a flag the command does not itself
+                # spell: name the token that letter was read out of, or the message points at nothing visible.
+                carried = f"{flag!r}" if token == flag else f"{flag!r}, read as one letter of {token!r}"
+                results.append({"command": command, "exit_code": None,
+                                "error": f"command carries the no-evidence flag {carried}, refused before the "
+                                         "allow-list is even checked"})
+            else:
+                results.append({"command": command, "exit_code": None,
+                                "error": "command not in verification.allowed_test_commands; allowed: "
+                                         + ", ".join(allowed) + " (config/routing.yaml verification.allowed_test_commands)"})
             ok = False
             continue
         cwd = root
@@ -433,23 +649,40 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
         elif _basename(argv[0]).lower().removesuffix(".exe") in ("pytest", "ruff"):
             argv = [interpreter, "-m", _basename(argv[0]).lower().removesuffix(".exe")] + argv[1:]
         argv = _isolate_pytest(argv, root, f"{tag}_{int(time.time())}")
+        argv = _pin_ruff_no_fix(argv)
         basetemp = next((a[len("--basetemp="):] for a in argv if a.startswith("--basetemp=")), None)
         if basetemp:
             scratch_dirs.append(Path(basetemp))
         per_command = int(entry.get("timeout_s") or timeout_s) if isinstance(entry, dict) else timeout_s
         try:
             proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=min(per_command, remaining),
-                                  env=env)
+                                  env=env, stdin=subprocess.DEVNULL)
             code = proc.returncode
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             results.append({"command": command, "exit_code": None, "error": str(exc)[:300]})
             ok = False
             continue
-        obs = {"command": command, "exit_code": code, "interpreter": argv[0], "cwd": str(cwd), "path": env.get("PATH", "")}
+        combined = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        runner = normalise_command(command)[:1]
+        ran_a_test = (_pytest_ran_a_test(combined) if runner == ["pytest"] else
+                     _unittest_ran_a_test(combined) if runner == ["unittest"] else True)
+        if code == 0 and not ran_a_test:
+            results.append({"command": command, "exit_code": None,
+                            "error": "test runner reported no test run"})
+            ok = False
+            continue
+        # argv is the exact child-process list, after `_isolate_pytest`'s basetemp rewrite and
+        # `_pin_ruff_no_fix`'s overrides above: recorded whole, the same way `command` itself already is,
+        # since both are the declared text (plus, here, a verifier-appended path or flag) rather than a tool's
+        # own output - this route carries nothing a credential scan would need to screen that `command` was not
+        # already carrying unscreened. No bound either, for the same reason `command` has none; only
+        # `output_tail` below, which can hold arbitrary subprocess output, is capped.
+        obs = {"command": command, "exit_code": code, "interpreter": argv[0], "cwd": str(cwd),
+              "path": env.get("PATH", ""), "argv": list(argv)}
         if basetemp:
             obs["basetemp"] = basetemp
         if code != 0:
-            obs["output_tail"] = ((proc.stdout or "") + "\n" + (proc.stderr or ""))[-1500:]
+            obs["output_tail"] = combined[-1500:]
         results.append(obs)
         if code != 0:
             ok = False
@@ -457,7 +690,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
         results.append({"command": f"[{len(declared) - max_commands} further command(s)]", "exit_code": None,
                         "error": f"more than {max_commands} commands declared (verification.max_commands); not run"})
         ok = False
-    if ok:                           # a passing verification leaves no scratch directory behind (R-13); a
+    if ok:                           # a passing verification leaves no scratch directory behind; a
         for d in scratch_dirs:        # failing one keeps every command's own, already named by obs["basetemp"]
             shutil.rmtree(d, ignore_errors=True)
     return ok, results
@@ -484,7 +717,7 @@ def _undeclared(before: dict, after: dict, declared: set[str], owned_paths: list
 
 
 def undeclared_residue(before: dict, after: dict, outside: list[str]) -> dict[str, dict]:
-    """M11(a), first shape (2.5.0): the `before`/`after` manifest entry for each of `_undeclared()`'s own `outside`
+    """The `before`/`after` manifest entry for each of `_undeclared()`'s own `outside`
     paths — a rejected attempt's writes to paths it did not own. `supervisor.loop` reverts these at the moment the
     attempt is rejected, before the retry dispatches, so there is nothing left to clean up (and be blamed for
     cleaning up). No second definition of "unowned change": `outside` is exactly what `verify()` already computed
@@ -502,13 +735,13 @@ def as_job(layout: Layout) -> bool:
 
 # A command result with no exit_code never ran to a verdict (not allow-listed, a bad cwd, an unparsable or
 # malformed entry, the test budget exhausted, more commands than the cap) — a verifier-condition failure,
-# R-14's `infra` cause, never one on the work itself. These two detail substrings are the same kind of
+# this module's own `infra` cause, never one on the work itself. These two detail substrings are the same kind of
 # failure outside the command path (verify()'s own pre/post snapshot).
 _INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed")
 
 
 def failure_reason(outcome: Outcome) -> str | None:
-    """Classify a failed Outcome for escalation.record_failure's `reason` (R-14): `"infra"` for a
+    """Classify a failed Outcome for escalation.record_failure's `reason`: `"infra"` for a
     verifier-condition failure (interpreter, cwd, PATH, allow-list, basetemp, a malformed entry, a lost
     command, the test budget) that says nothing about the delivered work; `None` (the default,
     `escalation.classify`'s "substance") once a declared command actually ran and disagreed, or the
@@ -530,7 +763,7 @@ def failure_reason(outcome: Outcome) -> str | None:
 def commands_outcome(ok: bool, results: list[dict], fixed: list[str], checks_declared: bool,
                      environment: dict[str, str] | None = None) -> Outcome:
     """The Outcome for a finished command run — shared by the inline path and the verify job (supervisor.verify_job).
-    `environment` (declared_environment(), step 13), when given, is carried on the report as-is: the same pinned
+    `environment` (declared_environment()), when given, is carried on the report as-is: the same pinned
     (interpreter, cwd, PATH) triple the worker's own brief states, so verification.json and the brief can be
     compared directly instead of inferred to agree."""
     report_extra = {"environment": environment} if environment is not None else {}

@@ -1,4 +1,4 @@
-"""The framework review's three remaining dead-code tables ("Dead code: what can
+"""An earlier review's three remaining dead-code tables ("Dead code: what can
 be removed"): Dependencies, Used only by tests, and Dead data fields. Each item gets one case here, naming the
 verdict the release record states -- a production reader wired in, the surface removed with its test rewritten,
 or (Dependencies, `find_secrets`, `redact`, `Result.digest`) confirmation that an earlier step already closed it.
@@ -9,7 +9,7 @@ import ast
 import tomllib
 from pathlib import Path
 
-from supervisor import plugins, policy, project, tasks
+from supervisor import plugins, project, tasks
 from supervisor.adapters.base import Result
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task

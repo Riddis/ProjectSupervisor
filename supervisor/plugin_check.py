@@ -154,7 +154,7 @@ def _requirements(m, plan) -> list[str]:
 
 def _with_dependencies(reg, layout: Layout, m, plan) -> None:
     """Give the staging registry each declared dependency's manifest, origin and schema, so a dependency's public
-    function called from setup() reads its own configuration and resources as in a normal load (review 1.12.0 R4).
+    function called from setup() reads its own configuration and resources as in a normal load.
     Nothing of the dependency is set up or committed."""
     for dep in _requirements(m, plan):
         if dep in plan.refused:
@@ -172,7 +172,7 @@ def _with_dependencies(reg, layout: Layout, m, plan) -> None:
 def _staged(layout: Layout, name: str, m, plan) -> tuple[Counter, str | None, str | None]:
     """(what setup() registered, why setup() failed or None, why the config failed or None), against a staging
     registry that is never committed. It stands in for the project's registry for the length of the call, and only on
-    this thread (plugins._loading): any other thread keeps the published registry (review 1.12.0 R2). It holds the
+    this thread (plugins._loading): any other thread keeps the published registry. It holds the
     declared dependencies' context too (R4)."""
     from .plugin import _config
     reg = plugins.Registry(layout)

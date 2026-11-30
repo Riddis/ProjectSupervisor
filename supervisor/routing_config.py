@@ -1,4 +1,4 @@
-"""The project's one reader of `config/routing.yaml` (R-28): every module that needs the file calls `load()` (or
+"""The project's one reader of `config/routing.yaml`: every module that needs the file calls `load()` (or
 an existing name that now delegates to it) instead of opening and parsing it itself. `load()` never raises --
 {} when the file is absent, unreadable or not a mapping, so every caller applies its own defaults for whatever
 `load()` does not have. `read_raw()` is the one exception: `doctor.check_routing` tells a missing file apart from

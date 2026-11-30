@@ -89,7 +89,7 @@ def test_review_brief_manifest_rule_is_reproducible_from_the_brief_text_alone(la
     assert "does not exist when the manifest is taken is left out of it entirely" in brief
     assert '"kind": "missing"' not in brief
 
-    # Rebuild the manifest from nothing but that rule: root-relative POSIX path keys, each file on disk as
+    # Rebuild the manifest from nothing but the shape itself: root-relative POSIX path keys, each file on disk as
     # {"kind": "file", "size", "sha256"}, absent paths omitted, dumped sorted with no extra whitespace, hashed.
     reconstructed = {}
     for p in paths:

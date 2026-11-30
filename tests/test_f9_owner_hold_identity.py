@@ -17,7 +17,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from supervisor import diagnosis, escalation, jobs, tasks
+from supervisor import diagnosis, escalation, tasks
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
@@ -89,7 +89,8 @@ def test_hold_through_the_real_route_on_an_already_blocked_task_also_leaves_a_re
 # ------------------------------------------------------------------ the uninterrupted path (hold_nocrash)
 
 
-def test_a_hold_set_after_the_cap_routes_is_not_undone_by_the_managers_requeue(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_hold_set_after_the_cap_routes_is_not_undone_by_the_managers_requeue(layout):
     """The cap lands fully (issue, BLOCKED, manager dispatched, routed); the owner Holds the already-BLOCKED
     task; the manager then answers requeue. Before this fix the task reached READY with the Hold persisting
     nothing at all."""
@@ -116,7 +117,8 @@ def test_a_hold_set_after_the_cap_routes_is_not_undone_by_the_managers_requeue(l
     assert history[-1][:2] == ("BLOCKED", "owner-ui")        # the Hold entry, not a later READY one
 
 
-def test_a_hold_set_before_the_cap_lands_is_not_undone_by_the_managers_requeue(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_hold_set_before_the_cap_lands_is_not_undone_by_the_managers_requeue(layout):
     """The owner Holds the IN_PROGRESS task first; the cap then lands normally (a fresh issue, a manager
     dispatched on the already-held task - unaffected by this fix, per the review's own control); the manager
     answers requeue. Before this fix the task still reached READY, with the Hold's own history entry
@@ -146,7 +148,8 @@ def test_a_hold_set_before_the_cap_lands_is_not_undone_by_the_managers_requeue(l
 # ------------------------------------------------------------------ the three pending recovery windows
 
 
-def test_a_hold_after_the_decision_is_durable_blocks_the_recovery_replay(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_hold_after_the_decision_is_durable_blocks_the_recovery_replay(layout):
     """Interrupted after record_failure's own decision write, before `_apply` ever opens the issue. The owner
     Holds the still-IN_PROGRESS task (so this also exercises the ordinary IN_PROGRESS->BLOCKED hold path, not
     only the already-BLOCKED one). Before this fix, a fresh reconcile() replayed the escalation over the Hold:
@@ -181,7 +184,8 @@ def test_a_hold_after_the_decision_is_durable_blocks_the_recovery_replay(layout,
     assert task.held is not None
 
 
-def test_a_hold_before_the_blocked_write_blocks_the_recovery_replay(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_hold_before_the_blocked_write_blocks_the_recovery_replay(layout):
     """Interrupted after the issue is opened, before the IN_PROGRESS->BLOCKED write. Before this fix, a fresh
     reconcile() replayed the escalation over the owner's Hold: one new manager diagnosis, then READY."""
     make_task(layout, "T")
@@ -216,7 +220,8 @@ def test_a_hold_before_the_blocked_write_blocks_the_recovery_replay(layout, fake
     assert task.held is not None
 
 
-def test_a_hold_after_the_blocked_write_blocks_the_recovery_replay(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_hold_after_the_blocked_write_blocks_the_recovery_replay(layout):
     """Interrupted after the automatic BLOCKED write, before the manager dispatch. The owner Holds a task the
     cap event itself already moved to BLOCKED - the exact ambiguity F9 names: before this fix, the Hold left no
     durable trace at all (a silent _NoChange) and a fresh reconcile() still replayed the escalation: one new
@@ -310,7 +315,8 @@ def test_release_hold_twice_leaves_the_task_released_and_unchanged(layout):
     assert (layout.tasks / "T.yaml").read_bytes() == after_first
 
 
-def test_an_unheld_blocked_task_still_reaches_ready_through_the_managers_requeue(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_an_unheld_blocked_task_still_reaches_ready_through_the_managers_requeue(layout):
     """The unheld control: nothing about this fix changes the ordinary, no-Hold requeue path."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
@@ -325,7 +331,8 @@ def test_an_unheld_blocked_task_still_reaches_ready_through_the_managers_requeue
     assert tasks.load(layout, "T").status == TaskStatus.READY
 
 
-def test_an_unheld_recovery_window_still_reaches_ready(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_an_unheld_recovery_window_still_reaches_ready(layout):
     """The unheld control for recovery: interrupted after BLOCKED, before dispatch, with no Hold at all - the
     existing F3/F6 repair still finishes it."""
     make_task(layout, "T")
@@ -347,7 +354,8 @@ def test_an_unheld_recovery_window_still_reaches_ready(layout, fake_claude):
     assert tasks.load(layout, "T").status == TaskStatus.READY
 
 
-def test_cancellation_is_still_ignored_by_ingest(layout, fake_claude):
+@pytest.mark.usefixtures("fake_claude")
+def test_cancellation_is_still_ignored_by_ingest(layout):
     """Cancellation's existing protection (diagnosis.ingest's own early return) is unaffected by this fix."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")

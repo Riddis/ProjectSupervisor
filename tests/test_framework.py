@@ -241,7 +241,7 @@ def test_cost_lane_local_can_be_routed_to_a_plugin_lane(fresh):
 def test_doctor_on_a_fresh_project_reports_project_state_and_routing(fresh):
     checks = {c.name: c for c in doctor.run(Layout(fresh))}
     assert checks["project"].ok and "Demo Project" in checks["project"].detail
-    assert str(Layout(fresh).root) in checks["project"].detail       # which tree doctor examined (1.8.4, F3)
+    assert str(Layout(fresh).root) in checks["project"].detail       # which tree doctor examined
     assert checks["state"].ok and checks["routing"].ok and checks["python"].ok
     assert checks["git"].ok is False                                  # not a repo yet: says so, does not crash
 
@@ -354,7 +354,7 @@ def interrupted_writes(monkeypatch):
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 def test_an_interrupted_rewrite_keeps_the_old_file(tmp_path, interrupted_writes, newline):
-    """Review 1.10.1 F2: rewrite_text truncated the file in place, so an interruption left it empty."""
+    """rewrite_text truncated the file in place, so an interruption left it empty."""
     from supervisor import store
     p = tmp_path / "doc.yaml"
     old = f"id: H-01{newline}summary: keep me{newline}".encode()
@@ -370,7 +370,7 @@ def test_an_interrupted_rewrite_keeps_the_old_file(tmp_path, interrupted_writes,
 
 
 def test_migrate_interrupted_mid_write_resumes_without_losing_the_item(fresh, interrupted_writes):
-    """Review 1.10.1 F2: an interruption while migrate rewrote an item erased it, and the rerun saw nothing left to do."""
+    """an interruption while migrate rewrote an item erased it, and the rerun saw nothing left to do."""
     layout = Layout(fresh)
     item = layout.inbox / "H-01.yaml"
     item.write_text(yaml.safe_dump({"id": "H-01", "status": "open", "for": "owner", "summary": "keep me",
@@ -487,7 +487,7 @@ def _seed_task(tid, title):
 
 
 def test_task_import_dry_run_validates_and_writes_nothing(fresh, monkeypatch):
-    """1.8.4, F4: `task import --dry-run` reports what an import would create and refresh, runs the same validation,
+    """`task import --dry-run` reports what an import would create and refresh, runs the same validation,
     and touches neither the task store nor the log, so it is safe while a supervisor runs."""
     monkeypatch.chdir(fresh)
     seed = fresh / "state" / "tasks_seed.yaml"
@@ -512,7 +512,7 @@ def test_task_import_dry_run_validates_and_writes_nothing(fresh, monkeypatch):
 
 
 def test_local_gpu_migration_rewrites_only_the_field_and_keeps_line_endings(fresh):
-    """1.8.4, F5: the 1.0.0 migration reported every file that mentions local_gpu (a note, the seed's header comment)
+    """The 1.0.0 migration reported every file that mentions local_gpu (a note, the seed's header comment)
     on every run while writing identical text, and its write_text turned LF files into CRLF on Windows."""
     layout = Layout(fresh)
     make_task(layout, "G", status="IN_PROGRESS")
@@ -540,7 +540,7 @@ def test_local_gpu_migration_rewrites_only_the_field_and_keeps_line_endings(fres
 
 
 def test_local_gpu_migration_applies_each_span_once_in_file_order(fresh):
-    """Review of 1.8.4, second round (P2): a YAML alias returns its anchor's span twice, and the root mapping's field
+    """A YAML alias returns its anchor's span twice, and the root mapping's field
     is listed before the seed's tasks although it stands after them; applying those spans as listed rewrote text the
     previous replacement had shifted."""
     layout = Layout(fresh)
@@ -556,7 +556,7 @@ def test_local_gpu_migration_applies_each_span_once_in_file_order(fresh):
 
 
 def test_local_gpu_migration_keeps_anchor_names_and_tags(fresh):
-    """Review of 1.8.4, third round (P2): a scalar's span starts at its anchor and tag, so `&local_gpu local_gpu`
+    """A scalar's span starts at its anchor and tag, so `&local_gpu local_gpu`
     lost its anchor name (and `*local_gpu` then pointed at nothing)."""
     layout = Layout(fresh)
     seed = layout.root / "state" / "tasks_seed.yaml"
@@ -572,7 +572,7 @@ def test_local_gpu_migration_keeps_anchor_names_and_tags(fresh):
 
 
 def test_local_gpu_migration_replaces_the_scalar_token_as_written(fresh):
-    """Review of 1.8.4, fourth round (P2): searching the span for the decoded value renamed an anchor when the token
+    """Searching the span for the decoded value renamed an anchor when the token
     spelled the value with an escape, and corrupted the file when the text never contained it (a folded line). The
     scalar token itself is replaced, in its own style; a block scalar keeps the line breaks after it."""
     layout = Layout(fresh)

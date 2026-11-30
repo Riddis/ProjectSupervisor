@@ -1,4 +1,4 @@
-"""Issues page: every state/issues/*.yaml record, with a Resolve action (R-21) queued like every other command
+"""Issues page: every state/issues/*.yaml record, with a Resolve action queued like every other command
 (issue.resolve) — this module never writes state/issues/ itself."""
 from __future__ import annotations
 

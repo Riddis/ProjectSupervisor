@@ -1,7 +1,7 @@
-"""The recovery plan (R-10): a typed document a diagnosis may propose to
+"""The recovery plan: a typed document a diagnosis may propose to
 repair one stopped attempt, a closed six-operation vocabulary, and a deterministic validator that refuses whole on
 any of 26 named codes. No applier lives here — `validate()` never writes to the store, never touches state/plans/,
-and never mutates a task; step 2 of the order of work builds the journal and the apply path.
+and never mutates a task; a separate applier, run after this validator, builds the journal and the apply path.
 
 R0 (restated): no value a model produces ever becomes a program, an argument, a path outside a declared
 root, or an operation the framework did not already know how to perform. `SetJobOp` is the one place this has to be
@@ -23,7 +23,7 @@ value scans (RF-03, RF-21) therefore run on every operation whatever the shape c
 operation refused for its shape is the one most likely to be carrying something that must not be logged.
 
 Three refusal codes (RF-23, RF-24, RF-25) belong, by the plan model's own preamble, to the approval
-lane and the inbox (steps 7-8 of the order of work) rather than to a plan document's own shape. Their rule is
+lane and the inbox -- machinery that runs after this validator -- rather than to a plan document's own shape. Their rule is
 already fully determined by this step's inputs, so the pure functions that decide them (`self_approval_refusal`,
 `choice_not_offered_refusal`, `choice_stale_refusal`) live here, ahead of the machinery that will call them, so the
 vocabulary of refusals has exactly one home.
@@ -33,7 +33,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import shutil
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -55,7 +54,7 @@ OPERATIONS = ("create_task", "add_dependency", "remove_dependency", "patch_contr
 OWNER_ONLY_EFFECTS = frozenset({"apply_plan", "cancel_plan", "cancel_task", "hold", "release_hold", "diagnose_now"})
 
 
-# ----------------------------------------------------------------------- the six operations, typed, closed (§2.2)
+# ----------------------------------------------------------------------- the six operations, typed, closed
 #
 # Every model forbids any key beyond the ones named: an operation is a selection from the vocabulary plus typed,
 # bounded parameters, never an open document. `SetJobOp` is the one R0 binds structurally rather than by a check
@@ -109,7 +108,7 @@ class ResumeOp(BaseModel):
 _OP_MODELS = {"create_task": CreateTaskOp, "add_dependency": AddDependencyOp, "remove_dependency": RemoveDependencyOp,
               "patch_contract": PatchContractOp, "set_job": SetJobOp, "resume": ResumeOp}
 
-# What `patch_contract.fields` may name, before the monotonicity checks run (§2.4). Anything outside this set is
+# What `patch_contract.fields` may name, before the monotonicity checks run. Anything outside this set is
 # not a field this operation may touch at all (RF-02) except the two named elsewhere: the eight authority fields
 # (RF-15) and `acceptance` (RF-16, "replaces acceptance").
 AUTHORITY_FIELDS = frozenset({"human_approval", "escalation", "cost_category", "owner_role", "phase", "priority",
@@ -118,7 +117,7 @@ PATCH_ALLOWED_FIELDS = frozenset({"tests", "checks", "test_roots", "artifacts", 
                                   "owned_paths", "actions", "review_note"})
 PATCH_ADD_ONLY_FIELDS = frozenset({"tests", "checks", "test_roots", "artifacts", "reviewer"})
 
-# `checks` and `test_roots` stay *named* above — a `checks` key is how §1.3's `checks_to_tests` reaches the prose
+# `checks` and `test_roots` stay *named* above — a `checks` key is how `checks_to_tests` reaches the prose
 # it moves to `tests`, and emptying one of them is a loosening RF-16 has to be able to see — but no content a plan
 # proposes for either survives `_executable_content_refusals`. They are contract fields a human writes.
 EXECUTABLE_CONTRACT_FIELDS = ("checks", "test_roots")
@@ -188,13 +187,68 @@ class PlanReport:
                 "preflight": self.preflight}
 
 
-def _rf(code: str, rule: str, op_index: int | None, field_: str | None, message: str) -> Refusal:
-    return Refusal(code=code, op_index=op_index, field=field_, message=message, rule=rule)
+# The rule each refusal code enforces, in neutral words, independent of any one call site's own message. This
+# table is `validate()`'s own half of the pair documented in full (every code the framework can produce, not only
+# this module's) under "Recovery plan refusal codes" in docs/TASK_CONTRACT.md -- a docs test holds the two equal.
+REFUSAL_RULES: dict[str, str] = {
+    "RF-01": "an operation's own `op` name, or a plan's `plan_schema`, is outside the closed vocabulary this "
+             "release knows",
+    "RF-02": "a plan, an operation or one of its fields does not match the document shape this step declares "
+             "(the wrong type, a missing key, or a key the shape forbids)",
+    "RF-03": "a field's own value carries a shell metacharacter, a control character, or a path separator outside "
+             "a parameter declared as a path, or an operation not allowed to author executable content tries to",
+    "RF-04": "`set_job`'s own operation document does not match its closed shape (exactly `op`, `task`, "
+             "`template`, `params`, nothing else)",
+    "RF-05": "`set_job` names a template id that is not declared in `config/job_templates.yaml`",
+    "RF-06": "a templated parameter's value fails its slot's own declared type, range, pattern or allowed-values "
+             "check",
+    "RF-07": "a path parameter resolves outside the roots its slot declares",
+    "RF-08": "a path parameter names something that does not exist, or a `set_job`'s simulated preflight fails",
+    "RF-09": "a plan's `set_job` names a template that is not declared `may_be_set_by: [plan]`",
+    "RF-10": "the plan as a whole exceeds a configured limit (`max_ops`, `max_creates`, or more than one "
+             "`set_job`)",
+    "RF-11": "a `set_job` would give a task its first job, change an existing job's adapter or template, or "
+             "replace a literal, owner-authored job block -- all owner-only moves",
+    "RF-12": "a `set_job` names a task that is neither the plan's subject nor one this same plan creates",
+    "RF-13": "an operation names a task outside the scope its kind may touch (the subject, a created task, or a "
+             "direct neighbour)",
+    "RF-14": "an operation edits a task that has already reached a terminal status",
+    "RF-15": "a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set",
+    "RF-16": "a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, "
+             "`test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never "
+             "revise",
+    "RF-17": "the dependency graph a plan's edits would produce has a cycle, or leaves `resume.as: "
+             "blocked_on_dependencies` waiting on nothing unfinished",
+    "RF-18": "a created or patched task's contract would park it with a warning (an unconfigured role, a check "
+             "outside the allow-list)",
+    "RF-19": "the plan's subject no longer exists, or `expected_rev`/`subject.attempt` no longer matches the "
+             "store -- the plan was proposed against a state that has since moved",
+    "RF-20": "the plan's subject has already reached a terminal status, or already has an open job",
+    "RF-21": "a field's own value is secret-shaped",
+    "RF-22": "the plan's subject is held by the owner",
+    "RF-23": "the role resolved to approve a plan is the same role that proposed it",
+    "RF-24": "an inbox answer names a choice the item does not carry",
+    "RF-25": "an inbox answer's `choices_digest` no longer matches the item as shown",
+    "RF-26": "an operation names one of the owner-only effects, never a plan operation",
+    "RF-27": "a task's `needs` block carries an unknown key, or a value of the wrong type",
+    "RF-28": "a declared `needs.duration_min` exceeds the lane's resolved timeout ceiling",
+    "RF-29": "`needs.resumable: true` is declared against a lane, or a job template, that does not support it",
+    "RF-30": "`needs.resource` names a resource `config/routing.yaml` does not declare",
+    "RF-31": "a plan selects a resource the project has not opened to a plan (`may_be_claimed_by` excludes "
+             "`plan`)",
+    "RF-32": "an `agent.extend` command's result would push a job's total runtime past the lane's resolved "
+             "ceiling",
+    "RF-33": "a task and its job's template both declare `needs.resource`, and the two disagree",
+}
+
+
+def _rf(code: str, op_index: int | None, field_: str | None, message: str) -> Refusal:
+    return Refusal(code=code, op_index=op_index, field=field_, message=message, rule=REFUSAL_RULES[code])
 
 
 def _safe(message: str, layout: Layout) -> str:
     """Any message built from a value rather than written here passes through this. A refusal is written to the
-    store, rendered, and quoted into the correction turn's brief (§2.5), so a credential that reached a message
+    store, rendered, and quoted into the correction turn's brief, so a credential that reached a message
     would be published by the very path RF-21 exists to close."""
     return str(policy_mod.redact(message, layout))[:300]
 
@@ -278,7 +332,7 @@ def _existing_contract(op: dict, tasks: dict[str, Task], created_tasks: dict[str
 def _executable_content_refusals(op_index: int, op: dict, tasks: dict[str, Task],
                                  created_tasks: dict[str, Task]) -> list[Refusal]:
     """RF-03 for the contract's own executable content: a check (a command verification re-runs, with its own
-    `cwd`) or a test root (the directory set a declared command may `cwd` into). §1.3's `checks_to_tests` has
+    `cwd`) or a test root (the directory set a declared command may `cwd` into). The `checks_to_tests` normalisation has
     already moved every prose entry out of `checks` by the time this runs, so what is left in it resolves to
     something executable — which is exactly what R0 says a model's output never becomes.
 
@@ -312,7 +366,7 @@ def _executable_content_refusals(op_index: int, op: dict, tasks: dict[str, Task]
         if not authored:
             continue                       # every entry restates one the task's own contract already carries
         what = "check command" if key == "checks" else "test root"
-        out.append(_rf("RF-03", "I1 §1.2", op_index, f"{prefix}.{key}",
+        out.append(_rf("RF-03", op_index, f"{prefix}.{key}",
                        f"{prefix}.{key} proposes {len(authored)} new {what}(s); a command the supervisor runs, "
                        f"the directory it runs in and the roots that bound it are human-written contract data"))
     return out
@@ -330,12 +384,12 @@ def _command_shaped_refusals(op_index: int, op: dict, templates: dict, layout: L
             continue
         safe_field = _safe(field_path, layout)
         if any(c in s for c in _SHELL_META):
-            out.append(_rf("RF-03", "I1 §1.2", op_index, safe_field,
+            out.append(_rf("RF-03", op_index, safe_field,
                            _safe(f"{field_path!r} contains a shell metacharacter or control character", layout)))
             continue
         if (any(c in s for c in _PATH_SEP) and field_path not in allowed_path_fields
                 and not _is_contract_content(field_path)):
-            out.append(_rf("RF-03", "I1 §1.2", op_index, safe_field,
+            out.append(_rf("RF-03", op_index, safe_field,
                            _safe(f"{field_path!r} contains a path separator outside a parameter declared as a "
                                  f"path", layout)))
     return out
@@ -347,7 +401,7 @@ def _secret_shaped_refusals(op_index: int, op: dict, layout: Layout) -> list[Ref
         if field_path == "op":
             continue
         if policy_mod.find_secrets(s, layout):
-            out.append(_rf("RF-21", "I1 §1.2", op_index, _safe(field_path, layout),
+            out.append(_rf("RF-21", op_index, _safe(field_path, layout),
                            _safe(f"{field_path!r} holds a secret-shaped value", layout)))
     return out
 
@@ -363,26 +417,27 @@ def _redacted_reason(reason: Any, layout: Layout) -> Any:
 
     `policy.redact` already recurses into a `dict`/`list`/`tuple` (keys included) and falls back to `str()` for
     anything else (`policy.py`'s own `_redact`), so a non-string `reason` — a model emitting `reason: [...]`
-    rather than free prose — is screened the same way, not passed through unchanged: the P2-1 ruling is redact,
-    not refuse, for the string shape, and this is the identical treatment for its non-string lookalike (P3-R2-1),
+    rather than free prose — is screened the same way, not passed through unchanged: the rule is redact,
+    not refuse, for the string shape, and this is the identical treatment for its non-string lookalike,
     not a second rule."""
     return policy_mod.redact(reason, layout)
 
 
-# ----------------------------------------------------------------------- normalisation (§1.3), closed
+# ----------------------------------------------------------------------- normalisation, closed
 
-def _resolves(first_token: str) -> bool:
-    if not first_token:
-        return False
-    if Path(first_token).is_file():
-        return True
-    return shutil.which(first_token) is not None
+def _resolves(command: str, layout: Layout) -> bool:
+    """Whether `command` is a real command rather than prose: the sole test is the project's own allow-list
+    (`supervisor.verify`, resolved from `layout`, never the process's own PATH or its own working directory) —
+    the same allow-list verification itself runs a declared command against, so a `checks` entry is read as
+    executable here exactly when it would also be accepted there."""
+    from . import verify
+    return verify.permitted(command, verify.allowed_test_commands(layout))
 
 
-def _normalise_fields(fields: dict, op_index: int, normalised: list[dict],
+def _normalise_fields(fields: dict, op_index: int, normalised: list[dict], layout: Layout,
                       existing_tests: list[str] | None = None,
                       existing_checks: list[Check] | None = None) -> dict:
-    """`checks_to_tests`: a `checks` entry whose first token resolves to nothing executable moves to `tests`.
+    """`checks_to_tests`: a `checks` entry that is not an allow-listed command moves to `tests`.
     `existing_tests` (the task's current contract, for `patch_contract` only) is the base the moved entries join
     when the operation's own `fields` does not already state `tests` — so the move itself never trips RF-16 by
     discarding what the contract already carries.
@@ -390,15 +445,14 @@ def _normalise_fields(fields: dict, op_index: int, normalised: list[dict],
     `existing_checks` is the same correction for the field the move empties: a plan correcting prose it put in
     `checks` did not ask to remove the real command already there, so a check the task already carries and this
     operation does not otherwise restate is merged back into what the move leaves behind — the move itself is
-    never read as the one correction turn §2.5 grants being spent on an entry nobody touched."""
+    never read as the one correction turn a refused plan gets being spent on an entry nobody touched."""
     checks = fields.get("checks")
     if not checks:
         return fields
     kept, moved = [], []
     for c in checks:
         command = c.get("command") if isinstance(c, dict) else c
-        first = str(command or "").split()[0] if str(command or "").strip() else ""
-        (moved if not _resolves(first) else kept).append(c)
+        (moved if not _resolves(str(command or ""), layout) else kept).append(c)
     if not moved:
         return fields
     seen = {_check_tuple(c) for c in kept}
@@ -424,7 +478,7 @@ def _normalise_dependency_op(op: dict, op_index: int, tasks: dict[str, Task], no
     "Already present" is seeded from the target's own `depends_on` for `add_dependency` only (re-adding an edge
     that is already there would be the duplicate): seeding `remove_dependency` the same way would dedupe away
     the one id a removal exists to name — every id worth removing is, by definition, already present. A
-    `remove_dependency` therefore only dedupes a repeated id *within its own list* (incidental fix, step 8: the
+    `remove_dependency` therefore only dedupes a repeated id *within its own list* (an incidental fix: the
     four-category fixed-order fixture this module's own tests exercise had never removed a real edge before)."""
     deps = list(op.get("depends_on") or [])
     target = tasks.get(op.get("task"))
@@ -452,8 +506,8 @@ def _normalise_dependency_op(op: dict, op_index: int, tasks: dict[str, Task], no
     return op
 
 
-def normalise(doc: dict, tasks: dict[str, Task]) -> tuple[dict, list[dict]]:
-    """(the normalised document, the normalisations applied) — the closed list of §1.3, reported and never counted
+def normalise(doc: dict, tasks: dict[str, Task], layout: Layout) -> tuple[dict, list[dict]]:
+    """(the normalised document, the normalisations applied) — a closed list, reported and never counted
     as a refusal. Called once, before any refusal is computed, so every refusal check sees the normalised form."""
     normalised: list[dict] = []
     ops = list(doc.get("operations") or [])
@@ -467,11 +521,11 @@ def normalise(doc: dict, tasks: dict[str, Task]) -> tuple[dict, list[dict]]:
             op = _normalise_dependency_op(op, i, tasks, normalised)
         if op.get("op") == "patch_contract" and isinstance(op.get("fields"), dict):
             target = tasks.get(op.get("task"))
-            op["fields"] = _normalise_fields(op["fields"], i, normalised,
+            op["fields"] = _normalise_fields(op["fields"], i, normalised, layout,
                                              existing_tests=list(target.tests) if target is not None else None,
                                              existing_checks=list(target.checks) if target is not None else None)
         if op.get("op") == "create_task" and isinstance(op.get("task"), dict):
-            op["task"] = _normalise_fields(op["task"], i, normalised)
+            op["task"] = _normalise_fields(op["task"], i, normalised, layout)
         out_ops.append(op)
     doc = dict(doc)
     doc["operations"] = out_ops
@@ -479,7 +533,7 @@ def normalise(doc: dict, tasks: dict[str, Task]) -> tuple[dict, list[dict]]:
 
 
 # ----------------------------------------------------------------------- templates (a minimal, read-only lookup;
-# the loader, the probe and `needs` matching are step 4's own work — this reads only what RF-05/06/07/08/09 need)
+# the loader, the probe and `needs` matching are the applier's own work — this reads only what RF-05/06/07/08/09 need)
 
 def _load_templates(layout: Layout) -> dict:
     p = layout.config / "job_templates.yaml"
@@ -493,7 +547,7 @@ def _load_templates(layout: Layout) -> dict:
     return templates if isinstance(templates, dict) else {}
 
 
-# ----------------------------------------------------------------------- the scope rule (§2.3) — from the store
+# ----------------------------------------------------------------------- the scope rule — from the store
 
 def compute_scope(doc: dict, tasks: dict[str, Task]) -> dict[str, set[str]]:
     """Two scopes, computed from the store and never from the plan: `narrow` (subject + created — what
@@ -516,7 +570,7 @@ def compute_scope(doc: dict, tasks: dict[str, Task]) -> dict[str, set[str]]:
 def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task], subject: Task | None) -> list[Refusal]:
     task_doc = op.get("task")
     if not isinstance(task_doc, dict):
-        return [_rf("RF-02", "I3 §1.2", i, "task", "create_task.task must be an object (a task contract)")]
+        return [_rf("RF-02", i, "task", "create_task.task must be an object (a task contract)")]
     keys = set(task_doc)
     out = []
     forbidden = keys & CREATE_FORBIDDEN_FIELDS
@@ -527,17 +581,17 @@ def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task],
             why.append(f"sets {', '.join(sorted(forbidden))} (inherited from the subject)")
         if missing:
             why.append(f"is missing {', '.join(sorted(missing))}")
-        out.append(_rf("RF-15", "I2 §1.2", i, "task", "create_task.task " + "; ".join(why)))
+        out.append(_rf("RF-15", i, "task", "create_task.task " + "; ".join(why)))
     unknown = keys - CREATE_ALLOWED_FIELDS - CREATE_FORBIDDEN_FIELDS
     if unknown:
-        out.append(_rf("RF-02", "I3 §1.2", i, "task",
+        out.append(_rf("RF-02", i, "task",
                        _safe(f"create_task.task carries {', '.join(sorted(unknown))}, not a contract field",
                              layout)))
     if out:
         return out
     tid = task_doc.get("id")
     if not tid or (tid in tasks):
-        return [_rf("RF-02", "I3 §1.2", i, "task.id", f"create_task names id {tid!r}, already a task or empty")]
+        return [_rf("RF-02", i, "task.id", f"create_task names id {tid!r}, already a task or empty")]
     combined = dict(tasks)
     inherited = {"phase": subject.phase, "human_approval": subject.human_approval, "escalation": subject.escalation,
                 "priority": subject.priority} if subject is not None else {"phase": 0}
@@ -545,13 +599,13 @@ def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task],
     try:
         _, errors, warnings = tasks_mod.check_new(layout, full_doc, combined)
     except ValidationError as exc:
-        return [_rf("RF-02", "I3 §1.2", i, "task", _shape_message("create_task.task", exc, layout))]
+        return [_rf("RF-02", i, "task", _shape_message("create_task.task", exc, layout))]
     except Exception as exc:                                  # anything else check_new raises
-        return [_rf("RF-02", "I3 §1.2", i, "task",
+        return [_rf("RF-02", i, "task",
                     _safe(f"create_task.task is not a valid task contract: {type(exc).__name__}", layout))]
     for e in errors:
         code = "RF-17" if "cycle" in e else "RF-02"
-        out.append(_rf(code, "I3 §1.2" if code == "RF-02" else "I2 §1.2", i, "task", _safe(e, layout)))
+        out.append(_rf(code, i, "task", _safe(e, layout)))
     if not out:
         # RF-31's `may_be_claimed_by` half: a plan may name
         # only a resource the project opened to plans. Checked on the **effective** need (no job block exists on
@@ -560,18 +614,18 @@ def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task],
         from . import needs as needs_mod
         refusal = needs_mod.plan_claim_refusal(layout, needs_mod.effective(full_doc.get("needs") or {}, {}))
         if refusal:
-            out.append(_rf("RF-31", "I2 §1.2", i, "task.needs.resource", _safe(refusal, layout)))
+            out.append(_rf("RF-31", i, "task.needs.resource", _safe(refusal, layout)))
     if not out and warnings:
         task_obj = Task.model_validate({**full_doc, "status": "NOT_STARTED", "attempts": [], "result": None,
                                         "paths": []})
         refusals = tasks_mod.contract_warnings([task_obj], layout)
         for w in refusals:
-            out.append(_rf("RF-18", "I2 §1.2", i, "task", _safe(w, layout)))
+            out.append(_rf("RF-18", i, "task", _safe(w, layout)))
     return out
 
 
 def _check_dependency_op(i: int, op: dict, tasks: dict[str, Task], scope: dict[str, set[str]]) -> list[Refusal]:
-    """§2.3: scope bounds which task an `add_dependency`/`remove_dependency` may *edit* (`op.task`) — a direct
+    """Scope bounds which task an `add_dependency`/`remove_dependency` may *edit* (`op.task`) — a direct
     neighbour, the subject or a task this plan created. A `depends_on` target is not itself scope-checked: adding
     or removing an edge never touches the target task's own contract or state, and a brand-new edge's far end is,
     by definition, not yet a neighbour."""
@@ -579,12 +633,12 @@ def _check_dependency_op(i: int, op: dict, tasks: dict[str, Task], scope: dict[s
     tid = op.get("task")
     deps = op.get("depends_on")
     if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
-        return [_rf("RF-02", "I3 §1.2", i, "depends_on", f"{op.get('op')}.depends_on must be a list of task ids")]
+        return [_rf("RF-02", i, "depends_on", f"{op.get('op')}.depends_on must be a list of task ids")]
     if tid not in scope["dependency"]:
-        out.append(_rf("RF-13", "I2 §1.2", i, "task", f"{op.get('op')} names {tid!r}, outside the plan's scope"))
+        out.append(_rf("RF-13", i, "task", f"{op.get('op')} names {tid!r}, outside the plan's scope"))
     t = tasks.get(tid)
     if t is not None and t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
-        out.append(_rf("RF-14", "I2 §1.2", i, "task", f"{op.get('op')} edits {tid!r}, which is {t.status.value}"))
+        out.append(_rf("RF-14", i, "task", f"{op.get('op')} edits {tid!r}, which is {t.status.value}"))
     return out
 
 
@@ -598,21 +652,21 @@ def _check_patch_contract(i: int, op: dict, layout: Layout, tasks: dict[str, Tas
     tid = op.get("task")
     fields = op.get("fields")
     if not isinstance(fields, dict):
-        return [_rf("RF-02", "I3 §1.2", i, "fields", "patch_contract.fields must be an object")]
+        return [_rf("RF-02", i, "fields", "patch_contract.fields must be an object")]
     if tid not in scope["narrow"]:
-        out.append(_rf("RF-13", "I2 §1.2", i, "task", f"patch_contract names {tid!r}, outside the plan's scope"))
+        out.append(_rf("RF-13", i, "task", f"patch_contract names {tid!r}, outside the plan's scope"))
     t = tasks.get(tid)
     if t is None:
         t = created_tasks.get(tid)
     if t is not None and t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
-        out.append(_rf("RF-14", "I2 §1.2", i, "task", f"patch_contract edits {tid!r}, which is {t.status.value}"))
+        out.append(_rf("RF-14", i, "task", f"patch_contract edits {tid!r}, which is {t.status.value}"))
     for key in fields:
         if key in AUTHORITY_FIELDS:
-            out.append(_rf("RF-15", "I2 §1.2", i, f"fields.{key}", f"patch_contract may not touch {key!r}"))
+            out.append(_rf("RF-15", i, f"fields.{key}", f"patch_contract may not touch {key!r}"))
         elif key == "acceptance":
-            out.append(_rf("RF-16", "I2 §1.2", i, "fields.acceptance", "patch_contract may not revise acceptance"))
+            out.append(_rf("RF-16", i, "fields.acceptance", "patch_contract may not revise acceptance"))
         elif key not in PATCH_ALLOWED_FIELDS:
-            out.append(_rf("RF-02", "I3 §1.2", i, f"fields.{key}",
+            out.append(_rf("RF-02", i, f"fields.{key}",
                            _safe(f"patch_contract.fields may not set {key!r} (through the dependency ops only, "
                                  f"or not at all)", layout)))
     if out or t is None:
@@ -630,14 +684,20 @@ def _patched_contract_refusals(i: int, t: Task, fields: dict, layout: Layout) ->
     exists. Only what this patch *adds* is refused: a task already carrying a warning (its own role was
     deconfigured, a check a human wrote is outside the allow-list) is not made unpatchable by it.
 
-    The patched contract is built by validating it, which is also how `tasks.patch_task` would see it (§2.2), so a
-    patch whose value is of the wrong type is RF-02 here rather than a failure at apply time."""
+    The patched contract is built by validating it, which is also how `tasks.patch_task` would see it, so a
+    patch whose value is of the wrong type is RF-02 here rather than a failure at apply time. A patched `artifacts`
+    entry that escapes the project root is refused the same way, with `artifact_problems`' own message — the check
+    `create_task` already runs on the create side — rather than passing here and only failing once the applier's
+    own write-time check sees it, after the owner has approved the plan."""
     try:
         patched = Task.model_validate({**t.model_dump(mode="json"), **fields})
     except ValidationError as exc:
-        return [_rf("RF-02", "I3 §1.2", i, "fields", _shape_message("patch_contract.fields", exc, layout))]
+        return [_rf("RF-02", i, "fields", _shape_message("patch_contract.fields", exc, layout))]
+    art_errors, _ = tasks_mod.artifact_problems([patched], root=layout.root)
+    if art_errors:
+        return [_rf("RF-02", i, "fields.artifacts", _safe(art_errors[0], layout))]
     before = set(tasks_mod.contract_warnings([t], layout))
-    return [_rf("RF-18", "I2 §1.2", i, "fields", _safe(w, layout))
+    return [_rf("RF-18", i, "fields", _safe(w, layout))
             for w in tasks_mod.contract_warnings([patched], layout) if w not in before]
 
 
@@ -653,13 +713,13 @@ def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> lis
             old = set(getattr(t, key) or [])
             new = set(fields[key] or [])
         if not old <= new:
-            out.append(_rf("RF-16", "I2 §1.2", i, f"fields.{key}",
+            out.append(_rf("RF-16", i, f"fields.{key}",
                            f"patch_contract removes or replaces an existing {key} entry ({sorted(old - new)})"))
     if "evidence" in fields:
         old_v = EVIDENCE_ORDER.get(t.evidence.value if hasattr(t.evidence, "value") else t.evidence)
         new_val = EVIDENCE_ORDER.get(str(fields["evidence"]))
         if old_v is None or new_val is None or new_val < old_v:
-            out.append(_rf("RF-16", "I2 §1.2", i, "fields.evidence", "patch_contract loosens evidence"))
+            out.append(_rf("RF-16", i, "fields.evidence", "patch_contract loosens evidence"))
     if "owned_paths" in fields:
         new_paths = fields["owned_paths"] or []
         old_paths = t.owned_paths or []
@@ -674,12 +734,19 @@ def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> lis
             # shape: `Task._owned` is a `mode="before"` validator whose `EXCLUSIVE in v` is a *substring* test
             # on a bare string, so a whole-list string containing a dot would be accepted as `["."]` — the
             # exclusive scope the branch below this one exists to refuse. The value itself is never quoted back.
-            out.append(_rf("RF-02", "I3 §1.2", i, "fields.owned_paths",
+            out.append(_rf("RF-02", i, "fields.owned_paths",
                            "patch_contract.fields.owned_paths must be a list of paths relative to the project "
                            "root"))
             return out
-        if EXCLUSIVE in new_paths and EXCLUSIVE not in old_paths:
-            out.append(_rf("RF-16", "I2 §1.2", i, "fields.owned_paths", "patch_contract widens owned_paths to exclusive"))
+        if old_paths and not new_paths:
+            # Clearing a scope a task already has is a loosening whichever lane the task is on: a model-lane
+            # task would stall at apply once nothing bounds its dispatched write scope, and a non-writing lane
+            # would have its scope silently dropped. Checked ahead of the exclusive case below so an existing
+            # exclusive scope (`old_paths == [EXCLUSIVE]`) cleared to `[]`/`null` is caught here too, not only a
+            # bounded one.
+            out.append(_rf("RF-16", i, "fields.owned_paths", "patch_contract clears an existing owned_paths"))
+        elif EXCLUSIVE in new_paths and EXCLUSIVE not in old_paths:
+            out.append(_rf("RF-16", i, "fields.owned_paths", "patch_contract widens owned_paths to exclusive"))
         elif old_paths and EXCLUSIVE not in old_paths:
             from ._vendor.contract import contained
             for p in new_paths:
@@ -687,28 +754,28 @@ def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> lis
                     inside = contained(p, old_paths)
                 except (ValueError, OSError, TypeError):
                     # Anything `contained` -> `resolve` cannot resolve is itself outside the monotonicity
-                    # guarantee, not a crash: validate() never raises (P3-R2-2, d4c6802's own named follow-up
-                    # for this call site). A link anywhere on `p`'s resolved chain is the `ValueError` P2-3
-                    # names; a name the platform itself rejects is an `OSError`; `TypeError` is what `Path()`
+                    # guarantee, not a crash: validate() never raises (d4c6802's own named follow-up
+                    # for this call site). A link anywhere on `p`'s resolved chain raises a `ValueError`;
+                    # a name the platform itself rejects is an `OSError`; `TypeError` is what `Path()`
                     # gives a value that is not a path at all, which the shape check at the top of this branch
                     # already keeps away from here — guarded anyway, so this call site does not depend on a
                     # caller's screening for its own contract.
                     inside = False
                 if not inside:
-                    out.append(_rf("RF-16", "I2 §1.2", i, "fields.owned_paths",
+                    out.append(_rf("RF-16", i, "fields.owned_paths",
                                    f"patch_contract widens owned_paths beyond {old_paths} ({p!r})"))
                     break
         else:
             # Neither branch above runs for a task with no owned_paths yet (a just-created task's own
             # default, `[]`) or one already exclusive — the one chokepoint `owned_path_problems` closes at
-            # create time (P2-2) never ran for this task's own scope, so a patch is the only place left that
-            # could still hand it an out-of-root one (P2-R2-1). Checked with the same function and the same
+            # create time never ran for this task's own scope, so a patch is the only place left that
+            # could still hand it an out-of-root one. Checked with the same function and the same
             # message `check_new` already uses for the identical rule, RF-02 (not RF-16: this is not a
             # widening relative to an old scope — there is none to widen from — it is the new value's own
             # validity, exactly as it is at create time).
             root_problems = tasks_mod.owned_path_problems([t.model_copy(update={"owned_paths": new_paths})])
             if root_problems:
-                out.append(_rf("RF-02", "I3 §1.2", i, "fields.owned_paths", _safe(root_problems[0], layout)))
+                out.append(_rf("RF-02", i, "fields.owned_paths", _safe(root_problems[0], layout)))
     return out
 
 
@@ -745,7 +812,7 @@ def _preflight_transcript_entry(i: int, layout: Layout, block: dict, task=None) 
     if pf.get("ok"):
         return None, entry
     detail = pf.get("detail") or {}
-    refusal = _rf("RF-08", "I1 §1.2", i, "template",
+    refusal = _rf("RF-08", i, "template",
                  _safe(f"set_job's preflight failed ({detail.get('code', 'unknown')}): {detail.get('message', '')}",
                        layout))
     return refusal, entry
@@ -758,44 +825,44 @@ def _check_set_job(i: int, op: dict, layout: Layout, tasks: dict[str, Task], sco
     params = op.get("params")
     out = []
     if not isinstance(params, dict):
-        return [_rf("RF-02", "I3 §1.2", i, "params", "set_job.params must be an object")], None
+        return [_rf("RF-02", i, "params", "set_job.params must be an object")], None
     if tid not in scope["narrow"]:
-        return ([_rf("RF-12", "I2 §1.2", i, "task",
+        return ([_rf("RF-12", i, "task",
                      f"set_job names {tid!r}, neither the subject nor created by this plan")], None)
     t = tasks.get(tid)
     if t is not None and t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
-        out.append(_rf("RF-14", "I2 §1.2", i, "task", f"set_job edits {tid!r}, which is {t.status.value}"))
+        out.append(_rf("RF-14", i, "task", f"set_job edits {tid!r}, which is {t.status.value}"))
     tmpl = templates.get(str(template_id))
     if tmpl is None:
-        out.append(_rf("RF-05", "I1 §1.2", i, "template", f"template {template_id!r} is not in config/job_templates.yaml"))
+        out.append(_rf("RF-05", i, "template", f"template {template_id!r} is not in config/job_templates.yaml"))
         return out, None
     may = tmpl.get("may_be_set_by") or []
     if "plan" not in may:
-        out.append(_rf("RF-09", "I2 §1.2", i, "template", f"template {template_id!r} is not may_be_set_by: [plan]"))
+        out.append(_rf("RF-09", i, "template", f"template {template_id!r} is not may_be_set_by: [plan]"))
     existing_job: dict | None = None
     if tid not in created and t is not None:
         existing_job = t.job.model_dump(exclude_none=True) if t.job is not None else None
         if not isinstance(existing_job, dict) or not existing_job.get("adapter"):
-            out.append(_rf("RF-11", "I2 §1.2", i, "task", f"{tid!r} has no existing job; set_job may not give it a first one"))
+            out.append(_rf("RF-11", i, "task", f"{tid!r} has no existing job; set_job may not give it a first one"))
         elif not existing_job.get("template") or existing_job.get("argv") or existing_job.get("fn"):
             # A job with no `template` is a literal, owner-authored block (a bare argv or fn, never a plan's
             # own to replace): the two RF-11 branches below both guard on the existing value, so a job that
             # carries none would trip neither, and the applier would write the new template/params beside the
             # stale literal it never removes — a third shape the frontier does not admit.
-            out.append(_rf("RF-11", "I2 §1.2", i, "template",
+            out.append(_rf("RF-11", i, "template",
                            f"{tid!r}'s existing job carries no template (a literal, owner-authored block); "
                            "set_job may not replace it"))
         else:
             if tmpl.get("adapter") and existing_job["adapter"] != tmpl["adapter"]:
-                out.append(_rf("RF-11", "I2 §1.2", i, "template", f"set_job would change {tid!r}'s adapter"))
+                out.append(_rf("RF-11", i, "template", f"set_job would change {tid!r}'s adapter"))
             existing_template = existing_job.get("template")
             if existing_template != template_id:
-                out.append(_rf("RF-11", "I2 §1.2", i, "template",
+                out.append(_rf("RF-11", i, "template",
                                f"set_job would change {tid!r}'s template from {existing_template!r}"))
     decl = tmpl.get("params") or {}
     unknown = set(params) - set(decl)
     if unknown:
-        out.append(_rf("RF-06", "I1 §1.2", i, "params",
+        out.append(_rf("RF-06", i, "params",
                        _safe(f"set_job.params names {', '.join(sorted(unknown))}, not declared by {template_id!r}",
                              layout)))
     for name, value in params.items():
@@ -815,7 +882,7 @@ def _check_set_job(i: int, op: dict, layout: Layout, tasks: dict[str, Task], sco
         task_needs = t.needs.model_dump(exclude_none=True) if (t is not None and t.needs) else {}
         refusal = needs_mod.plan_claim_refusal(layout, needs_mod.effective(task_needs, template_needs))
         if refusal:
-            out.append(_rf("RF-31", "I2 §1.2", i, "template.needs.resource", _safe(refusal, layout)))
+            out.append(_rf("RF-31", i, "template.needs.resource", _safe(refusal, layout)))
     if not out:
         # Every earlier check in this function passed, so this is the one shape worth the cost of actually
         # running the preflight: an operation already refused on another ground (RF-06, RF-07, RF-09, RF-11,
@@ -835,46 +902,47 @@ def _param_refusals(op_index: int, name: str, value: Any, slot: dict, layout: La
     field_path = f"params.{name}"
     ptype = slot.get("type")
     if isinstance(value, str) and value.startswith("-") and not slot.get("allow_leading_dash"):
-        out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} begins with '-', not allowed for this slot"))
+        out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} begins with '-', not allowed for this slot"))
         return out
     if ptype == "enum" and value not in (slot.get("values") or []):
-        out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} is not one of {slot.get('values')}"))
+        out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} is not one of {slot.get('values')}"))
     elif ptype == "int":
         if not isinstance(value, int) or isinstance(value, bool):
-            out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} must be an int"))
+            out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} must be an int"))
         else:
             if slot.get("min") is not None and value < slot["min"]:
-                out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} is below min {slot['min']}"))
+                out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} is below min {slot['min']}"))
             if slot.get("max") is not None and value > slot["max"]:
-                out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} is above max {slot['max']}"))
+                out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} is above max {slot['max']}"))
     elif ptype == "path":
         from ._vendor.contract import contained
         roots = slot.get("roots") or []
         try:
             inside = isinstance(value, str) and roots and contained(value, roots, layout.root)
-        except ValueError:
-            # A link anywhere in the path (`contained` -> `resolve`) is itself outside the contract's
-            # containment guarantee, not a crash: `validate()` never raises.
+        except (ValueError, OSError, TypeError):
+            # A link anywhere on the resolved chain (`contained` -> `resolve`) is the `ValueError` case; a name
+            # the platform itself rejects is an `OSError`; a value that is not a path at all is the `TypeError`
+            # `Path()` gives it. None of the three is a crash: `validate()` never raises.
             inside = False
         if not inside:
-            out.append(_rf("RF-07", "I1 §1.2", op_index, field_path, f"{field_path!r} does not resolve inside its declared roots"))
+            out.append(_rf("RF-07", op_index, field_path, f"{field_path!r} does not resolve inside its declared roots"))
         elif slot.get("must_exist") and not (layout.root / value).exists():
-            out.append(_rf("RF-08", "I1 §1.2", op_index, field_path, f"{field_path!r} does not exist"))
+            out.append(_rf("RF-08", op_index, field_path, f"{field_path!r} does not exist"))
     pattern = slot.get("pattern")
     if pattern and isinstance(value, str):
         import re
         if not re.fullmatch(pattern, value):
-            out.append(_rf("RF-06", "I1 §1.2", op_index, field_path, f"{field_path!r} does not match the declared pattern"))
+            out.append(_rf("RF-06", op_index, field_path, f"{field_path!r} does not match the declared pattern"))
     return out
 
 
 def _check_resume(i: int, op: dict, subject_id: str) -> list[Refusal]:
     out = []
     if op.get("task") != subject_id:
-        out.append(_rf("RF-13", "I2 §1.2", i, "task", "resume must name the subject"))
+        out.append(_rf("RF-13", i, "task", "resume must name the subject"))
     as_ = op.get("as", "ready")
     if as_ not in ("ready", "blocked_on_dependencies"):
-        out.append(_rf("RF-02", "I3 §1.2", i, "as", f"resume.as {as_!r} is not ready or blocked_on_dependencies"))
+        out.append(_rf("RF-02", i, "as", f"resume.as {as_!r} is not ready or blocked_on_dependencies"))
     return out
 
 
@@ -922,13 +990,13 @@ def _graph_refusals(doc: dict, tasks: dict[str, Task], created_tasks: dict[str, 
         graph[tid] = graph[tid].model_copy(update={"depends_on": deps})
     for e in tasks_mod.validate_graph(graph):
         if "cycle" in e:
-            out.append(_rf("RF-17", "I3 §1.2", None, "operations", e))
+            out.append(_rf("RF-17", None, "operations", e))
     resume_ops = [op for op in doc.get("operations") or [] if isinstance(op, dict) and op.get("op") == "resume"]
     if resume_ops and resume_ops[-1].get("as") == "blocked_on_dependencies" and subject_id in graph:
         waits = graph[subject_id].depends_on
         live = [d for d in waits if d not in graph or graph[d].status != TaskStatus.COMPLETE]
         if not live:
-            out.append(_rf("RF-17", "I3 §1.2", None, "operations",
+            out.append(_rf("RF-17", None, "operations",
                            "resume.as is blocked_on_dependencies but the subject would wait on nothing unfinished"))
     return out
 
@@ -937,17 +1005,17 @@ def _graph_refusals(doc: dict, tasks: dict[str, Task], created_tasks: dict[str, 
 
 def _envelope_refusals(doc: Any) -> list[Refusal]:
     if not isinstance(doc, dict):
-        return [_rf("RF-02", "I3 §1.2", None, None, "a plan must be a document (a mapping)")]
+        return [_rf("RF-02", None, None, "a plan must be a document (a mapping)")]
     out = []
     if not isinstance(doc.get("id"), str) or not doc.get("id", "").strip():
-        out.append(_rf("RF-02", "I3 §1.2", None, "id", "a plan must carry a non-empty id"))
+        out.append(_rf("RF-02", None, "id", "a plan must carry a non-empty id"))
     subject = doc.get("subject")
     if not isinstance(subject, dict) or not isinstance(subject.get("task"), str) or not subject.get("task"):
-        out.append(_rf("RF-02", "I3 §1.2", None, "subject", "a plan must carry subject.task"))
+        out.append(_rf("RF-02", None, "subject", "a plan must carry subject.task"))
     if not isinstance(doc.get("operations"), list):
-        out.append(_rf("RF-02", "I3 §1.2", None, "operations", "operations must be a list"))
+        out.append(_rf("RF-02", None, "operations", "operations must be a list"))
     if doc.get("plan_schema") != PLAN_SCHEMA:
-        out.append(_rf("RF-01", "I2 §1.2", None, "plan_schema", f"plan_schema {doc.get('plan_schema')!r} is not one this release knows"))
+        out.append(_rf("RF-01", None, "plan_schema", f"plan_schema {doc.get('plan_schema')!r} is not one this release knows"))
     return out
 
 
@@ -963,7 +1031,7 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
     if refusals:
         return PlanReport(), [r.as_dict() for r in refusals]
 
-    normalised_doc, normalised = normalise(doc, tasks)
+    normalised_doc, normalised = normalise(doc, tasks, layout)
     ops = normalised_doc.get("operations") or []
     templates = _load_templates(layout)
     subject_id = normalised_doc["subject"]["task"]
@@ -978,17 +1046,17 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
     preflight_entries: list[dict] = []
     for i, op in enumerate(ops):
         if not isinstance(op, dict) or not isinstance(op.get("op"), str):
-            out.append(_rf("RF-02", "I3 §1.2", i, "op", "every operation must be an object naming op"))
+            out.append(_rf("RF-02", i, "op", "every operation must be an object naming op"))
             continue
         name = op["op"]
         if name in OWNER_ONLY_EFFECTS:
-            out.append(_rf("RF-26", "I2 §1.2", i, "op", f"{name!r} is an owner-only effect, never a plan operation"))
+            out.append(_rf("RF-26", i, "op", f"{name!r} is an owner-only effect, never a plan operation"))
             continue
         if name not in OPERATIONS:
-            out.append(_rf("RF-01", "I2 §1.2", i, "op", f"{name!r} is outside the closed vocabulary"))
+            out.append(_rf("RF-01", i, "op", f"{name!r} is outside the closed vocabulary"))
             continue
         # The value scans first, and whatever the shape check then decides: RF-03 runs on every string of every
-        # operation (§1.2), which an operation skipped for its shape would not be, and an operation carrying a
+        # operation, which an operation skipped for its shape would not be, and an operation carrying a
         # credential must reach RF-21 before anything builds a message out of it.
         scanned = (_command_shaped_refusals(i, op, templates, layout) + _secret_shaped_refusals(i, op, layout)
                    + _executable_content_refusals(i, op, tasks, created_tasks))
@@ -997,8 +1065,7 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
             _OP_MODELS[name].model_validate(op)
         except ValidationError as exc:
             code = "RF-04" if name == "set_job" else "RF-02"
-            rule = "I1 §1.2" if code == "RF-04" else "I3 §1.2"
-            out.append(_rf(code, rule, i, None, _shape_message(name, exc, layout)))
+            out.append(_rf(code, i, None, _shape_message(name, exc, layout)))
             continue
         if scanned:
             continue        # refused whole either way; its own checks would only read a value already refused
@@ -1016,20 +1083,20 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
         elif name == "resume":
             out += _check_resume(i, op, subject_id)
 
-    # The plan-level refusals run on every document, including one carrying an owner-only effect: §2.5 grants the
-    # proposer exactly one correction turn on this list, and a list truncated by the first refusal found spends it.
+    # The plan-level refusals run on every document, including one carrying an owner-only effect: one correction
+    # turn on this list is all the proposer gets, and a list truncated by the first refusal found spends it.
     resume_ops = [op for op in ops if isinstance(op, dict) and op.get("op") == "resume"]
     if len(resume_ops) != 1:
-        out.append(_rf("RF-02", "I3 §1.2", None, "operations", "a plan must carry exactly one resume operation"))
+        out.append(_rf("RF-02", None, "operations", "a plan must carry exactly one resume operation"))
     set_job_ops = [op for op in ops if isinstance(op, dict) and op.get("op") == "set_job"]
     creates = [op for op in ops if isinstance(op, dict) and op.get("op") == "create_task"]
     cfg = _plan_limits(layout)
     if len(ops) > cfg["max_ops"]:
-        out.append(_rf("RF-10", "I2 §1.2", None, "operations", f"{len(ops)} operations exceeds plan.max_ops ({cfg['max_ops']})"))
+        out.append(_rf("RF-10", None, "operations", f"{len(ops)} operations exceeds plan.max_ops ({cfg['max_ops']})"))
     if len(creates) > cfg["max_creates"]:
-        out.append(_rf("RF-10", "I2 §1.2", None, "operations", f"{len(creates)} creates exceeds plan.max_creates ({cfg['max_creates']})"))
+        out.append(_rf("RF-10", None, "operations", f"{len(creates)} creates exceeds plan.max_creates ({cfg['max_creates']})"))
     if len(set_job_ops) > 1:
-        out.append(_rf("RF-10", "I2 §1.2", None, "operations", "more than one set_job in a plan"))
+        out.append(_rf("RF-10", None, "operations", "more than one set_job in a plan"))
     out += _graph_refusals(normalised_doc, tasks, created_tasks)
     out += _subject_refusals(normalised_doc, layout, tasks)
 
@@ -1055,26 +1122,26 @@ def _subject_refusals(doc: dict, layout: Layout, tasks: dict[str, Task]) -> list
     subject_id = subject["task"]
     t = tasks.get(subject_id)
     if t is None:
-        return [_rf("RF-19", "I3 §1.2", None, "subject", f"subject {subject_id!r} no longer exists")]
+        return [_rf("RF-19", None, "subject", f"subject {subject_id!r} no longer exists")]
     if t.held:
-        out.append(_rf("RF-22", "I2 §1.2", None, "subject", f"subject {subject_id!r} is held by the owner"))
+        out.append(_rf("RF-22", None, "subject", f"subject {subject_id!r} is held by the owner"))
     if t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
-        out.append(_rf("RF-20", "I3 §1.2", None, "subject", f"subject {subject_id!r} is {t.status.value}"))
+        out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} is {t.status.value}"))
     elif any(r.get("phase") in jobs_mod.OPEN_PHASES for r in jobs_mod.for_task(layout, subject_id)):
-        out.append(_rf("RF-20", "I3 §1.2", None, "subject", f"subject {subject_id!r} has an open job"))
+        out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} has an open job"))
     expected = doc.get("expected_rev") or {}
     if subject_id not in expected:
-        # A plan that declares no rev for its own subject got no staleness check at all. §2.1 annotates
-        # `expected_rev` "every task the plan reads or writes", and the subject is read and written by every plan.
-        out.append(_rf("RF-19", "I3 §1.2", None, "expected_rev",
+        # A plan that declares no rev for its own subject got no staleness check at all. `expected_rev` must name
+        # every task the plan reads or writes, and the subject is read and written by every plan.
+        out.append(_rf("RF-19", None, "expected_rev",
                        f"expected_rev does not name the subject {subject_id!r}, so nothing checks it is unchanged"))
     for tid, rev in expected.items():
         if tid not in tasks or tasks[tid].rev != rev:
-            out.append(_rf("RF-19", "I3 §1.2", None, "expected_rev",
+            out.append(_rf("RF-19", None, "expected_rev",
                            f"expected_rev names {tid!r} at rev {rev}, the store disagrees"))
     current = tasks_mod.current_attempt(layout, subject_id)
     if current is not None and subject.get("attempt") is not None and current != subject["attempt"]:
-        out.append(_rf("RF-19", "I3 §1.2", None, "subject.attempt",
+        out.append(_rf("RF-19", None, "subject.attempt",
                        f"subject.attempt {subject['attempt']} is no longer the newest ({current})"))
     return out
 
@@ -1117,26 +1184,26 @@ def _graph_diff(doc: dict, tasks: dict[str, Task]) -> dict:
 
 
 # ----------------------------------------------------------------------- RF-23, RF-24, RF-25 — pure, ahead of
-# the approval lane (step 8) and the inbox's typed choices (step 7), which will call these once they exist.
+# the approval lane and the inbox's typed choices, which will call these once they exist.
 
 def self_approval_refusal(proposer_role: str, approver_role: str) -> dict | None:
     """RF-23 `self_approval`: the approver resolved for a plan is never the role that proposed it."""
     if proposer_role == approver_role:
-        return _rf("RF-23", "I2 §1.2", None, "approver", f"{approver_role!r} proposed this plan and may not approve it").as_dict()
+        return _rf("RF-23", None, "approver", f"{approver_role!r} proposed this plan and may not approve it").as_dict()
     return None
 
 
 def choice_not_offered_refusal(choice_ids: list[str], answered: str) -> dict | None:
     """RF-24 `choice_not_offered`: an inbox answer naming a choice the item does not carry."""
     if answered not in choice_ids:
-        return _rf("RF-24", "I3 §1.2", None, "choice", f"{answered!r} is not one of this item's choices {choice_ids}").as_dict()
+        return _rf("RF-24", None, "choice", f"{answered!r} is not one of this item's choices {choice_ids}").as_dict()
     return None
 
 
 def choice_stale_refusal(shown_digest: str, answered_digest: str) -> dict | None:
     """RF-25 `choice_stale`: an answer whose choices_digest no longer matches the item as shown."""
     if shown_digest != answered_digest:
-        return _rf("RF-25", "I3 §1.2", None, "choices_digest", "this item changed, reload").as_dict()
+        return _rf("RF-25", None, "choices_digest", "this item changed, reload").as_dict()
     return None
 
 
@@ -1219,13 +1286,13 @@ def render_choice(effect: Any) -> tuple[str | None, str | None]:
 CLASS_A, CLASS_B, CLASS_OWNER = "A", "B", "owner"
 _CLASS_RANK = {CLASS_A: 0, CLASS_B: 1, CLASS_OWNER: 2}
 # The four dependency/contract/release operations are routine repair (A); create_task is shaping work (B) unless
-# the lane it names is metered, which raises it to the owner class (§2.4); set_job is a parameter diff on an
+# the lane it names is metered, which raises it to the owner class; set_job is a parameter diff on an
 # existing task (A, RF-11 having already refused anything else) or takes the class of the create_task it
-# accompanies on a task this same plan creates (§2.7: "set_job ... takes the class of the create_task it
-# accompanies on a created one"). An operation outside this table is not this release's to classify.
+# accompanies on a task this same plan creates — a `set_job` takes the class of the `create_task` it
+# accompanies on a created one. An operation outside this table is not this release's to classify.
 _BASE_OPERATION_CLASS = {"add_dependency": CLASS_A, "remove_dependency": CLASS_A, "patch_contract": CLASS_A,
                          "resume": CLASS_A, "create_task": CLASS_B, "set_job": CLASS_A}
-# "Metered", restated from §2.4: paid (API credits) and human (the owner's own hours) always are; anything else a
+# "Metered": paid (API credits) and human (the owner's own hours) always are; anything else a
 # project lists under `limits.resource_cost_categories` (the project's single resource slot) is too.
 BUILTIN_METERED_CATEGORIES = frozenset({"paid", "human"})
 
@@ -1277,7 +1344,7 @@ def _plan_duration_limit_min(layout: Layout | None, task_doc: dict) -> int | Non
 
 
 def authority(plan: dict, tasks: dict[str, Task], layout: Layout | None = None) -> str:
-    """A | B | owner: the highest class of `plan`'s own operations (§2.7). Total over the closed, six-operation
+    """A | B | owner: the highest class of `plan`'s own operations. Total over the closed, six-operation
     vocabulary — an operation this table does not name (a seventh operation, or one of the owner-only effects
     `validate()` already refuses as RF-26) fires the assertion rather than falling through to a default class, so
     nothing a `validate()` bug let through reaches the applier unclassified. `tasks` is accepted for the same
@@ -1321,7 +1388,7 @@ def approver_role(layout: Layout, proposer_role: str | None) -> tuple[str | None
     """(role, None) for class B's one approval session: the first role in `config/routing.yaml` `plan.approver`
     (an ordered list) that is not `proposer_role` (RF-23), that the project actually configures under `roles:`
     when it configures that section at all, and whose lane is not configured inactive. (None, reason) when no
-    candidate qualifies — the caller raises the plan to the owner with that reason named (§2.7), never silently.
+    candidate qualifies — the caller raises the plan to the owner with that reason named, never silently.
 
     A role absent from `roles:` is unavailable here exactly as tasks.py's own contract_warnings treats it ("the
     task would wait for it forever"): a project that configures `roles:` at all and lists a `plan.approver` the
@@ -1354,7 +1421,7 @@ def approver_role(layout: Layout, proposer_role: str | None) -> tuple[str | None
 # the plan is its own journal instead — written before the first mutation, applied in the applier's own fixed
 # order (never the plan's), each operation individually idempotent, its index appended to `done` before the next
 # one starts. `resume` is always last, so a crash at any point leaves the subject exactly where it already was:
-# stopped. WHO may call apply() on a given plan is `authority()` above (§2.7, step 8): the loop calls it directly
+# stopped. WHO may call apply() on a given plan is `authority()` above: the loop calls it directly
 # for class A, holds it for a `plan_review` verdict or an owner's own `apply_plan` choice otherwise; this module
 # only guarantees that whoever does, the result is ordered, idempotent and visibly stuck rather than half-applied.
 #
@@ -1390,12 +1457,12 @@ def _history(doc: dict, by: str, to: str) -> list[dict]:
 def propose(layout: Layout, doc: dict, by: str = "diagnosis", proposer_role: str | None = None) -> dict:
     """Write the plan a proposing job's result names, exactly once for its whole life: a
     repeat call with the same id — a replayed ingest — returns the plan already on disk, unchanged, never a
-    second validation and never a second write. What is stored as `operations` is the normalised form (§1.3): the
-    applier later executes exactly what was checked, never the raw proposal. The correction turn of §2.5 (a
+    second validation and never a second write. What is stored as `operations` is the normalised form: the
+    applier later executes exactly what was checked, never the raw proposal. The one correction turn (a
     `revisions[]` entry replacing a refused `operations`) is `revise()`'s own job; this function always writes a
     fresh plan once and leaves `revisions` empty.
 
-    `proposer_role` is stored on the plan (§2.7): the role `approver_role()` must never resolve to for this plan
+    `proposer_role` is stored on the plan: the role `approver_role()` must never resolve to for this plan
     (RF-23), carried here rather than re-derived later so a plan's own approval lane always answers "never the
     proposer" from one recorded fact instead of whoever happens to call `open_plan_review()`."""
     plan_id = str(doc.get("id") or "").strip()
@@ -1405,7 +1472,7 @@ def propose(layout: Layout, doc: dict, by: str = "diagnosis", proposer_role: str
     if existing is not None:
         return existing
     tasks_now = tasks_mod.load_all(layout)
-    normalised_doc, _ = normalise(doc, tasks_now)
+    normalised_doc, _ = normalise(doc, tasks_now, layout)
     report, refusals = validate(doc, layout, tasks=tasks_now)
     base = {"plan_schema": doc.get("plan_schema"), "id": plan_id, "subject": doc.get("subject"),
             "reason": _redacted_reason(doc.get("reason"), layout), "expected_rev": doc.get("expected_rev"),
@@ -1440,7 +1507,7 @@ def revise(layout: Layout, plan_id: str, doc: dict, by: str) -> dict:
     if existing.get("status") != "refused":
         raise PlanError(f"plan {plan_id!r} is {existing.get('status')!r}, not refused; nothing to revise")
     tasks_now = tasks_mod.load_all(layout)
-    normalised_doc, _ = normalise(doc, tasks_now)
+    normalised_doc, _ = normalise(doc, tasks_now, layout)
     report, refusals = validate(doc, layout, tasks=tasks_now)
     revision_entry = {"at": store.now_iso(), "session": by, "operations": existing.get("operations"),
                       "refusals": existing.get("refusals"),
@@ -1466,7 +1533,7 @@ def revise(layout: Layout, plan_id: str, doc: dict, by: str) -> dict:
     return doc_out
 
 
-# ----------------------------------------------------------------------- the applier's own fixed order (§2.6 rule 2)
+# ----------------------------------------------------------------------- the applier's own fixed order
 
 _EXEC_CATEGORY = {"create_task": 0, "add_dependency": 1, "remove_dependency": 1, "patch_contract": 2,
                   "set_job": 3, "resume": 4}
@@ -1547,7 +1614,7 @@ def _already_released(subject: Task, plan_id: str, target: TaskStatus) -> bool:
 
 
 def _effect_resume(layout: Layout, op: dict, plan_doc: dict) -> None:
-    """The release itself, always the applier's last operation (§2.6 rule 2) — re-reads the subject fresh rather
+    """The release itself, always the applier's last operation — re-reads the subject fresh rather
     than trusting `plan_doc`, for two reasons a single validate() at promotion cannot cover (F2, F9): a Hold the
     owner places after promotion must still stop the release, and must never be cleared by this call — `resume`'s
     own `actor="plan"` is outside `tasks.AUTOMATIC_ACTORS`, which is exactly what would otherwise erase it
@@ -1718,8 +1785,8 @@ def _record_stall(layout: Layout, plan_id: str, idx: int | None, op: dict | None
 def apply(layout: Layout, plan_id: str) -> dict:
     """Progress one plan as far as it can go in one call: `awaiting_approval` is re-validated fresh against the
     current store before the journal is written (a stale `expected_rev`, or any other refusal, is RF-19/etc.
-    here, before the first mutation — §2.6 rule 1); `applying` resumes from `done`; `stuck` is retried the same
-    way (the one effect `apply_plan` would have, §2.7). `applied`, `abandoned` and `refused` are terminal and this
+    here, before the first mutation); `applying` resumes from `done`; `stuck` is retried the same
+    way (the one effect `apply_plan` would have). `applied`, `abandoned` and `refused` are terminal and this
     is a no-op on them — calling apply() twice, or replaying the proposing job's ingest, changes nothing the
     second time. An operation's own failure (a store write that raises) is never let out of this call: it is
     recorded (`resume_count`, `last_error`) and, past `plan.max_resumes`, turned into exactly one owner item
@@ -1781,7 +1848,7 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
 
 
 def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
-    """The owner's one terminal exit from `stuck` (§2.6 rule 6, §4.1): what is in `done` stays applied, the rest
+    """The owner's one terminal exit from `stuck`: what is in `done` stays applied, the rest
     is never attempted, and nothing is undone. Refused off any status but `stuck` — there is nothing to abandon
     on a plan that already finished, was refused, or has not started."""
     doc = load_plan(layout, plan_id)
@@ -1801,11 +1868,11 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 
 
 # ----------------------------------------------------------------------- routing a freshly validated plan by its
-# own authority class (§2.7): class A is applied on the spot (below, in `resume_plans`); the owner class opens
+# own authority class: class A is applied on the spot (below, in `resume_plans`); the owner class opens
 # exactly one inbox item carrying the `apply_plan` choice and waits for the owner. Class B is meant to open one
 # `plan_review` job and wait for its typed verdict (`open_plan_review`/`apply_plan_review`, built and tested
 # below) — but nothing in this tree submits that job to an adapter yet (no packet builder, no loop ingest hook,
-# no `agents/schemas/plan_review.json`; P1-3), so minting the id and stopping there leaves the plan
+# no `agents/schemas/plan_review.json`), so minting the id and stopping there leaves the plan
 # `awaiting_approval` forever with no job behind it and nothing in the inbox. Until that dispatch is built,
 # `resume_plans()` routes class B through this same owner path instead of through `open_plan_review` — not a
 # second, dead-end lane. Each of the two entry points here is idempotent on
@@ -1813,11 +1880,11 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 # drives them may run every turn without ever opening a second item.
 
 def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None) -> dict:
-    """Exactly one inbox item carrying the owner-only `apply_plan` choice (§2.7's owner class, §4.1's typed
-    choices) — a typed button, never prose. Reached by a plan whose own class is `owner` (a metered
-    `create_task`); by a class B plan for which `approver_role()` found nobody available (§2.7: "if none is,
-    the plan goes to the owner with the reason named"); by every other class B plan, until the `plan_review`
-    dispatch exists (P1-3, above); and by a plan found `awaiting_approval` with a `plan_review` naming a job
+    """Exactly one inbox item carrying the owner-only `apply_plan` choice, the owner class's own typed
+    choice — a typed button, never prose. Reached by a plan whose own class is `owner` (a metered
+    `create_task`); by a class B plan for which `approver_role()` found nobody available (if none is,
+    the plan goes to the owner with the reason named); by every other class B plan, until the `plan_review`
+    dispatch exists (above); and by a plan found `awaiting_approval` with a `plan_review` naming a job
     that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost."""
     if doc.get("owner_item"):
         return doc
@@ -1851,7 +1918,7 @@ def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str |
 def _open_owner_question(layout: Layout, plan_id: str, doc: dict, role: str, question: str) -> dict:
     """The plan's other owner path: a `plan_review` verdict of `OWNER` is a question, never an
     effect — distinct from `_open_owner_choice`'s typed `apply_plan` button. Free text on the item it opens is an
-    ordinary comment (§4.1); the plan itself is left `awaiting_approval`, exactly where the review found it."""
+    ordinary comment; the plan itself is left `awaiting_approval`, exactly where the review found it."""
     if doc.get("owner_item"):
         return doc
     summary, detail = inbox_mod.fit(question or f"{role} has a question about plan {plan_id}")
@@ -1875,7 +1942,7 @@ def _open_owner_question(layout: Layout, plan_id: str, doc: dict, role: str, que
 
 
 def open_plan_review(layout: Layout, plan_id: str, *, by: str = "loop") -> dict:
-    """Class B's one approval session (§2.7): resolve `plan.approver` (never the proposer, RF-23) and mint
+    """Class B's one approval session: resolve `plan.approver` (never the proposer, RF-23) and mint
     exactly one `plan_review` job id against the plan's subject task — a new job kind, additive to the existing
     id derivation (`tasks.JobId`/`tasks.allocate_job`). Attempt-scoped when the subject names an attempt (RF-19
     already compares it with current_attempt), task-scoped like a diagnosis raised before any delivery exists
@@ -1918,7 +1985,7 @@ def open_plan_review(layout: Layout, plan_id: str, *, by: str = "loop") -> dict:
 def apply_plan_review(layout: Layout, plan_id: str, verdict: str, role: str, *,
                       findings: list[dict] | None = None, question: str | None = None,
                       by: str | None = None) -> dict:
-    """The `plan_review` job's typed result (§2.7), applied: `APPROVE` runs the same applier an owner's
+    """The `plan_review` job's typed result, applied: `APPROVE` runs the same applier an owner's
     `apply_plan` choice uses; `REVISE` records refusal-shaped `findings` and returns the plan to `refused`,
     exactly as a validator's own refusal would; `OWNER` opens one free-text item carrying the approver's
     `question` (`_open_owner_question`), never an effect. Refuses (RF-23) a verdict from any role but the one
@@ -1959,7 +2026,7 @@ def _refuse_held_subject(layout: Layout, plan_id: str, subject_id: str) -> dict:
     and before this turn must refuse here exactly as validate() itself would, never reach a human (an approver's
     `plan_review` job, an owner's `apply_plan` button) as a choice apply()'s own re-validation would refuse
     anyway (only a choice the underlying command would accept is ever offered)."""
-    refusal = _rf("RF-22", "I2 §1.2", None, "subject", f"subject {subject_id!r} is held by the owner").as_dict()
+    refusal = _rf("RF-22", None, "subject", f"subject {subject_id!r} is held by the owner").as_dict()
 
     def fn(d):
         d["history"] = _history(d, "loop", "refused")
@@ -1974,7 +2041,7 @@ def _refuse_held_subject(layout: Layout, plan_id: str, subject_id: str) -> dict:
 def _plan_review_job_live(layout: Layout, doc: dict) -> bool:
     """Whether the job id a plan's own `plan_review` names actually has a record behind it
     (`jobs.prepare` was called for it — an adapter dispatch happened or is about to). `open_plan_review` only
-    ever mints the id (P1-3): nothing in this tree submits it, so this is `False` for every `plan_review` this
+    ever mints the id: nothing in this tree submits it, so this is `False` for every `plan_review` this
     release's own routing writes. It exists for the shape the id-minting still has to answer honestly — a plan
     document carrying `plan_review` with no job behind it at all, whether from a store an earlier version wrote
     or from a job lost after it was prepared — so `resume_plans` can notice and escalate rather than leaving the
@@ -1989,11 +2056,11 @@ def _plan_review_job_live(layout: Layout, doc: dict) -> bool:
 
 
 def resume_plans(layout: Layout) -> list[str]:
-    """The loop's own turn (§2.6 rule 5, extended by §2.7/step 8): route every plan still `awaiting_approval` and
+    """The loop's own turn: route every plan still `awaiting_approval` and
     not yet routed, then continue every plan still `applying` from its own journal. Class A applies on the spot.
     Class B and the owner class each reach the owner's one typed `apply_plan` choice (`_open_owner_choice`) — the
     `plan_review` dispatch class B is designed for (`open_plan_review`/`apply_plan_review`) does not exist yet
-    (P1-3), so routing a class B plan there and stopping would leave it `awaiting_approval` with no job behind it
+, so routing a class B plan there and stopping would leave it `awaiting_approval` with no job behind it
     and nothing in the inbox; routing it to the owner
     instead gives every validated plan a human-actionable end, exactly as the owner class always has. A plan
     already found `awaiting_approval` with a `plan_review` naming a job that turns out not to be live —

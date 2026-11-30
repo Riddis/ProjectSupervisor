@@ -215,7 +215,7 @@ def test_task_detail_renders_a_fixture_task_with_attempts(layout, auth_client):
 
 
 def test_task_detail_greys_out_actions_the_status_refuses(layout, auth_client):
-    """R-18: the page must not offer Hold/Cancel/Re-queue where the command itself would refuse them."""
+    """the page must not offer Hold/Cancel/Re-queue where the command itself would refuse them."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "T0-03")
     tasks_mod.set_status(layout, "T0-03", "COMPLETE", actor="owner", note="done", force=True)
@@ -232,7 +232,7 @@ def test_task_detail_greys_out_actions_the_status_refuses(layout, auth_client):
     tasks_mod.set_status(layout, "T0-04", "FAILED")
     text2 = auth_client.get("/tasks/T0-04").text
     hold_button2 = re.search(r'<button type="submit"[^>]*>Hold</button>', text2).group()
-    assert "disabled" not in hold_button2       # Hold is legal from FAILED (R-18)
+    assert "disabled" not in hold_button2       # Hold is legal from FAILED
 
 
 def test_no_route_accepts_a_filesystem_path_from_the_client(layout, auth_client):
@@ -540,6 +540,27 @@ def test_settings_validated_edit(layout, auth_client, tmp_path):
     r3 = post(auth_client, "/settings/routing", field="limits.max_agent_jobs", value="999")
     assert r3.status_code == 303
     assert "flash=error" in r3.headers["location"]
+
+
+def test_settings_page_has_a_lane_reset_control(layout, auth_client):
+    """`lane.reset` has a CLI verb; this is the Control Center route beside it, for an owner who is not at a
+    terminal."""
+    config_dir = layout.config
+    config_dir.mkdir(parents=True, exist_ok=True)
+    (config_dir / "routing.yaml").write_text(
+        "roles:\n  senior_pm: {adapter: claude_cli, model: opus}\n", encoding="utf-8")
+    r = auth_client.get("/settings")
+    assert r.status_code == 200
+    assert "/settings/lane-reset" in r.text
+    assert "claude_cli" in r.text
+
+    r2 = post(auth_client, "/settings/lane-reset", lane="claude_cli")
+    assert r2.status_code == 303
+    assert "flash=applied" in r2.headers["location"], r2.headers["location"]
+
+    r3 = post(auth_client, "/settings/lane-reset", lane="not-a-real-lane")
+    assert r3.status_code == 303
+    assert "flash=error" in r3.headers["location"], r3.headers["location"]
 
 
 # --------------------------------------------------------------------- chat

@@ -1,4 +1,4 @@
-"""2.9.0 step 12: the documented result contract must be the one the code validates. `docs/TASK_CONTRACT.md`
+"""The documented result contract must be the one the code validates. `docs/TASK_CONTRACT.md`
 describes a diagnosis `defer` as `new_task`/`wait_for` and says nothing of `needs`, `contract_rev` or the `job`
 writer rule; `docs/PLUGIN_API.md`'s `job_spec` section still describes `job:` as an untyped mapping. This reads
 each document next to the actual validator (`supervisor.plans.OPERATIONS`, `supervisor.tasks.CONTRACT_FIELDS`/

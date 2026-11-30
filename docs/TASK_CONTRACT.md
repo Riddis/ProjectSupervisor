@@ -19,9 +19,9 @@ The **contract** fields (what the setup skill and the Senior PM write; `supervis
 | `actions` | the steps, as the worker should take them |
 | `artifacts` | repo-relative file paths or globs (`*?[`, `**`) the delivery must produce — **the floor**: a worker may add, never omit. Every entry must be able to match a file. `task import` and `task create` **refuse** an entry no file can ever satisfy, because the floor would fail every delivery forever: absolute or escaping paths, directories (`src/` — write `src/**/*.py`) and characters no file name can hold (`<id>`). They **warn** about, but accept, a legal name that reads like prose or a placeholder (`contact sheets`, `S1..S6`, `EXP-1xx`, `round_N`, `{x}`) — `Final Report.md` and `out/xx.json` are real file names; an entry that already matches a file raises no warning |
 | `tests` | prose: what must be true (for the worker and reviewers) |
-| `evidence` | `auto` (default) / `commands` / `review` — whether a delivery must report at least one re-run command (2.4.0, G1). `auto` keeps the pre-2.4.0 rule: a command is required exactly when `tests` is non-empty and the job ran on a model lane. `commands` requires one on any lane, even with an empty `tests`. `review` requires none — the named reviewer or the owner judges `tests` by reading the artifacts; a command the worker reports anyway is still re-run and must pass |
-| `checks` | executable: `[{command, timeout_s?, cwd?}]` the supervisor re-runs on every delivery, whatever the worker reports; commands must match `verification.allowed_test_commands`. `cwd` (2.4.0, G2) must be the project root or inside `test_roots` |
-| `test_roots` | directories, root-relative or absolute, a declared command's own `cwd` may point into (2.4.0, G2) — empty (default) means the project root only. A command whose entry carries `cwd` runs there with that directory's own `.venv` interpreter if it has one, else the supervisor's own; `cwd` outside `test_roots` is refused, never a silent fallback to the project root |
+| `evidence` | `auto` (default) / `commands` / `review` — whether a delivery must report at least one re-run command. `auto` keeps the pre-2.4.0 rule: a command is required exactly when `tests` is non-empty and the job ran on a model lane. `commands` requires one on any lane, even with an empty `tests`. `review` requires none — the named reviewer or the owner judges `tests` by reading the artifacts; a command the worker reports anyway is still re-run and must pass |
+| `checks` | executable: `[{command, timeout_s?, cwd?}]` the supervisor re-runs on every delivery, whatever the worker reports; commands must match `verification.allowed_test_commands`. `cwd` must be the project root or inside `test_roots` |
+| `test_roots` | directories, root-relative or absolute, a declared command's own `cwd` may point into — empty (default) means the project root only. A command whose entry carries `cwd` runs there with that directory's own `.venv` interpreter if it has one, else the supervisor's own; `cwd` outside `test_roots` is refused, never a silent fallback to the project root |
 | `owned_paths` | roots the worker may write; `["."]` = exclusive (whole tree, nothing else writes meanwhile). Required for every model-lane task |
 | `reviewer` | role ids whose ACCEPT is required (each reviews frozen inputs in its own lane) |
 | `review_note` | guidance for the reviewers |
@@ -31,8 +31,92 @@ The **contract** fields (what the setup skill and the Senior PM write; `supervis
 | `approval_note` | what the owner should look at when approving |
 | `cost_category` | `deterministic` / `local` / `claude` / `codex` / `human` / `mixed` / `paid` → default adapter via `routing.yaml cost_lanes` |
 | `priority` | higher first among eligible tasks |
-| `needs` | optional: `{duration_min, network, resource, resumable}` (2.9.0, R-20) — what the work's delivery requires, matched against the dispatched lane's own declared capability data (`registry.capabilities`); an unknown key, or a value of the wrong type, is refused (RF-27). The owner may write it anywhere a contract is written (create, import, patch); a plan may declare it only on the task it creates (`create_task`'s own optional fields), never add it to one that already exists. Sticky like `owned_paths`: a refresh that omits it leaves it as it was; an explicit empty block clears it, reported as `needs_cleared` rather than refused |
-| `job` | optional: `{adapter, ...}` overrides the lane — `{adapter: python, fn, params}`, `{adapter: process, argv, timeout_s}` (it runs in the project root and ends by writing `result.json`, `{status, artifacts, notes}`, into the folder `$SUPERVISOR_RUN_DIR` names; a python `fn` is one a plugin registers with `registry.python_job(name, fn)` in its `setup()`), `{adapter: claude_cli, model?, effort?, tools?, prompt?/prompt_file?, write_scope?, timeout_s?, idle_timeout_s?}` (`timeout_s` = hard cap, `idle_timeout_s` = stop after this long quiet, 0 = never; defaults from routing.yaml `timeouts`), `{adapter: human, subject, summary, allowed_responses?, free_text?}` (ACCEPT, APPROVE or free text completes it; any other answer fails it with the answer as the note), `{adapter: claude_api, role?, api_credits?, max_tokens?}` (metered Messages API; `api_credits: true` opts this one task into the unattended switch's metered lane — see `docs/runbooks/claude_api.md`), or a plugin lane. **Writer rule, not a rule on the field** (2.9.0, R-11): the owner — any actor `gates.is_owner_actor` recognises (the CLI's `owner`, the Control Center's `owner-ui`, or any `owner-<channel>`) — may write any job block this way, including a literal `argv`, through a create, a seed import, a patch or `task.set_job`; a plan may write only `job.template` and typed `job.params` (never a literal command, never a first job on a task it did not create); nothing else may write one at all. `job` stays outside the contract fields above and never moves `contract_rev`: it names what the task runs, not the bar a delivery is judged against |
+| `needs` | optional: `{duration_min, network, resource, resumable}` (2.9.0) — what the work's delivery requires, matched against the dispatched lane's own declared capability data (`registry.capabilities`); an unknown key, or a value of the wrong type, is refused (RF-27). The owner may write it anywhere a contract is written (create, import, patch); a plan may declare it only on the task it creates (`create_task`'s own optional fields), never add it to one that already exists. Sticky like `owned_paths`: a refresh that omits it leaves it as it was; an explicit empty block clears it, reported as `needs_cleared` rather than refused |
+| `job` | optional: `{adapter, ...}` overrides the lane — `{adapter: python, fn, params}`, `{adapter: process, argv, timeout_s}` (it runs in the project root and ends by writing `result.json`, `{status, artifacts, notes}`, into the folder `$SUPERVISOR_RUN_DIR` names; a python `fn` is one a plugin registers with `registry.python_job(name, fn)` in its `setup()`), `{adapter: claude_cli, model?, effort?, tools?, prompt?/prompt_file?, write_scope?, timeout_s?, idle_timeout_s?}` (`timeout_s` = hard cap, `idle_timeout_s` = stop after this long quiet, 0 = never; defaults from routing.yaml `timeouts`), `{adapter: human, subject, summary, allowed_responses?, free_text?}` (ACCEPT, APPROVE or free text completes it; any other answer fails it with the answer as the note), `{adapter: claude_api, role?, api_credits?, max_tokens?}` (metered Messages API; `api_credits: true` opts this one task into the unattended switch's metered lane — see `docs/runbooks/claude_api.md`), or a plugin lane. **Writer rule, not a rule on the field** (2.9.0): the owner — any actor `gates.is_owner_actor` recognises (the CLI's `owner`, the Control Center's `owner-ui`, or any `owner-<channel>`) — may write any job block this way, including a literal `argv`, through a create, a seed import, a patch or `task.set_job`; a plan may write only `job.template` and typed `job.params` (never a literal command, never a first job on a task it did not create); nothing else may write one at all. `job` stays outside the contract fields above and never moves `contract_rev`: it names what the task runs, not the bar a delivery is judged against |
+
+### Job templates (`config/job_templates.yaml`)
+
+A project's own file (never shipped by the framework — a fresh project's copy is a commented, empty skeleton) that
+declares the executable line a `process`/`python` job may run by reference: `{adapter: process, template: <id>,
+params: {...}}` or `{adapter: python, template: <id>, params: {...}}` in place of a literal `argv`/`fn`. The file is
+`{version: 1, templates: {<id>: {adapter, argv|fn, may_be_set_by: [owner|plan, ...], params: {<name>: {type:
+path|enum|int|str|port, ...}}, probe?, timeout_s?, needs?, resumable?}}}`; a template whose `argv[0]` is a shell
+(`sh`, `bash`, `cmd`, `powershell`, `pwsh`, `zsh`) is refused unless it is owner-only (`may_be_set_by: [owner]`). A
+plan's `set_job` may only *reference* a template already in the file, and only one whose `may_be_set_by` includes
+`plan` — a plan never authors a template or a literal command.
+
+Every `process`/`python` job block is checked at the moment it is written — a seed import, a patch, `task.set_job`,
+or a plan — never at dispatch: an unknown template, an undeclared or wrongly-typed parameter, a path outside its
+declared roots, a port not on the allowed list, an unregistered python `fn`, or a secret-shaped parameter value is
+refused once, with its own code, instead of discovered by running it. The result is stored on the task as
+`job.preflight: {ok, at, template, probe_digest, detail}`, and the launch gate refuses to launch a `process`/`python`
+job whose stored preflight is absent, failed, or was recorded against a different job block (or a template whose own
+body has since changed) than the one now on disk — a task held this way reports `preflight_failed` as its
+`why_not_runnable` reason (below). A pre-release job block with no stored preflight is backfilled by a one-time
+sweep the first time the upgraded loop runs, so an older project is not stopped outright on upgrade day.
+
+### Resource claims (`needs.resource`)
+
+A named, exclusive resource a project declares under `config/routing.yaml`'s `resources:` section (the same section
+a machine-wide lease already lives under), each with its own `may_be_claimed_by` list (default `["owner"]`) saying
+who may write a `needs.resource` naming it — the owner may claim any declared resource; a plan may claim one only
+when its name's `may_be_claimed_by` includes `"plan"`, checked on the **effective** need (the task's own `needs`
+merged with its job template's), so a plan cannot reach an owner-only resource merely by selecting a template that
+declares it. Naming a resource `config/routing.yaml` does not declare is refused outright, for owner and plan alike.
+While a task holding a claim is running, another task declaring the same resource is held at the launch gate — not
+dispatched and not spent — reported as `resource_claimed`, naming the resource and its current holder.
+
+### Recovery plan refusal codes (`RF-nn`)
+
+A recovery plan's validator (`supervisor.plans.validate`) and the write-time checks it shares code with refuse
+whole on one of a closed set of named codes, each enforcing exactly one rule. `supervisor.plans.REFUSAL_RULES`
+holds this same table in code; a test holds the two equal.
+
+| Code | Rule |
+|---|---|
+| RF-01 | an operation's own `op` name, or a plan's `plan_schema`, is outside the closed vocabulary this release knows |
+| RF-02 | a plan, an operation or one of its fields does not match the document shape this step declares (the wrong type, a missing key, or a key the shape forbids) |
+| RF-03 | a field's own value carries a shell metacharacter, a control character, or a path separator outside a parameter declared as a path, or an operation not allowed to author executable content tries to |
+| RF-04 | `set_job`'s own operation document does not match its closed shape (exactly `op`, `task`, `template`, `params`, nothing else) |
+| RF-05 | `set_job` names a template id that is not declared in `config/job_templates.yaml` |
+| RF-06 | a templated parameter's value fails its slot's own declared type, range, pattern or allowed-values check |
+| RF-07 | a path parameter resolves outside the roots its slot declares |
+| RF-08 | a path parameter names something that does not exist, or a `set_job`'s simulated preflight fails |
+| RF-09 | a plan's `set_job` names a template that is not declared `may_be_set_by: [plan]` |
+| RF-10 | the plan as a whole exceeds a configured limit (`max_ops`, `max_creates`, or more than one `set_job`) |
+| RF-11 | a `set_job` would give a task its first job, change an existing job's adapter or template, or replace a literal, owner-authored job block -- all owner-only moves |
+| RF-12 | a `set_job` names a task that is neither the plan's subject nor one this same plan creates |
+| RF-13 | an operation names a task outside the scope its kind may touch (the subject, a created task, or a direct neighbour) |
+| RF-14 | an operation edits a task that has already reached a terminal status |
+| RF-15 | a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set |
+| RF-16 | a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, `test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never revise |
+| RF-17 | the dependency graph a plan's edits would produce has a cycle, or leaves `resume.as: blocked_on_dependencies` waiting on nothing unfinished |
+| RF-18 | a created or patched task's contract would park it with a warning (an unconfigured role, a check outside the allow-list) |
+| RF-19 | the plan's subject no longer exists, or `expected_rev`/`subject.attempt` no longer matches the store -- the plan was proposed against a state that has since moved |
+| RF-20 | the plan's subject has already reached a terminal status, or already has an open job |
+| RF-21 | a field's own value is secret-shaped |
+| RF-22 | the plan's subject is held by the owner |
+| RF-23 | the role resolved to approve a plan is the same role that proposed it |
+| RF-24 | an inbox answer names a choice the item does not carry |
+| RF-25 | an inbox answer's `choices_digest` no longer matches the item as shown |
+| RF-26 | an operation names one of the owner-only effects, never a plan operation |
+| RF-27 | a task's `needs` block carries an unknown key, or a value of the wrong type |
+| RF-28 | a declared `needs.duration_min` exceeds the lane's resolved timeout ceiling |
+| RF-29 | `needs.resumable: true` is declared against a lane, or a job template, that does not support it |
+| RF-30 | `needs.resource` names a resource `config/routing.yaml` does not declare |
+| RF-31 | a plan selects a resource the project has not opened to a plan (`may_be_claimed_by` excludes `plan`) |
+| RF-32 | an `agent.extend` command's result would push a job's total runtime past the lane's resolved ceiling |
+| RF-33 | a task and its job's template both declare `needs.resource`, and the two disagree |
+
+### Typed choices (inbox)
+
+An inbox item may carry `choices`: typed buttons, each `{id, effect, preconditions?}`, checked when the item is
+created against the exact operation(s) this release can apply (one or several plan operations as a single
+journalled plan, or one owner-only effect) — never prose a caller writes beside it. Each choice's shown `label` and
+`detail` are always derived from its own effect, never from whatever text the caller passed; `answer()` refuses a
+choice the item does not offer, or one whose `choices_digest` is stale (the item's own operand changed underneath
+it), on the typed-button path exactly as on the plain keyword path, since both name the same choice. Free text typed
+alongside a choice is kept as a comment and never becomes an effect on its own.
 
 Since 1.13.0 `task import` (and its `--dry-run`), `task create` and `supervisor check` also **warn** about a
 contract the project cannot serve: an `owner_role` or `reviewer` routing does not configure or has made inactive, a
@@ -59,13 +143,14 @@ Only `tasks.advance()` reaches COMPLETE: verification ok ∧ every required revi
 approvals. An owner may force a status with a note (`supervisor task set-status --force --actor owner`); it is
 persisted and rendered as *(forced)*.
 
-Retry budget: automatic revisions by cause (`substance`, `infra`, `stall`, plus a `total` across all of them;
-limits and the cause table are data in `routing.yaml escalation.budget`), the second revision of a distinct
+Retry budget: automatic revisions by cause (`substance`, `infra`, `stall`, `review`, plus a `total` across all of
+them; limits and the cause table are data in `routing.yaml escalation.budget`), the second revision of a distinct
 failure on the role's `senior_model`. Once a cause's counter (or `total`) is spent, or a failure repeats a
 signature already seen, retries stop: a verification, worker or stall exhaustion gets one bounded diagnosis by
 the manager role (`routing.yaml escalation`) which can requeue with guidance, defer, hand to the architect, or
-open an owner inbox item; a review escalation that happens because `substance` is spent skips the diagnosis —
-another round would only repeat what the review already found — and opens the owner inbox item directly.
+open an owner inbox item; a review escalation skips the diagnosis once its own cause's counter is spent —
+another round would only repeat what the review already found — and opens the owner inbox item directly,
+naming how many review rounds actually ran.
 
 A **defer** names what releases the task, structurally: a `plan` (2.9.0) — `reason` (one paragraph: what it
 repairs) plus `operations`, drawn from a closed vocabulary of six typed

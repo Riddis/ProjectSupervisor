@@ -3,6 +3,484 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.10.0 — 2026-11-29
+
+**No state or config shape change.** No stored document's shape moved in this release, so `supervisor migrate`
+is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
+nothing extra. Three entries below carry their own **Migration** note, and none of the three is a step
+`supervisor migrate` runs or could run — each asks a project to change something it owns itself: how it creates
+a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
+`ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
+project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`/`--diff`/`--stdin-filename`,
+a declared command whose own argument is a bare `-`,
+`python -m unittest`, a declared test command that is a module every test of which skips or is marked an expected
+failure on the platform it runs on, a task created directly at a status only a delivery or a review can reach, or
+a write scope outside the project root; nothing else about taking this version changes.
+
+- **Fixed: a worker that reported a structural failure the ordinary budget cannot fix was retried blind, a
+  deterministic job's own decided failure was treated as a lost process, and a crash during a job's own
+  recovery buried its real error.** A second consecutive worker-reported failure now escalates immediately,
+  ahead of the ordinary cause budget, instead of retrying again on a report that merely worded itself
+  differently each time; a recorded case that once cost eight attempts over two hours now costs two. A
+  `process`/`python` job whose own `result.json` already decided `status: FAILED` is no longer classified as a
+  lost or crashed handle and given an automatic retry; a deterministic job that reports COMPLETE and then fails
+  verification is no longer relaunched unchanged a second time, since its own output cannot change on an
+  unchanged rerun — a model-lane delivery keeps its usual retry. A crash between a `prepare()` failure's own
+  write and the next write that moves the record on now recovers the original error instead of a new one about
+  a stub's missing field; the adapter's own observed exit code is now logged for a human to audit.
+
+- **Fixed: the loop's own error breaker stopped with a bare heartbeat and no trace, and a record's own repeated
+  ingest exception replayed on every tick it stayed open.** The breaker's trip now logs its own event and opens
+  one owner item per distinct underlying cause, not only the first trip ever recorded; a record already closed
+  by the time a later call raises further down is left alone rather than reopened and mis-stamped FAILED; a
+  record whose own ingest call keeps raising is bounded at a small, fixed number of recorded outcomes by its
+  error's own normalized signature, not by exact byte match, before the job record closes FAILED; a breaker
+  item dropped by a full owner inbox is now logged rather than silently swallowed.
+
+- **Fixed: a diagnosis's own prose check could still be read as an authored command, decided against the
+  running process instead of the project.** The check that decides whether a diagnosis's proposed `checks`
+  entry is a real command or prose used to resolve a path against the process's own current working directory
+  and a word against the process's own `PATH`, so a prose line that happened to name a file or a tool beside
+  the process — not the project the plan is validated against — was kept and refused as an authored command
+  instead of moved to the plan's own test list. It now resolves through the same allow-list check live
+  verification itself uses, read from the project's own configuration; a prose line that cannot be parsed as a
+  command (a bare apostrophe, for instance) no longer crashes plan validation, matching its own documented
+  never-raises contract.
+
+- **Fixed: four small residues in plan validation.** A patched `artifacts` entry escaping the project root now
+  fails validation outright instead of only stalling at apply after an owner had already approved it; clearing
+  a scoped task's write scope to empty or null is now refused the same way widening it already was, rather than
+  silently dropping the scope; the parameter guard behind a path-typed template slot now catches the same
+  exception types its neighbouring monotonicity guard already does, instead of escaping validation's own
+  never-raises contract on two of them; and the idle alert's own docstring no longer names a stale count for
+  its reason code set.
+
+- **Added: a `checkpoint retry <task_id>` CLI subcommand**, queuing `checkpoint.retry` the way every other
+  owner command is queued; the existing `supervisor cmd checkpoint.retry` path is unchanged. **Added: a Reset
+  control for each configured lane on the Settings page**, beside `lane.reset`'s existing CLI verb. **Fixed:**
+  `migrate attempts --dry-run` no longer needs the single-writer lock a running supervisor holds, since it
+  writes nothing to the store (`--apply` and `--check` still do); a package generated by `supervisor plugin new
+  --package` now passes its own `tests/test_conformance.py` without a hand edit, in an environment where
+  `supervisor` and the package are importable only through an in-process `sys.path` change rather than an
+  inherited `PYTHONPATH`; a checkpoint of a status the owner forced now states that the status was forced,
+  rather than printing the ordinary acceptance wording that claims verification, review and approval all cover
+  the digest.
+
+- **Added: a shipped, commented skeleton for `config/job_templates.yaml`.** A fresh project created by
+  `supervisor init` now gets an empty, documented skeleton for its own job templates instead of no file at all;
+  the loader accepts that skeleton as "no templates declared" rather than raising against it. The last
+  release's own features — job templates and the preflight, the why-not-runnable codes, `checkpoint.retry`, the
+  own-writes ledger, plans and their authority classes, resource claims, and inbox's typed choices — are now
+  documented in `docs/TASK_CONTRACT.md`, `docs/ARCHITECTURE.md`, `docs/runbooks/supervisor.md` and the shipped
+  skills, matching the behaviour the CHANGELOG already recorded; no behaviour changes beyond the loader fix.
+
+- **Added: a lint gate.** CI now runs an error-classes-only lint selection as its own job (a job of its own,
+  not yet a context the base branch's own protection requires, which is a repository setting rather than a
+  change to this repository's files); the two
+  scaffold folders (the project template and the plugin template) are excluded from the linter's own config
+  discovery, which previously crashed outright on a templated `pyproject.toml` that is not valid TOML. The
+  pre-existing findings this selection found (unused imports, redefinitions, unused variables, an f-string with
+  no placeholder — none of them a logic defect) are all cleared by editing, not by suppression.
+
+- **The plugin catalog's fourth entry: `llm_endpoint` (`supervisor-plugin-llm-endpoint`) 1.0.0** — a generic
+  OpenAI-compatible chat-completions lane with a server watchdog and a doctor check, tagged and released with
+  its wheel attached, checked by the installed-plugin gate against both ends of its declared framework range.
+
+- **Fixed: a non-ACCEPT owner answer on an approval now reaches a worker.** A request-for-changes answer
+  dispatches exactly one revision carrying the owner's own note — uncharged to the ordinary retry budget, kept
+  in the class a brief's size cap never drops, and retried on a later turn if the dispatch cannot land on this
+  one; a reject answer stops the task as a visible, durable owner hold. Neither answer is left in progress with
+  nothing in flight, as both used to be, and neither can raise into the loop's own turn or open a fresh attempt
+  on a task an operator already moved to a terminal status by hand.
+
+- **New, both off by default: a bound on context growth and a one-sentence request to batch independent tool
+  calls, for the `claude_cli` adapter.** Setting `routing.yaml claude.autocompact_tokens` to a token count now
+  passes `--autocompact <n>` on the dispatched command line; setting `claude.batch_tool_calls: true` adds one
+  sentence to the dispatched instructions asking the model to batch independent tool calls into one message
+  rather than spending one turn per call. Neither key is set by the template, and an unconfigured project
+  dispatches exactly what it did before this change — both are estimates from a token-savings review, still
+  to be trialled on a handful of tasks before either default moves.
+
+- **CI: a superseded run is now cancelled, every job is bounded, and a plugin package directory with no project
+  file now fails the listing instead of dropping its legs silently.** `.github/workflows/ci.yml` had no
+  top-level `concurrency` group, so a later push to the same branch or pull request left the earlier run's jobs
+  all still running instead of replacing them; it now groups by ref and cancels the superseded run outright for
+  a pull request (a branch push's superseded run still serialises behind the newer one and spends its own
+  runner minutes, since `main` has no later run to report a result against once it is gone, but it no longer
+  runs alongside the newer one). No job carried `timeout-minutes` either, so a hung step held its runner for the
+  platform's own multi-hour default; every job now has one, sized to the work it actually does (the suite
+  longest, a single gate check shortest). Separately, `tools/ci_package.py`'s `packages()` only ever listed a
+  folder under `packages/` that already had a `pyproject.toml`, so a folder that already looked like a plugin
+  package by name but had not finished being scaffolded lost its CI job with nothing in the listing step's own
+  output to say so; it now raises on one of those instead.
+
+- **The template's two agent-entry files no longer contradict the packet, and a dispatched worker no longer
+  auto-loads the project's own operator skills.** `AGENTS.md` told every agent to read `README.md`, `STATE.md`
+  and `TASKS.md` before its own packet, even though the packet already names the role, the contract, the
+  artifacts and the paths it may touch; `CLAUDE.md` then repeated `AGENTS.md`'s whole body instead of pointing at
+  it, so every worker loaded the same rules twice. `AGENTS.md` now says a projection is read only for the section
+  the packet names, never whole and never first; `CLAUDE.md` is a one-line pointer at `AGENTS.md` plus a note
+  that nothing below it should repeat what that file already says, and no role card sends its reader to a
+  projection either. Separately, the `claude_cli` adapter's `command()` now passes `--disable-slash-commands`
+  (on both the ordinary and the `--resume` follow-up argv) for a dispatched worker, so the project's operator
+  skills, written for a session the owner drives, are not available in one; a chat turn
+  (`result_kind: conversation`) comes through the same adapter and keeps them, and an interactive session never
+  reaches it at all. What that saves a worker is the frontmatter description the CLI indexes per skill, not a
+  skill body: no role's tool list carries a tool that could run one, so no body ever loaded. Last, the
+  `task-author` skill and two role cards (Chief Architect, Senior PM) now ask a contract, and a written record a
+  session produces under it, to cite the section of a document it needs rather than say "read it whole", and to
+  give any written record (a decision, a diagnosis, a design note) a length budget naming a number.
+
+- **Plugin API: `ProcessAdapter`, `Result`, `job_spec` and `submit_command`'s own doc corrected, not changed
+  (editorial).** `docs/PLUGIN_API.md`'s sections for these four named a specific past review round or finding
+  as the reason for a behaviour instead of just stating the behaviour; the prose now says the same rule with no
+  such pointer. No signature, type, shape or error case changed.
+
+- **The refusal-code table now matches what this package can actually raise, and shipped text states a rule
+  instead of pointing at the round that decided it.** `docs/TASK_CONTRACT.md`'s refusal-code table (33 `RF-nn`
+  codes, the sentence each one carries on a refusal) and `supervisor.plans.REFUSAL_RULES` are now held equal to
+  each other *and* to the codes this package itself names — a check that could not fail before, because the
+  scan behind it read the rule table's own literal as proof that a code was reachable. Once it could fail, it
+  surfaced one real fact now written down: six of the codes are enforced outside plan validation (the needs
+  matcher's own refusal dict, a model's forbidden-extra validation error, and a refusal raised by the command
+  bus), and each is cross-referenced where it is actually enforced rather than implying a plan-validation call
+  site that does not exist. `RF-16`'s own sentence gained the case it had omitted — a contract patch that
+  touches `acceptance` at all is refused, in either direction, not only one that loosens `checks`,
+  `test_roots`, `evidence` or `owned_paths` — which is what the code already did. Separately, wherever shipped
+  documentation, a role card, a skill or a code comment stated a rule by naming the particular past review
+  round, finding or design section that decided it, the rule itself is now written out in plain words with no
+  such pointer. No behaviour, signature or refusal changed with any of it.
+
+- **Fixed: a review verdict charged the same retry budget as a worker or verification failure, a capacity
+  deferral for a review was logged every turn, and a job record archived mid-scan was logged as an error.**
+  `worker_failed`, `worker_blocked`, a failed verification and a REVISE/REJECT review all spent one `substance`
+  counter (default limit 2), so two unrelated worker failures could already leave it spent before a task's very
+  first review ran, reaching the owner with text claiming "the review budget is spent" while naming no actual
+  review round. A review now charges a `review` counter of its own (`escalation.budget`, default limit 2, same
+  as `substance` before it), and the owner text on exhaustion states how many review rounds actually ran. A
+  project that already overrode `escalation.budget.causes` with its own copy of the old table keeps charging a
+  review verdict to `substance` until it adds a `review: review` line of its own — the override always wins over
+  the shipped default, by design (`escalation._budget_config` layers the project's own table over this one).
+  Separately, a review whose lane sat out of capacity logged `review_deferred` on every dispatch attempt instead
+  of once per (task, role) as the function's own docstring already promised — deduped the same way a held launch
+  already is, logged again only once the reason itself changes — and the same hold now says so in the
+  why-not-runnable explanation a pending review shows, instead of only "not yet dispatched" regardless of why. A
+  job record that moved to the archive between the open-jobs scan finding its name and reading its contents
+  (the ordinary shape of that race) raised `FileNotFoundError`, caught by the same branch as a genuinely corrupt
+  file and logged as `job_unreadable`; it is now read as moved, not broken, and produces no event. The same
+  race sat unfixed on three more readers that glob the same directory on their own: the task page's own
+  Attempts table (`jobs.for_task`, which also used to find the real record a second time once its own archive
+  glob caught up, so one attempt could appear twice), the bulk continuation-repair grouping (`jobs.all_grouped`)
+  and the broken-record listing (`jobs.unreadable`). All five readers now share one boundary function. Also,
+  the owner route for a spent review budget keyed on the exhaustion's cause string being exactly `"review"`; a
+  project whose own `escalation.budget.causes` override still maps `review` to `substance` (the ordinary way to
+  retune one entry — the whole table copied first, then edited) charges `substance` instead and used to miss
+  the branch, falling into a diagnosis session that could only repeat what the review already said. The route
+  now keys on the escalation's own source, so either shape of the exhaustion reaches the owner directly, and
+  the review round count it states is read from whichever counter the exhaustion actually charged. Last, the
+  capacity-deferral dedupe recorded a reason but never cleared it once a review did dispatch, so a later, new
+  hold with the same reason text — a second review round that also found no capacity — was silently never
+  logged; the entry is now cleared on every dispatch that resolves a lane, exactly where the first hold would
+  need to recur to be worth reporting again.
+
+- **Fixed: a revision or diagnosis brief cut the reviewer's findings list wherever its length cap happened to
+  fall, every round after the first carried the first round's own instruction, and a reviewed file above the
+  text-snapshot cap got no delta at all.** The brief's quoted failure was one fixed-length slice of the
+  evidence, with no regard for where a finding ended inside it, whether the part cut off was a blocking one, or
+  whether the review report's own path survived to say where the rest could be read — so a blocking finding
+  could vanish from the next attempt's brief and come back in the next round with the same id and nothing to
+  show it had never been delivered. A failing round's evidence is now rendered one finding per line, marked
+  blocking or advisory and ending with the report's own path, and capped by line rather than by character:
+  blocking lines and the report path are kept ahead of the droppable ones, free text is flattened so one
+  finding is always exactly one line, and each reviewer's role header sits on its own line instead of hiding
+  the first finding's marker behind it. The cap has an outer bound as well as a floor — a ceiling three times
+  the soft cap, against which a single over-long blocking line is shortened in place and marked rather than
+  dropped — and wherever anything was removed the text now ends with a note naming how many lines went and the
+  report path, in place of coming back quietly short. The same rule applies at all three sites that quote such
+  a failure (the revision brief and the two diagnosis renders), while a diagnosis job record now stores the
+  full evidence uncapped, since the cap belongs at render time and a capacity continuation's later rebuild used
+  to re-render from an already-lossy copy. Separately, a review packet for any round after the first now
+  carries its own instruction — confirm whether each earlier finding still applies before raising a new
+  blocking one, and raise one only on text that changed or on something the earlier round could not have seen,
+  saying which — and a text artifact above the snapshot cap is read and truncated at that point for both the
+  snapshotting round and the round that diffs against it, rather than excluded, so a file above that cap still
+  gets a delta. Round 1's own packet is unchanged.
+
+- **Fixed: the launch gate carried no rule for a task's own phase, and a job's preflight bound only when it
+  spelled out its own adapter.** A delivery record queued while a task's phase was open still launched once the
+  gate that phase needed was set FAILED; an automatic revision queued the same way launched too; and the stall
+  sweep relaunched a FAILED task sitting in a phase that was never open at all — the phase gate had only ever
+  been checked once, at `tasks.eligible()`'s first pick, never again at launch. `gate.check` now carries the
+  same phase rule its dependency rule already does, checked on every launch attempt, mirrored in
+  `Supervisor._ensure_in_progress` for the one other entry point that can flip a task's status outside
+  `gate.check`'s own call. Separately, a `process`/`python` job that left its own `adapter` field unset and
+  reached that lane only through `config/routing.yaml`'s `cost_lanes` mapping was never preflighted at write
+  time and never bound by the launch gate at dispatch time, so a command that would be refused on an
+  adapter-spelled job of the identical shape launched unchecked; the preflight write path and the launch gate's
+  own binding now both resolve the job's actual adapter — its own field when spelled out, else the cost-lane
+  fallback — before deciding whether, and against what, to preflight it. Neither case reports a new reason: a
+  task held by the phase rule reports the same `phase_gate` classification the Overview and task page already
+  computed for a closed phase, and a job refused by the cost-mapped preflight reports the same preflight-failure
+  shape a spelled-adapter job's refusal already used.
+
+- **Fixed: a record the launch gate itself was holding (the phase rule above, or an unmet dependency) read as
+  "this task has a job running right now" on every owner-facing surface, and the cost-mapped preflight rule
+  stopped short of the two older call sites built for the same absent-preflight case.** Such a record stays
+  open at PREPARED with its own `held` reason, never advancing — which the task page, the Overview, the idle
+  alert and the stall sweep all used to read exactly like a job genuinely in flight: the task page showed no
+  reason at all, the Overview listed the record "about to launch" while leaving the task out of its own
+  blocked-task preview, the idle alert could never fire while the record stayed open, and the stall sweep
+  treated the task as busy and skipped it, whatever its status. All four now read the record's own `held` field
+  first: the task page and the idle alert compute the structural reason as if the record were not there, the
+  Overview's row says "held" with the gate's own reason instead of "about to launch", and the stall sweep's busy
+  set excludes it. Separately, `preflight.pending_backfill` and `tasks.backfill_job_preflight` — the one-time
+  sweep's own queue and the gate's run-on-absent fallback — still bound a job's preflight only on its literal
+  `adapter` field, the same gap the write-time and launch-time binding above already closed; a block that
+  predates both the preflight check and its own `adapter` field, reached only through the cost-category mapping,
+  was never queued by the sweep and never filled by the fallback, so the backfill window could close with no
+  preflight ever recorded for it and the gate's "preflight missing" refusal became permanent. Both now resolve
+  the same fallback adapter `preflight.attach` already does.
+
+- **Fixed: a new task could be born already finished, two of the three writers that create or move a task's
+  own write scope skipped the containment check the third already enforced, and a reviewer equal to (or
+  configured identically to) the role it reviews imported with no word said about it.** A queued `task.create`
+  or a seed row for an id that does not exist yet is now refused unless its `status` is one of the three values
+  a brand-new row may ever carry (`NOT_STARTED`, `READY`, `BLOCKED`); every other value — reachable in the
+  ordinary course of work only through a delivery, a review, an owner's force or hold — used to be accepted
+  outright, including by any actor, making the row's own dependents eligible with nothing built. A created
+  document also no longer keeps whatever the caller sent for `delivery`, `history`, `forced`, `held` or
+  `counters`; each starts empty regardless, the same as a brand-new row's `attempts`/`result` already did.
+  Separately, `patch_task` and the update branch of `import_seed` now refuse an `owned_paths` entry outside the
+  project root exactly as `check_new` already does on create (the same function, the same message, the same
+  eleven refused shapes) — until now, only a *new* task's scope was checked; an *existing* task's scope could be
+  patched or re-imported straight out of the root. Finally, importing a contract whose `reviewer` names the
+  `owner_role` itself, or a `reviewer` configured onto the very same adapter and model as `owner_role` (an agent
+  lane only — a shared default on a non-agent lane does not count), now reports a warning; neither case is
+  refused, since a project may accept the risk knowingly, but until now neither was even named. **Stricter for
+  the owner's own routes only:** a status or a write-scope value an owner could previously set by `task.create`,
+  a seed, a direct patch or a re-import is now refused in the four shapes above; nothing a plan can reach changes
+  (a plan's own `create_task` and `patch_contract` already validate and re-validate before `patch_task` or
+  `import_seed` ever see the value). **Migration:** a project that already relies on creating a task directly at
+  `COMPLETE`, or on patching/re-importing an `owned_paths` entry outside the root, must build the task through
+  its ordinary lifecycle (delivery, verification, review, approval) instead, or keep the scope inside the root.
+
+- **Fixed: three gaps in what verification accepts as evidence.** `repo_manifest`'s project-level excluded
+  directory names (`state`, `models`, `secrets`, `runs`, `uploads`) now prune only at the root of the project
+  tree, not at every depth, so a write inside a same-named folder nested anywhere else (an ordinary package's
+  own `src/models/`) is reported as an undeclared write instead of being invisible; the tool-managed trees that
+  churn on their own wherever they sit (`__pycache__`, `.pytest_cache`, `.ruff_cache`, `node_modules`, `.git`,
+  `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
+  a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
+  ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`),
+  or (ruff's `--diff`) only previews the fixes it could make and so reports nothing about a violation it cannot
+  fix, exiting non-zero only when there is one it can, or (ruff's `--stdin-filename`) reads the code to check
+  from standard input and only names the path afterward — and this re-run gives it no input of its own, so the
+  check lints nothing and reports nothing about the file it names —
+  is refused as evidence outright, in each spelling named here — bare, with a value written after
+  an `=`, or, for a short flag (`-e`, or `--help`'s own `-h`), as one letter of a clustered short flag (`-qe`,
+  `-eq`, `-sh`) — and a pytest or `python -m unittest`
+  re-run whose own summary reports no test
+  actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
+  marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
+  code is 0. A bare `-` as a declared command's own argument — ruff's own spelling of the same "read from
+  standard input" shape, with no path named at all — is refused the same way and for the same reason, for every
+  tool the allow-list admits. Every declared command's own child process is now given an explicit, empty standard input
+  (`subprocess.DEVNULL`) rather than whatever this process's own happens to be, so a command re-run under
+  verification can no longer inherit an open terminal and block on it until its own timeout; probed against one
+  honest declaration of each of this framework's own three default allow-listed runners (`pytest`,
+  `python -m unittest`, `ruff check`), none of which reads its own input from the stream, so none of those three
+  is affected — a project's own configured allow-list entry, or its own test code that reads standard input
+  under an honest runner declaration, is not probed here and this change reaches it too. A clustered short flag
+  is read letter by letter, in the case the declaration wrote it: a token that is a single dash followed only
+  by letters is tested one letter at a time against the flags refused above — `-e` and `-h`, both lowercase —
+  whichever tool the command names, and the refusal names both the letter it refused and the token that letter
+  was read out of; an uppercase letter matches neither and is not refused by this read. One consequence is
+  worth stating plainly, because it refuses a command that carries no refused flag of its own: a one-letter
+  option whose own value is written inside that same token, with neither `=` nor a space (`-kverify`, `-Werror`),
+  is read the same way, so such a command is refused as soon as any letter of the value, in the case it was
+  written, is `-e` or `-h` — a report-character spelling such as pytest's own `-rfE` carries no lowercase `e`
+  or `h` and is unaffected — spell the value as a separate argument (`-k verify`, `-W error`) and the command
+  is unaffected regardless of its case.
+  A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
+  nothing of what it checks — ruff's own `--ignore` of the one code that would fire, an equivalently empty
+  `--select`, or a declared path under which ruff finds no file of the language it checks and says so on its own
+  stderr — still passes as evidence exactly as before: no flag list can tell either shape apart from the honest
+  form it resembles, a deliberate narrowing or a path that genuinely holds nothing to check, so this refusal does
+  not reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
+  can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
+  are refused even once `ruff check` itself matches, in each spelling named here — the bare flag and the form
+  that writes it with a value attached (`--add-noqa=true`), refused the same as the bare flag. A declared
+  `ruff check` itself now runs with fixing pinned off in both of ruff's own fixing settings — `--no-fix` and
+  `--no-fix-only` inserted immediately before the command's own `--` end-of-options separator when it carries
+  one, appended after everything else when it does not — so a project's own
+  `--config fix=true` or `--config fix-only=true` on the command line, or `fix = true` or `fix-only = true` in
+  its `ruff.toml` or `pyproject.toml`, no longer has the re-run rewrite the file the check is pointed at instead
+  of only reporting on it; the check still runs and still fails on what it finds, and a declared command that
+  already carries either override itself, before its own `--`, is unaffected.
+
+  **What the refusals and the fixing pin promise, and what they do not.** The refused-flag list and the fixing
+  pin are a list of forms, not a property of the tool. A declared `ruff check` is re-run with its own fixing
+  turned off and with the flags named above refused in the spellings named above; what verification then holds
+  is evidence of what that tool's exit code means under the project's own configuration and options, and
+  nothing more. The verifier reads no tool's argument grammar and no tool's configuration schema: a setting in
+  a project's own configuration file, or a spelling of an option this list does not name, can still put a
+  declared check into a mode that rewrites what it checks, or into one that reports nothing, and verification
+  accepts the exit code it is given. Two further limits follow from where these checks sit rather than from the
+  list. The undeclared-write scan runs before the declared commands do, so whatever a declared command itself
+  writes while it is re-run is outside what verification compares — including a write that a legitimate option
+  redirects onto the very file the command was told to check. And where a declared command names its own
+  working directory, the interpreter it is re-run under is that directory's own virtual environment when one
+  exists; that directory belongs to the project, so the interpreter does too, along with anything that runs
+  when it starts. Read every clause above as covering the forms it names.
+
+  **Migration for a project that relies
+  on its own configured `fix = true` or `fix-only = true` (command line, `ruff.toml` or `pyproject.toml`) during
+  verification:** the re-run declared check no longer applies either; run a separate, explicitly declared
+  fixing step outside verification instead. **Migration for an allow-list or a task's own
+  `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
+  no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
+  on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
+  today:** drop the flag, in every spelling named here — the bare flag, the form with a value written after
+  an `=` (`--add-noqa=true`), and, for a short flag (`-e`, or `--help`'s own `-h`), one letter of a clustered
+  short flag (`-qe`, `-eq`, `-sh`) — none of
+  which changes the refusal; none of the five is accepted as test evidence from this release on, each for one
+  of two reasons (the first three rewrite files the task's own checks never do; the last two make a failing
+  check impossible to observe). **Migration for one that names `ruff check --diff` today:** drop the flag; a
+  declared check in a mode that only previews the fixes it could make is refused as evidence from this release
+  on, because it reports nothing about a finding it could not fix — declare the plain check instead.
+  **Migration for one that names `ruff check --stdin-filename` today, or whose own argument is a bare
+  `-`:** name the file or directory to check as an ordinary path argument instead; a declared check whose input
+  is read from the stream rather than from the path it names is refused as evidence from this release on, since
+  verification gives a re-run command no input of its own.
+  **Migration for a command that writes a one-letter option's own value inside
+  that option's own token, with neither `=` nor a space (`-kverify`, `-Werror`):** a token that is a single dash
+  followed only by letters is read letter by letter, in the case it was written, so such a value is read as
+  further short flags and the command is refused as soon as any letter of it, in that case, is `-e` or `-h`;
+  an uppercase letter matches neither, so a report-character spelling such as pytest's own `-rfE` is unaffected
+  — spell the value as a separate argument (`-k verify`, `-W error`) and the command is accepted exactly as
+  before regardless of its case. **Migration for a declared command
+  that is a
+  module every test of which skips or is marked an expected failure on the platform the check runs on:** that
+  command is refused as evidence from this
+  release on, with the same message a clean-exit command that runs nothing at all gets; declare a command that
+  runs at least one test on that platform, or carry that module's criteria as a reviewer's read instead of as a
+  declared test.
+
+- **Fixed: a verification record named a declared command's own text, its interpreter, its cwd and its PATH,
+  never what the command actually ran.** A declared `ruff check` whose fixing this release pins off, or a
+  declared test command whose own `--basetemp` this release rewrites, left no trace of either pin on the record
+  once it ran, so telling a pinned command apart from the one it was declared as meant reading this module's own
+  source rather than the record it produced. Each observation in `verification.json`'s own `tests` list whose own
+  exit code is recorded now also carries `argv`, the exact list the child process was given, after every pin
+  above: before this entry, one such observation read `{"command": "ruff check --select F pkg", "exit_code": 1,
+  "interpreter": "<python>", "cwd": "<dir>", "path": "<PATH>"}`; after it, the same observation also carries
+  `"argv": ["<python>", "-m", "ruff", "check", "--select", "F", "pkg", "--no-fix", "--no-fix-only"]`, naming both
+  overrides this release appends. A declaration neither pin touches records an `argv` equal to its own parsed
+  tokens, rather than nothing. A command this release refuses outright, cannot parse, finds no command text for,
+  finds a bad `cwd` for, runs out of budget before spawning, or whose spawn fails, times out, or is read as
+  having run no test at all, still records only `command`, `exit_code: None` and `error`, exactly as before this
+  entry — an observation that was never given an exit code never had an `argv` worth recording either. `argv`
+  is recorded whole and unscreened, the same way `command` already is — both are the declared text (plus, here,
+  whatever this module itself appended), never a tool's own output, so this addition needed no screening the
+  record did not already forgo. No verification behaviour changes: nothing about what passes or fails moves, and
+  every existing key on the observation still carries what it carried before.
+
+- **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
+  names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
+  reporting no test now does the same for `python -m unittest`, reading its own summary line ("Ran N tests") the
+  way the pytest check reads pytest's; a discovery that matches no file is refused as evidence even where
+  unittest's own exit code is 0. A command refused for carrying a no-evidence flag (`--fix`, `--version`,
+  `--collect-only`, ...) now gets its own message naming that flag, instead of the same "not in
+  `verification.allowed_test_commands`" message a command simply missing from the allow-list gets — which used to
+  list every allowed tool, including the one the refused command's own argv names. **Migration for an allow-list
+  or a task's own `checks`/`tests` that already name `python -m unittest` today:** no change unless the declared
+  discovery itself matches no file, or every test it discovers skips or is marked an expected failure; either
+  case now reports "test runner reported no test run" instead of passing. A declared command already refused for
+  a no-evidence flag now gets a different message naming the flag; no change in which commands are accepted or
+  refused.
+
+- **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
+  Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
+  while the other's own attempt, baselined before that commit, was still being verified — the commit's paths read
+  as the still-verifying attempt's undeclared writes, failing it for work it never touched and reverting the
+  other task's already-accepted files (deleting a new one, flagging an edited one for an owner decision). A
+  checkpoint now records what it commits in the same ledger an owner's Settings edit already uses, so a change an
+  accepted checkpoint explains is never charged to a different attempt; independently, the residue revert itself
+  now refuses to delete or overwrite a path a checkpoint has already made part of git's own history — whether
+  its current content already matches that history or a checkpoint created the path after the attempt's own
+  baseline. A genuine undeclared write — including one layered on top of another task's checkpointed path —
+  still fails verification.
+
+- **Fixed: two gaps in the fix above.** The own-writes ledger entry a checkpoint commits is written only once
+  that commit itself runs, the last step of a turn — a verification landing between the other task's own
+  COMPLETE (its job record already archived) and that checkpoint actually committing was still charged for the
+  accepted content, unbounded for as long as checkpointing stays disabled, skipped, or past its own retry bound;
+  the concurrent-ownership scan now also excuses a task whose checkpoint is pending, and a task whose own
+  COMPLETE transition finished after the verifying attempt started, neither of which needs a live job record.
+  Separately, the residue revert's "current content already matches HEAD" guard took matching bytes alone as
+  proof a checkpoint produced them, so an attempt that reset a stranger's dirty, uncommitted edit back to HEAD's
+  own bytes (a stray `git checkout`/`stash`) was waved through with no task note and no owner item; the guard now
+  fires only when the own-writes ledger itself names a checkpoint that produced that exact content, and a git
+  call that fails or times out while reading HEAD is told apart from "no such path there" instead of being read
+  as the same thing — a checkpoint-created path is no longer deleted when git itself cannot be asked.
+
+- **Fixed: `gate.set` no longer creates an undefined gate, and a gate already PASSED can no longer be silently
+  re-stamped.** Setting a gate id the record did not already declare used to write one on the spot, PASSED, for
+  any actor — opening any phase that named it with none of that gate's own requirement flags ever in force.
+  `gate.set` now refuses a gate id the record does not define, with nothing written. Separately, passing a gate
+  that is already PASSED used to overwrite its recorded `passed_at`/`passed_by` with the new call's, discarding
+  the first pass with no trace; `gate.set` now refuses a second PASSED on a gate already PASSED, leaving its
+  recorded time and actor untouched — every other status transition, into or out of PASSED, still moves exactly
+  as before, and an operator who genuinely needs to re-pass a gate moves it to OPEN or FAILED first, then passes
+  it again. Last, an evidence entry that does not resolve to a real path under the project root used to go
+  unexamined; it is still accepted as recorded (evidence is free text and a URL is a legal entry), but the gate
+  record now carries a warning naming which entry could not be found and why. The owner-acknowledgement rules
+  (`owner_ack_required`, `is_owner_actor`) are unchanged.
+
+- **Fixed: two more routes to the same hole the entry above closed.** Acknowledging a gate id the record did not
+  already declare created one on the spot too, through `gate.ack` rather than `gate.set` — it now refuses exactly
+  the way `gate.set` does, with nothing written. Separately, the command bus replays a handler whenever a crash
+  lands between the handler's own write and the record of having applied it; `gate.set`'s handler ignored its own
+  command id, so a replayed PASSED on a gate already PASSED by that same command was read as a second, genuine
+  pass and refused — correct for two different commands trying to re-pass the same gate, wrong for the same
+  command seen twice. `gate.set` now carries its command id through, and a replay with a matching id is a no-op;
+  a different or missing id against an already-PASSED gate is still refused exactly as before. An operator who
+  genuinely needs to re-pass a gate still moves it to OPEN or FAILED first, then passes it again — unchanged by
+  either fix.
+
+- **Fixed: the boundary gate skipped any file it could not decode, its vendor term list had fallen behind, a
+  built-in secret pattern matched ordinary prose, and a configured pattern reusing a built-in's name was never
+  reported.** A packaged text file saved in an encoding other than UTF-8 (a script written by a shell whose own
+  default is UTF-16, a stray byte from a single-byte encoding) raised `UnicodeDecodeError` in both the
+  literal-scanning and the vendor-scanning loop, and both treated that exactly as they treat a file that
+  vanished between listing and reading: they moved on. So the one kind of file neither rule ever read could
+  carry a real host name or a drive path and pass the gate unseen. Such a file is now a violation of the
+  no-project-literals rule in its own right, reported once, and — like every other hit of that rule — excused
+  only by an explicit entry in `boundary.toml` naming the file and the text the finding reports, never by
+  widening the rule. The import rule read its files through the same call inside a `try` that caught only
+  `SyntaxError`, so an undecodable `.py` file aborted the whole gate before any of this ran; it is now skipped
+  there and reported by the literal rule instead. The vendor-and-model term list gained several model names in
+  current use that were missing from it, which means a file outside the explicitly listed ones that names one of
+  them now fails the gate where it used to pass. Separately, the two built-in secret patterns whose prefix is
+  `sk-` kept refusing a match that starts mid-word but still matched a word that begins with that prefix at a
+  genuine boundary and continues as a long run of lowercase words joined by hyphens — the shape of an ordinary
+  path segment or hyphenated identifier. Since a packet carrying a credential pattern is refused, a task whose
+  own text happened to contain such a phrase could be blocked by it. Both patterns now exclude a run made only
+  of lowercase letters and hyphens, while any run carrying a digit, an underscore or an uppercase letter — every
+  real key shape — still matches: **a deliberate narrowing of a detection**, the one change here that could in
+  principle miss a credential, and it can only miss one that is all lowercase and hyphens for its whole length.
+  Last, `secrets.patterns` is unioned by the whole `(name, regex)` pair rather than keyed by name, so giving a
+  configured entry a built-in's own name adds a second, independent pattern under that name instead of
+  overriding the built-in, and both run. `supervisor doctor`'s policy check now **warns** when that has happened,
+  naming the pattern and both regexes, and stays silent when the two agree. **For owners:** the project template
+  `supervisor init` stamps shipped a `config/policy.yaml` that restated those two `sk-` patterns under their
+  built-in names with the older, unbounded expressions; both entries are gone from it (they come from the
+  built-in floor now) and a third entry's regex is requoted to match the floor's text exactly, so a project
+  created from here on gets a credential policy that neither reopens the exclusion above nor trips the new
+  warning. An existing project still carrying that older stamped file will see exactly that warning on its next
+  `supervisor doctor`: deleting the two named entries from its own `config/policy.yaml` takes the floor's
+  patterns and clears it.
+
 ## 2.9.0 — 2026-11-23
 
 - **A supported upgrade floor, and the compatibility shims it makes dead.** `supervisor migrate` still carries a

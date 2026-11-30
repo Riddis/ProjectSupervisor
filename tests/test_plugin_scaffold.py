@@ -1,4 +1,4 @@
-"""Scaffolding (phase 3 step 10).
+"""Scaffolding.
 
 `supervisor plugin new <name>` writes `plugins/<name>.py` and its manifest `plugins/<name>.toml`, and lists
 the name in project.yaml. `--package` creates the standard package instead, from `supervisor/plugin_template/`.
@@ -7,8 +7,8 @@ config model), `tests/test_conformance.py`, which runs `supervisor plugin check`
 a CHANGELOG. Both pass G5 as generated, and the package's own suite passes as generated.
 
 The package is not installed here. That would change the environment the suite runs in, so an installed
-distribution is simulated with a .dist-info on a temporary path (as tests/test_discovery.py does). The CI job of
-step 11 installs a generated package into a fresh environment for real."""
+distribution is simulated with a .dist-info on a temporary path (as tests/test_discovery.py does). A separate
+CI job installs a generated package into a fresh environment for real."""
 from __future__ import annotations
 
 import os
@@ -85,7 +85,7 @@ def test_the_package_names_its_python_job_for_the_framework_repositorys_ci(tmp_p
 
 
 def test_the_package_ignores_its_build_output(tmp_path, monkeypatch):
-    """1.13.0, a skill-trial finding (plugin-new, round 2): a build or an editable install in the package's
+    """A build or an editable install in the package's
     repository left build/ and the egg-info untracked, so the scaffold ships a .gitignore for them."""
     dist = scaffold_package(tmp_path, monkeypatch, "lab_notes")
     ignored = (dist / ".gitignore").read_text(encoding="utf-8").split()
@@ -118,6 +118,34 @@ def test_the_generated_package_passes_g5_and_its_own_suite(tmp_path, monkeypatch
                            cwd=str(dist), env=env, capture_output=True, text=True, timeout=300, check=False)
     assert suite.returncode == 0, suite.stdout[-3000:] + suite.stderr[-2000:]
     assert " passed" in suite.stdout and "test_conformance" in (dist / "tests" / "test_conformance.py").name
+
+
+def test_a_freshly_generated_packages_conformance_check_does_not_need_an_inherited_pythonpath(tmp_path, monkeypatch):
+    """The generated `tests/test_conformance.py` used to build its own subprocess's environment from nothing but
+    `os.environ` (`**os.environ`), which is right only when whatever made `supervisor` and the plugin importable
+    *for this process* also happened to set an inherited `PYTHONPATH` -- not when that came from an in-process
+    `sys.path` change (an editable install's own finder, a test runner's own rootdir insertion) that a brand-new
+    subprocess never sees. Simulated here with no real install and no ambient `PYTHONPATH`: the package's own
+    identity is importable only through `sys.path`."""
+    dist = scaffold_package(tmp_path, monkeypatch)
+    package = "supervisor_plugin_notes"
+    info = dist / f"{package}-0.1.0.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {package}\nVersion: 0.1.0\n", encoding="utf-8")
+    (info / "entry_points.txt").write_text(f"[supervisor.plugins]\nnotes = {package}\n", encoding="utf-8")
+    files = [p.relative_to(dist).as_posix() for p in (dist / package).rglob("*") if p.is_file()]
+    (info / "RECORD").write_text("".join(f"{f},,\n" for f in files), encoding="utf-8")
+
+    monkeypatch.syspath_prepend(str(dist))
+    monkeypatch.delenv("PYTHONPATH", raising=False)
+    testing.reset()
+
+    import importlib.util
+    conformance_path = dist / "tests" / "test_conformance.py"
+    spec = importlib.util.spec_from_file_location("generated_test_conformance", conformance_path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.test_supervisor_plugin_check_passes(tmp_path / "proj")
 
 
 @pytest.mark.parametrize("name", ["Bad-Name", "1st", "with space"])

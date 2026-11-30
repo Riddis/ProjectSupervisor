@@ -343,7 +343,7 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
     touch_activity(root)
     proc, _job, tied, tie_error = _start_child_tied_to_this_process(cfg["argv"])   # F5: dies even on a hard kill
     try:
-        # F22 (round 2 review, regression): this used to call plugin.log_event() below BEFORE this try and before
+        # F22 (regression): this used to call plugin.log_event() below BEFORE this try and before
         # anything had loaded supervisor.plugins' registry for this layout - harmless in a test that primes it by
         # hand, but the real watchdog runs detached (`python -m supervisor_plugin_llm_endpoint._server`,
         # ensure_started(), stderr to DEVNULL) with nothing else to publish it, so log_event()'s calling_plugin()
@@ -375,7 +375,7 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
         idle_stop_s = cfg.get("idle_stop_s", 900)
         hand_over_grace_s = cfg.get("hand_over_grace_s", 3.0)
         release_requested_since = None
-        # F18 (round 2 review): the activity file already carries a second meaning before any request ever
+        # F18: the activity file already carries a second meaning before any request ever
         # lands - `touch_activity(root)` above, before the child starts, is idle_stop_s's own floor (a freshly
         # started server with nothing in flight yet must not immediately read as idle). Snapshotting its mtime
         # here, once, right before this loop starts (necessarily before any request can possibly have landed)
@@ -400,10 +400,10 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
             mtime = _activity_mtime(root)
             in_flight = (mtime is not None and quiescent_since_start is not None and mtime > quiescent_since_start
                          and not is_idle(root, hand_over_grace_s))
-            # R4's fairness clause ("this lane's watchdog finishes the in-flight request", LOCAL_MODEL_LANE.md:
-            # 267-270) - honour the request only once a genuinely in-flight request (the check above) has gone
-            # quiet for hand_over_grace_s, bounded by the request's own hand_over_timeout_s so a wedged
-            # generation cannot hold the cards past the window either.
+            # This lane's own fairness rule, "the watchdog finishes the in-flight request" - honour the request
+            # only once a genuinely in-flight request (the check above) has gone quiet for hand_over_grace_s,
+            # bounded by the request's own hand_over_timeout_s so a wedged generation cannot hold the cards past
+            # the window either.
             if not in_flight or time.time() - release_requested_since >= hand_over_timeout_s:
                 return "release_requested"
     finally:

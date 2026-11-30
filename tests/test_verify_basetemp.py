@@ -1,4 +1,4 @@
-"""1.13.0, a skill-trial finding (supervisor-setup, round 2): in a fresh project every task with a pytest check failed
+"""In a fresh project every task with a pytest check failed
 verification. Verification gives each pytest run its own `--basetemp=runs/pytest_tmp/<tag>`, and nothing created
 `runs/pytest_tmp/`; pytest creates the basetemp itself but not a missing parent, so the run errored before any test.
 The parent is now created first."""

@@ -148,7 +148,7 @@ def _secret_scan(params: dict[str, Any], layout: Layout, digest: str, template: 
     """The table's own `all` row: no parameter of any job block, on either adapter, templated or literal, holds
     a secret-shaped value. Unlike every other parameter check this is not about a declared slot -- a credential
     written into the store is one whether a template declared the slot carrying it or not -- so it runs for a
-    literal `argv` block too, which declares no slots at all (section 1.4)."""
+    literal `argv` block too, which declares no slots at all."""
     for name, value in params.items():
         if isinstance(value, str) and policy_mod.find_secrets(value, layout):
             return _fail("secret_shaped_value", f"{name!r} holds a secret-shaped value",
@@ -181,7 +181,7 @@ def _run_probe(probe: list[str], layout: Layout, env: dict[str, str], cap_s: int
         shutil.rmtree(scratch, ignore_errors=True)       # a probe's own leftovers go with it; the finding stands
 
 
-def run(layout: Layout, job: dict, task=None) -> dict:
+def run(layout: Layout, job: dict, task=None, adapter_override: str | None = None) -> dict:
     """The preflight result for one job block, `{ok, at, template, probe_digest, detail}` -- never raises; a
     problem this function cannot itself classify is `detail['code'] == 'preflight_error'`, ok False.
 
@@ -189,11 +189,16 @@ def run(layout: Layout, job: dict, task=None) -> dict:
     reads the task's own `needs` block beside the block's template, and the
     two callers that write a block differ in what they have (`attach` the whole document, a plan's validator a
     stored task or none at all, for one it is creating). Without it only the block's own template can declare a
-    need, which is exactly what a plan's created task has."""
+    need, which is exactly what a plan's created task has.
+
+    `adapter_override` is the lane this block would actually run on when it never spells its own `adapter` --
+    `attach`'s own resolved fallback, passed through so a `process`/`python` job reached only through the
+    cost-category mapping is checked the same as one that names its lane; every other caller's block already
+    carries its own `adapter` and leaves this at its default, `None`."""
     job = dict(job)
     digest = block_digest(job)
     template_id = job.get("template")
-    adapter = job.get("adapter")
+    adapter = job.get("adapter") or adapter_override
     try:
         return _run(layout, job, adapter, template_id, digest, task)
     except Exception as exc:                                     # noqa: BLE001 - a broken check is a failed preflight
@@ -225,7 +230,7 @@ def _run(layout: Layout, job: dict, adapter: str | None, template_id: str | None
         # or to match a type -- for a literal python job the registered function's own signature
         # (`_run_python`) is the one check that binds them, and for a literal process job only `argv[0]` is
         # checked at all. Running these checks against a block with no template would refuse every parameter it
-        # carries as undeclared, which is a refusal the design does not make.
+        # carries as undeclared, which is a refusal this check does not make.
         declared = tmpl.get("params") or {}
         failed = _param_checks(params, declared, layout, digest, template_id)
         if failed:
@@ -317,7 +322,7 @@ def _run_process(layout: Layout, job: dict, tmpl: dict, params: dict, template_i
     if tmpl:
         argv = _substitute(tmpl.get("argv") or [], params)
     else:
-        argv = list(job.get("argv") or [])          # literal, owner-authored: no declared slots (section 1.4)
+        argv = list(job.get("argv") or [])          # literal, owner-authored: no declared slots
     if not argv:
         return _fail("executable_not_allowed", "no argv to resolve", template=template_id, digest=digest)
     interpreters = tmpl.get("interpreters")
@@ -353,9 +358,15 @@ def attach(layout: Layout, doc: dict) -> None:
     string a lax-mode parse would coerce) and the block the gate recomputes from `task.job` later must be the
     same bytes, or an unchanged block is held as stale forever. A block too
     broken even to canonicalise is a failed preflight, same as one `run()` itself cannot classify -- never an
-    exception that would abort the write that carries it."""
+    exception that would abort the write that carries it.
+
+    A block that leaves `adapter` unset is still bound here when the task it belongs to would actually run it on
+    `process` or `python` once the cost-category mapping resolves a lane for it (`_resolved_adapter`) -- a job
+    reached only through `cost_lanes`, never its own `adapter` key, is a `process`/`python` job all the same, and
+    this is where it is caught first; `gate.preflight_binding` resolves the identical fallback at launch, so a
+    block bound here is bound there too."""
     job = doc.get("job")
-    if not job or job.get("adapter") not in PREFLIGHT_ADAPTERS:
+    if not job:
         return
     raw = {k: v for k, v in dict(job).items() if k != "preflight"}
     from .models.task import Job
@@ -367,12 +378,27 @@ def attach(layout: Layout, doc: dict) -> None:
                                        template=raw.get("template"), digest=block_digest(raw))
         doc["job"] = canonical
         return
-    canonical["preflight"] = run(layout, canonical, _task_of(doc, canonical))
+    task = _task_of(doc, canonical)
+    adapter = canonical.get("adapter") or _resolved_adapter(layout, task)
+    if adapter not in PREFLIGHT_ADAPTERS:
+        return
+    canonical["preflight"] = run(layout, canonical, task, adapter_override=adapter)
     doc["job"] = canonical
 
 
+def _resolved_adapter(layout: Layout, task) -> str | None:
+    """The lane this task's delivery would actually launch on when its own job block names none -- the same
+    fallback `scheduler.adapter_name` computes from the task's cost category and owner role. `None` for a
+    document `_task_of` could not validate (the write itself is about to refuse it) or that carries no cost
+    category yet to resolve from."""
+    if task is None:
+        return None
+    from . import scheduler as scheduler_mod
+    return scheduler_mod.adapter_name(task, layout)
+
+
 def _task_of(doc: dict, canonical: dict):
-    """The task this block is being written onto, for the needs match of section 3.3 -- built from the document
+    """The task this block is being written onto, for the needs match -- built from the document
     the write is about to store, with the canonical block in place, so the declaration and the block are read as
     one. None when the document cannot be validated, which is a document the write itself is about to refuse."""
     from .models.task import Task
@@ -388,12 +414,12 @@ class LaunchResolutionError(RuntimeError):
     was recorded against, or the template resolves to a different command than the one its stored preflight
     recorded (`detail['template_digest']`) -- the template's body was edited after the block's preflight passed,
     with the block itself left byte-identical. The two built-in adapters let this propagate out of `prepare()`;
-    the loop's own `except Exception` around that call (R-12) turns it into a failed attempt, never a launch."""
+    the loop's own `except Exception` around that call turns it into a failed attempt, never a launch."""
 
 
 def resolve_for_launch(layout: Layout, task) -> dict:
     """The launch spec for a `process`/`python` task's own job block: a literal block (no `template`) is
-    returned exactly as stored -- it already declares `argv`/`fn` directly, by design (section 1.4), and there
+    returned exactly as stored -- it already declares `argv`/`fn` directly, by design, and there
     is nothing here to resolve. A templated block (the only shape a plan's `set_job` can write, RF-04) has its
     `template` + `params` resolved to `argv` (process) or `fn` (python) through the same `_substitute` the
     preflight itself ran, so a launch and the preflight that cleared it read the same template the same way.
@@ -517,7 +543,7 @@ def record_backfill_progress(layout: Layout, *, swept_this_turn: int) -> int:
     return total
 
 
-def pending_backfill(tasks: dict) -> list:
+def pending_backfill(layout: Layout, tasks: dict) -> list:
     """Every task whose stored job predates the preflight -- a `process`/`python` block with none recorded at
     all -- oldest first (`created`, then `id`, so a task written before that field existed sorts ahead of every
     task that has a date, which is the order the bounded sweep takes them in). A block that already carries one,
@@ -525,9 +551,14 @@ def pending_backfill(tasks: dict) -> list:
     `task.status`: a `COMPLETE` task is swept the same as any other so its result is on record if anything ever
     reads it, and a `CANCELLED` one must be, since it can return to `NOT_STARTED` later and a sweep that had
     skipped it would leave it permanently refused once the mark closes the gate's run-on-absent window --
-    `loop.preflight_backfill` is the one that decides which of these results is worth an owner item."""
-    out = [t for t in tasks.values() if t.job is not None and t.job.adapter in PREFLIGHT_ADAPTERS
-           and t.job.preflight is None]
+    `loop.preflight_backfill` is the one that decides which of these results is worth an owner item.
+
+    A block with no `adapter` of its own is pending the same as one that spells it out, when the lane the
+    cost-category mapping resolves for it (`_resolved_adapter`, the same fallback `attach` and
+    `gate.preflight_binding` resolve) is `process`/`python` -- else this backfill would never reach the one
+    block `attach` could not preflight at write time because the mapping it depends on did not exist yet."""
+    out = [t for t in tasks.values() if t.job is not None and t.job.preflight is None
+           and (t.job.adapter or _resolved_adapter(layout, t)) in PREFLIGHT_ADAPTERS]
     return sorted(out, key=lambda t: (t.created or "", t.id))
 
 

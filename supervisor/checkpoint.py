@@ -10,6 +10,14 @@ Scope of a commit: the accepted paths that git tracks or can track (ignored path
 listed), plus the task's own record `state/tasks/<id>.yaml`. `git commit -- <paths>` commits only those paths and
 leaves the owner's unrelated staged or unstaged edits untouched. Tasks completed before `checkpoint.since` (routing.yaml)
 were accepted without this mechanism and are left alone; the git identity is whatever the repository has configured.
+
+A task's own paths are never the only ones watching the tree while this runs: another task's attempt, dispatched
+before this one was even accepted and still verifying when this commits, scans the whole working tree for writes
+it did not declare (supervisor.verify). Its own baseline predates this commit, so the accepted content this
+function is about to commit would otherwise read as that attempt's own undeclared write (concurrent-checkpoint
+residue). Recorded into the own-writes ledger (`verify.record_own_write`) before anything below is attempted, the
+same mechanism that already explains an owner's Settings edit mid-delivery - so a change this checkpoint commits
+is attributed to it, never charged to, or reverted by, a different attempt's verification.
 """
 from __future__ import annotations
 
@@ -17,13 +25,14 @@ import subprocess
 from pathlib import Path
 
 from . import escalation, routing_config, store, tasks as tasks_mod
+from . import verify as verify_mod
 from ._vendor.contract import digest as digest_of, manifest
 from .models.task import Task, TaskStatus
 from .paths import Layout
 
 GIT_TIMEOUT_S = 60
 RETRY_LIMIT = 3           # a transient git error (an index.lock, say) gets this many automatic attempts before an
-                          # owner item replaces the silent, permanent exclusion (R-08)
+                          # owner item replaces the silent, permanent exclusion
 TERMINAL_CHECKPOINT_STATUS = {"committed", "unchanged", "refused", "skipped"}
 
 
@@ -48,6 +57,18 @@ def _git(root: Path, *args: str) -> tuple[int, str]:
 run_git = _git            # monkeypatched in tests that must not touch git
 
 
+def _head_blob(root: Path, rel: str) -> bytes | None:
+    """`rel`'s own content at the current HEAD, exact bytes, or None when git has no such path there (new) or the
+    read fails. Not `run_git` (text-decoded, lossy for anything not valid UTF-8): the ledger hashes exactly what
+    is on disk, so this reads exactly what git holds."""
+    try:
+        proc = subprocess.run(["git", "-C", str(root), "show", f"HEAD:{rel}"], capture_output=True,
+                              timeout=GIT_TIMEOUT_S, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
 def is_repo(root: Path) -> bool:
     code, out = run_git(root, "rev-parse", "--is-inside-work-tree")
     return code == 0 and out.strip().endswith("true")
@@ -61,7 +82,7 @@ def completed_at(task: Task) -> str:
 
 
 def pending(layout: Layout, tasks: dict[str, Task] | None = None) -> list[Task]:
-    """COMPLETE tasks with a delivery digest, completed on/after `since`, not yet durably checkpointed (R-08):
+    """COMPLETE tasks with a delivery digest, completed on/after `since`, not yet durably checkpointed:
     no record at all, a crash left `committing` with nothing on disk to show for it, or a `failed` attempt still
     under its retry bound. `committed`/`unchanged` are done; `refused` (the accepted bytes changed) needs a person,
     as does a `failed` that has already spent its retries — both are left for the owner (or `checkpoint.retry`),
@@ -108,7 +129,7 @@ def _prior_attempts(task: Task) -> int:
 
 
 def _record_failed(layout: Layout, task: Task, reason: str, **fields) -> int:
-    """One more failed attempt, bounded (R-08): past `RETRY_LIMIT` this becomes a person's problem, exactly once,
+    """One more failed attempt, bounded: past `RETRY_LIMIT` this becomes a person's problem, exactly once,
     the same way a digest mismatch already is. `pending()` keeps retrying it automatically until then."""
     attempts = _prior_attempts(task) + 1
     _record(layout, task.id, status="failed", reason=reason, attempts=attempts, **fields)
@@ -128,7 +149,7 @@ def checkpoint(layout: Layout, task: Task) -> dict:
     """Commit the accepted contents of one COMPLETE task, or refuse. Always records the outcome on the task: a
     `refused` digest mismatch or a `failed` attempt past its retry bound needs a person (the owner clears the
     record, or retries it with `checkpoint.retry`); a transient `failed` under the bound and an interrupted
-    `committing` are retried by `pending()` on their own, with no field to clear (R-08)."""
+    `committing` are retried by `pending()` on their own, with no field to clear."""
     root = layout.root
     paths = sorted(set(task.paths))
     if not paths:
@@ -160,6 +181,19 @@ def checkpoint(layout: Layout, task: Task) -> dict:
         _record(layout, task.id, status="skipped", reason="every delivered path is git-ignored", ignored=sorted(ignored))
         tasks_mod.log(layout, "checkpoint_skipped", "checkpoint", task=task.id, reason="all paths ignored", ignored=sorted(ignored))
         return {"status": "skipped", "reason": "all paths ignored"}
+    # The digest check above already proved the bytes on disk ARE the accepted delivery - whether or not the
+    # commit below lands on the first try. So a concurrently running attempt's own verification must never blame
+    # itself for this content: recorded in the own-writes ledger (verify.record_own_write, the way an owner's
+    # Settings edit already is) before anything below is attempted, not only once the commit has succeeded - a
+    # retried `git add`/`commit` after a transient failure must not leave a window where the content is on
+    # disk, accepted, but unexplained. before=HEAD's own content for the path right now (None: not there yet,
+    # i.e. a new file); after=what is on disk now, which this commit is about to make HEAD agree with.
+    for p in committable:
+        after_bytes = (root / p).read_bytes()
+        before_bytes = _head_blob(root, p)
+        if after_bytes != before_bytes:
+            verify_mod.record_own_write(layout, p, before_bytes, after_bytes, actor="checkpoint",
+                                        why=f"accepted checkpoint for {task.id}")
     # Record the checkpoint on the task BEFORE committing so the task record inside the commit says it was checkpointed,
     # and a crash between record and commit leaves a record that names no commit (re-run attempts nothing: status set).
     _record(layout, task.id, status="committing", paths=committable, ignored=sorted(ignored), digest=task.delivery.digest)
@@ -167,9 +201,16 @@ def checkpoint(layout: Layout, task: Task) -> dict:
     if code != 0:
         attempts = _record_failed(layout, task, f"git add: {out[:300]}")
         return {"status": "failed", "reason": out[:300], "attempts": attempts}
-    message = (f"{task.id}: {task.title} (delivery {task.delivery.digest[:12]})\n\n"
-               f"Accepted checkpoint by the supervisor: verification, required reviews and any owner approval "
-               f"all cover digest {task.delivery.digest}.\n" + "".join(f"- {p}\n" for p in committable)
+    forced = task.forced if task.forced and task.forced.get("to") == TaskStatus.COMPLETE.value else None
+    if forced:
+        acceptance_line = (f"Forced checkpoint by the supervisor: {forced.get('by')} forced this task to COMPLETE "
+                           f"over digest {task.delivery.digest} on the owner's own authority, not because "
+                           f"verification, a required review or an approval covered it. Note: {forced.get('note')}\n")
+    else:
+        acceptance_line = (f"Accepted checkpoint by the supervisor: verification, required reviews and any owner "
+                           f"approval all cover digest {task.delivery.digest}.\n")
+    message = (f"{task.id}: {task.title} (delivery {task.delivery.digest[:12]})\n\n" + acceptance_line
+               + "".join(f"- {p}\n" for p in committable)
                + (f"\nNot committed (git-ignored): {', '.join(sorted(ignored))}\n" if ignored else ""))
     code, out = run_git(root, "commit", "-q", "-m", message, "--", *committable, record_path)
     if code != 0:

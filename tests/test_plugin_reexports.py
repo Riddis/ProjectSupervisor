@@ -1,4 +1,4 @@
-"""supervisor.plugin, the names re-exported as they are (phase 2 step 2): each is the framework's own object, and the
+"""supervisor.plugin, the names re-exported as they are: each is the framework's own object, and the
 behaviour the dependency map says must survive holds when a plugin reaches it through supervisor.plugin: paths
 resolved from the project root, atomic replace (also while a reader holds the file on Windows), `contained`
 refusing a path outside the root, the GPU probe never raising, and a CapacityDeferred costing no attempt."""
@@ -36,7 +36,7 @@ def test_the_reexported_names_are_the_framework_objects():
     own = {"Registry", "PluginError", "InboxError", "config", "resources", "gpu_device", "AgentLane",
            "agent_lane", "ResourceLease", "resource_lease", "owned_items", "owned_item", "open_owned_item",
            "update_owned_item", "close_owned_item", "submit_command", "log_event", "policy", "ui"}
-    assert set(plugin.__all__) - reexported == own                     # supervisor.plugin's own operations (step 3 on)
+    assert set(plugin.__all__) - reexported == own                     # supervisor.plugin's own operations
 
 
 def test_g2_api_contract_check_is_ok_for_this_worktree():

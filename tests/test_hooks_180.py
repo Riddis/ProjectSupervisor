@@ -361,7 +361,7 @@ def test_doctor_reports_the_framework_checkout_and_refuses_a_dirty_or_untagged_o
     assert "framework" in {c.name for c in doctor.run(layout)}
 
 
-# ------------------------------------------------------------------ 1.8.1: review findings on 1.8.0
+# ------------------------------------------------------------------ the fixes that rode along
 
 def test_an_owned_item_stays_closed_to_the_generic_path_after_its_plugin_stops_loading(layout):
     """A required plugin that fails to import never registers its inbox kinds. Its existing items must not become

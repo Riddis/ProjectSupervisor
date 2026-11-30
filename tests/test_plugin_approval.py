@@ -1,4 +1,4 @@
-"""Approval before import (phase 3 step 4): every configured plugin is discovered first, and what can be decided
+"""Approval before import: every configured plugin is discovered first, and what can be decided
 from the manifests is decided before any plugin module is imported. A refused plugin never executes; each
 refusal is recorded like a load failure (a required one blocks the loop). Refused:
 - a plugin whose framework range excludes the installed framework;

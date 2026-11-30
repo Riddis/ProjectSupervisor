@@ -454,7 +454,7 @@ def test_job_records_are_ordered_by_attempt_number(layout):
 
 @pytest.mark.parametrize("refused", [9, 10])
 def test_a_reroute_interrupted_before_its_successor_is_repaired_at_any_attempt_number(layout, monkeypatch, refused):
-    """Review 1.10.0 #1: attempt 10 sorts before attempt 9 by file name; repair must still find the newest."""
+    """attempt 10 sorts before attempt 9 by file name; repair must still find the newest."""
     write_key(layout)
     plain_claude_task(layout, "CR")
     tasks.set_status(layout, "CR", "IN_PROGRESS")
@@ -472,7 +472,7 @@ def test_a_reroute_interrupted_before_its_successor_is_repaired_at_any_attempt_n
     sup.repair_continuations()
     recs = jobs.for_task(layout, "CR")
     new = recs[-1]
-    # a reroute's successor is the next SESSION of the same attempt (§2.4), never a fresh attempt
+    # a reroute's successor is the next SESSION of the same attempt, never a fresh attempt
     assert new["attempt_id"] == f"CR.a{refused}.s2" and new["adapter"] == "claude_cli"
     assert new["rerouted_from"] == f"CR.a{refused}" and new["phase"] == "SUBMITTED"
     assert jobs.read(layout, f"CR.a{refused}")["continued"] is True
@@ -499,7 +499,7 @@ def test_a_reroute_interrupted_after_its_successor_queues_nothing_more(layout, m
     assert jobs.read(layout, f"CS.a{refused}")["continued"] is True
 
 
-# ------------------------------------------------------------------ review 1.10.0 #4: early release of lane deferrals
+# ------------------------------------------------------------------ early release of lane deferrals
 
 def _pinned_and_deferred(layout, ad, monkeypatch):
     write_key(layout)
@@ -580,7 +580,7 @@ def test_credit_refusal_matches_only_the_exact_shape(status, body, expected):
     assert claude_api.credit_refusal(status, text) is expected
 
 
-# ------------------------------------------------------------------ review 1.10.0 #5: a downgrade needs no pending reroute
+# ------------------------------------------------------------------ a downgrade needs no pending reroute
 
 def test_doctor_reports_an_interrupted_reroute_until_the_loop_requeues_it(layout, monkeypatch):
     from supervisor import doctor, runtime

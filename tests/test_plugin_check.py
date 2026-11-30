@@ -1,4 +1,4 @@
-"""G5, `supervisor plugin check <name>` (phase 3 step 9): whether one plugin conforms to the standard.
+"""G5, `supervisor plugin check <name>`: whether one plugin conforms to the standard.
 
 It checks conformance only, and never runs the plugin's own tests (the G5 workflow runs those beside it):
 - `manifest`: read and valid, without importing anything;

@@ -6,13 +6,14 @@ Every example string below is synthetic and neutral - no project name, task id o
 one this suite's own `tests/test_policy.py` already uses for the same purpose."""
 import pytest
 
-from supervisor import diagnosis, escalation, packets, policy, review, tasks
+from supervisor import diagnosis, escalation, packets, policy, review, tasks, template
 from supervisor import inbox as inbox_mod
 from supervisor import jobs as jobs_mod
 from supervisor.adapters import REGISTRY
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
+from supervisor.paths import Layout
 from tests.conftest import make_task
 from tests.test_policy_hardening import break_listing, write_secret
 
@@ -92,6 +93,61 @@ def test_a_hyphenated_false_positive_in_a_revision_detail_is_no_longer_refused(l
     detail = f"code_review (REVISE): acceptance criterion unmet, see the {MIDWORD_OPENAI} field"
     text = packets.revision_brief(task, "prior brief text", "review", detail)
     assert MIDWORD_OPENAI in text
+
+
+# ---------------------------------------------------------------------------- regression (b): a hyphenated slug
+
+# A left boundary alone is not enough: a word that begins with the key prefix at a real boundary (line start,
+# after a space, ...), followed by an ordinary long run of lowercase words joined by hyphens, still matched. The
+# slug below is assembled at test time from plain words, never written out as one literal string, and carries
+# no project name of its own.
+_SLUG_WORDS = ["pipeline", "orchestrator", "candidate", "release", "artifact", "collector", "endpoint"]
+SLUG_PATTERNS = [
+    ("anthropic_api_key", "sk-ant-" + "-".join(_SLUG_WORDS)),
+    ("openai_api_key", "sk-" + "-".join(_SLUG_WORDS)),
+]
+
+
+@pytest.mark.parametrize("name, slug", SLUG_PATTERNS)
+def test_the_key_pattern_does_not_match_an_ordinary_hyphenated_slug(layout, name, slug):
+    pattern = dict(policy.secret_patterns(layout))[name]
+    assert not pattern.search(slug), f"{name} must not match an ordinary hyphenated slug of lowercase words"
+    assert policy.find_secrets(slug, layout) == []
+
+
+_REAL_SHAPES = {name: real_shape for name, real_shape, _midword in PATTERNS}
+
+
+@pytest.mark.parametrize("name", [n for n, _slug in SLUG_PATTERNS])
+def test_the_key_pattern_still_matches_a_true_key_shape_alongside_the_slug_fix(layout, name):
+    """The slug exclusion above must not cost the pattern its real shape: same two names, the mixed-case/digit
+    shape `PATTERNS` already uses for the left-boundary regression."""
+    pattern = dict(policy.secret_patterns(layout))[name]
+    assert pattern.search(_REAL_SHAPES[name]), f"{name} must still match a true key shape"
+
+
+# ------------------------------------------------- regression (c): the shipped template must not reopen either fix
+
+def test_a_freshly_stamped_project_has_no_shadowed_pattern_name(tmp_path):
+    """`supervisor init`'s own template once restated the two `sk-` patterns under their built-in names with the
+    pre-fix, unbounded regex: unioned with the floor by the whole `(name, regex)` pair, that second copy ran
+    alongside the narrowed built-in rather than being replaced by it, reopening the slug exclusion above in every
+    project this template starts, and - because the two regexes now differed - also tripped a 'configured pattern
+    shares a built-in's name with a different expression' warning on a project nobody had touched yet."""
+    project = tmp_path / "proj"
+    template.stamp(project, name="P")
+    layout = Layout(project).ensure()
+    assert policy.shadowed_pattern_names(layout) == []
+
+
+@pytest.mark.parametrize("name, slug", SLUG_PATTERNS)
+def test_a_freshly_stamped_project_keeps_the_slug_exclusion(tmp_path, name, slug):
+    project = tmp_path / "proj"
+    template.stamp(project, name="P")
+    layout = Layout(project).ensure()
+    pattern = dict(policy.secret_patterns(layout))[name]
+    assert not pattern.search(slug), f"{name} must not match an ordinary hyphenated slug of lowercase words"
+    assert pattern.search(_REAL_SHAPES[name]), f"{name} must still match a true key shape"
 
 
 def test_a_genuine_key_shape_in_a_revision_detail_is_still_refused(layout):

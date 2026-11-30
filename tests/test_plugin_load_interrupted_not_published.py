@@ -1,4 +1,4 @@
-"""Review 1.12.0 round 2, R2-3 (P2): a load that does not finish is never published as finished. load() published
+"""a load that does not finish is never published as finished. load() published
 its registry in a `finally`, so a load interrupted by a BaseException (SystemExit or KeyboardInterrupt in a setup(),
 a worker thread ending) or broken by an error outside the per-plugin handler was cached as complete. A later
 assert_loaded() then passed with nothing loaded and no blocking error, and kept a hook the interrupted setup() had

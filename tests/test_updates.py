@@ -310,7 +310,7 @@ def test_the_overview_names_a_newer_release_for_a_pinned_checkout_without_an_upd
     assert "Update now" not in page.text and "Origin last checked" in page.text
 
 
-# ---------------------------------------------------------------- review 1.11.1 F1: a status from before the pin
+# ---------------------------------------------------------------- a status from before the pin
 
 @pytest.fixture
 def pinned_after_a_branch_check(world, monkeypatch):
@@ -360,7 +360,7 @@ def test_apply_refuses_a_status_for_another_state_of_the_checkout(world, monkeyp
     assert not res.ok and "changed since" in res.error and res.steps == [] and stops == []
 
 
-# ---------------------------------------------------------------- review 1.11.1 F2: only what origin publishes
+# ---------------------------------------------------------------- only what origin publishes
 
 def test_an_unpublished_local_tag_is_not_a_release_and_the_published_one_is_found(pinned):
     """A runtime worktree shares its tags with the development clone: a tag made there and never pushed is not a
@@ -391,7 +391,7 @@ def test_without_a_fetch_a_pinned_checkout_shows_its_last_check_of_origin_and_ne
     assert last.newer_release == "v1.1.0" and last.checked_at == old["checked_at"]
 
 
-# ---------------------------------------------------------------- review 1.11.1 R2-1: the release the checkout is at
+# ---------------------------------------------------------------- the release the checkout is at
 
 def test_an_unpublished_tag_at_the_pinned_commit_does_not_hide_a_published_release(pinned):
     """A local-only v8.0.0 on the very commit the checkout is pinned at: the checkout still runs v1.0.0, the release
@@ -427,7 +427,7 @@ def test_a_lightweight_release_tag_is_recognised_as_the_pinned_release(pinned):
     assert st.ok and st.pinned_tag == "v1.2.0" and not st.newer_release
 
 
-# ---------------------------------------------------------------- review 1.11.1 R2-2: a failed refresh
+# ---------------------------------------------------------------- a failed refresh
 
 def test_a_failed_refresh_keeps_the_last_result_from_origin(pinned, monkeypatch):
     """The Control Center refreshes at start and every 30 minutes (fetch=True, max_age_s=0). One refresh without
@@ -457,7 +457,7 @@ def test_a_failed_refresh_keeps_the_last_result_from_origin(pinned, monkeypatch)
 
 
 def test_a_failed_refresh_never_keeps_a_result_for_another_state_of_the_checkout(pinned, monkeypatch):
-    """The kept result must still describe the checkout (review 1.11.1 F1): after a move, a failed refresh leaves
+    """The kept result must still describe the checkout: after a move, a failed refresh leaves
     nothing to show."""
     release(pinned["author"], "1.1.0")
     layout = pinned["layout"]

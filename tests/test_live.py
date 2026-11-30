@@ -60,7 +60,7 @@ def test_noise_files_are_ignored(layout):
     (layout.runtime / "supervisor_ui_launch.log").write_text("x", encoding="utf-8")
     (layout.runtime / "ui_token").write_text("t", encoding="utf-8")
     (layout.tasks / ".T0-01.yaml.123.abc.tmp").write_text("half", encoding="utf-8")
-    (layout.commands_applied / "C-1.json").write_text("{}", encoding="utf-8")
+    (layout.commands_applied / "cmd-1.json").write_text("{}", encoding="utf-8")
     assert fresh(layout) == before
 
 
@@ -135,8 +135,8 @@ def test_streams_and_assets_take_no_stamp():
 
 def test_live_morph_is_handed_children_not_the_wrapper_element():
     """Idiomorph treats an Element passed as new content as THE content, even with morphStyle "innerHTML": handing it
-    the parsed <main>/<nav> nested a second wrapper inside the live one on every refresh (independent review of
-    1.6.0, finding 3; reproduced and fixed in Chromium: 2 <main> after a refresh before, 1 after). The children go
+    the parsed <main>/<nav> nested a second wrapper inside the live one on every refresh (reproduced
+    and fixed in Chromium: 2 <main> after a refresh before, 1 after). The children go
     in as an array."""
     import re
     from pathlib import Path

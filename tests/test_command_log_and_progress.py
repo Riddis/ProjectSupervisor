@@ -148,7 +148,7 @@ def test_read_is_total_for_hostile_reports(tmp_path, content):
 
 @HOSTILE
 def test_a_hostile_report_never_fails_a_running_job(layout, monkeypatch, content):
-    """Review 1.10.0 #2: observing a job's own report happens outside the adapter-failure boundary, so whatever the
+    """observing a job's own report happens outside the adapter-failure boundary, so whatever the
     job wrote, the job is not ingested as FAILED and no retry or escalation is spent."""
     make_task(layout, "T")
     rec = running(layout)

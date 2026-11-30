@@ -93,11 +93,21 @@ DEFAULTS: dict = {
         # where it actually appears - line start, after a space, quote, backtick, `=`, `:`, `(`, or in
         # `KEY=sk-...`/`"Bearer sk-..."` - so the boundary costs nothing against a real shape and only refuses
         # the mid-word case. Applied to every pattern whose own prefix is short/common enough to appear inside
-        # an ordinary word by accident (R-29); `private_key_block`, `bearer_header` and `assigned_secret` already
+        # an ordinary word by accident; `private_key_block`, `bearer_header` and `assigned_secret` already
         # require a multi-word marker or a `\b`-bounded keyword before their own match and are left as they are.
+        #
+        # The left boundary alone was not enough for the two `sk-` shapes: an ordinary path or phrase - a word
+        # beginning with that prefix, followed by a long run of lowercase words joined by hyphens - starts at a
+        # real boundary (line start, after a space, ...) and so still matched. A real key is never that: it is
+        # high-entropy, so a run this long made only of lowercase letters and `-` is excluded by the lookahead
+        # `(?!(?:[a-z]+-)+[a-z]+(?:[^A-Za-z0-9_\-]|$))`, while any run carrying a digit, an underscore or an
+        # uppercase letter - every real key - still matches.
         "patterns": [
-            {"name": "anthropic_api_key", "regex": r"(?<![A-Za-z0-9_\-])sk-ant-[A-Za-z0-9_\-]{16,}"},
-            {"name": "openai_api_key", "regex": r"(?<![A-Za-z0-9_\-])sk-(?:proj-|svcacct-)?[A-Za-z0-9_\-]{24,}"},
+            {"name": "anthropic_api_key",
+             "regex": r"(?<![A-Za-z0-9_\-])sk-ant-(?!(?:[a-z]+-)+[a-z]+(?:[^A-Za-z0-9_\-]|$))[A-Za-z0-9_\-]{16,}"},
+            {"name": "openai_api_key",
+             "regex": r"(?<![A-Za-z0-9_\-])sk-(?:proj-|svcacct-)?(?!(?:[a-z]+-)+[a-z]+(?:[^A-Za-z0-9_\-]|$))"
+                      r"[A-Za-z0-9_\-]{24,}"},
             {"name": "github_token", "regex": r"(?<![A-Za-z0-9_\-])gh[pousr]_[A-Za-z0-9]{20,}"},
             {"name": "slack_token", "regex": r"(?<![A-Za-z0-9_\-])xox[abpsr]-[A-Za-z0-9\-]{12,}"},
             {"name": "aws_access_key_id", "regex": r"(?<![A-Za-z0-9_\-])AKIA[0-9A-Z]{16}"},
@@ -291,6 +301,27 @@ def config_problems(layout: Layout | None = None) -> list[str]:
     return list(_loaded(layout)[1])
 
 
+def shadowed_pattern_names(layout: Layout | None = None) -> list[str]:
+    """Effective `secrets.patterns` entries that reuse a built-in pattern's name with a different `regex`. The
+    list read here is the merged one (floor plus config), which in practice names only configured entries: a
+    built-in entry can never differ from itself.
+    `secrets.patterns` is a list, unioned by the whole `(name, regex)` pair (`_merge`, `secret_patterns`): giving
+    an entry a built-in's name does not replace or extend that built-in, it adds a second, independent pattern
+    under the same name, and both run. That is rarely what the config meant, and nothing short of reading the
+    merged list side by side with the floor would show it - so this names both regexes rather than counting on
+    the owner to notice the duplicate name."""
+    specs = [s for s in (section("secrets", layout).get("patterns") or []) if isinstance(s, dict)]
+    builtin = {str(s["name"]): str(s["regex"]) for s in DEFAULTS["secrets"]["patterns"]}
+    out = []
+    for s in specs:
+        name, regex = str(s.get("name")), str(s.get("regex"))
+        if name in builtin and regex != builtin[name]:
+            out.append(f"secrets.patterns {name!r} is also a built-in pattern name, with a different regex "
+                      f"(built-in: {builtin[name]!r}, configured: {regex!r}): both will be active, not one "
+                      f"overriding the other")
+    return out
+
+
 def section(name: str, layout: Layout | None = None) -> dict:
     value = load(layout).get(name)
     return value if isinstance(value, dict) else {}
@@ -480,7 +511,7 @@ def _is_literal_secret(file_name: str, label: str, value: str, layout: Layout | 
       counts - that is what the file is for.
 
     Non-secret configuration therefore belongs in `config/`, and a non-secret value in `secrets/.env` is only
-    scanned if it is named like a credential (`docs/runbooks/policy.md` §2).
+    scanned if it is named like a credential (`docs/runbooks/policy.md`, "What counts as a credential").
 
     How the value was *stored* is not part of this judgement: a JSON number is offered here as the text it is
     written with (`_pairs_from_json`), so a numeric password under a credential-named key counts - and so does a
@@ -876,7 +907,7 @@ def assert_packet_clean(text: str, layout: Layout | None = None, where: str = "p
         raise PolicyViolation(
             f"{where} refused: the credential store could not be screened ({'; '.join(unscreened)}). A "
             "credential that cannot be enumerated cannot be found in a packet, so dispatch fails closed until "
-            "secrets/ is readable (docs/runbooks/policy.md §2).", scope="machine")
+            "secrets/ is readable (docs/runbooks/policy.md).", scope="machine")
     hits = _find_in(text, values, layout)
     if hits:
         raise PolicyViolation(

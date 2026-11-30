@@ -1,4 +1,4 @@
-"""Gates enforce what they declare: owner_ack_required and evidence_required (2026-10-23 review finding). A gate that
+"""Gates enforce what they declare: owner_ack_required and evidence_required. A gate that
 declares neither keeps the legacy "PASSED is enough" behaviour so existing state files keep working."""
 import pytest
 import yaml
@@ -100,6 +100,87 @@ def test_failed_and_open_never_need_owner_or_evidence(layout):
     assert _gate(layout, "G0")["status"] == "OPEN"
     with pytest.raises(gates.GateError):
         gates.set_status(layout, "G0", "MAYBE", actor="owner")
+
+
+def test_set_status_refuses_a_gate_id_the_record_does_not_define(layout):
+    """Setting an unknown gate used to create it PASSED on the spot, which could open a phase that names it."""
+    with pytest.raises(gates.GateError, match="no such gate"):
+        gates.set_status(layout, "G9", "PASSED", ["e"], actor="owner")
+    assert "G9" not in gates.load(layout)["gates"]
+    data = yaml.safe_load(layout.gates.read_text(encoding="utf-8"))
+    data["phases"][2] = {"requires": ["G9"]}                   # a required gate nobody defined
+    layout.gates.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert gates.phase_open(layout, 2) is False
+
+
+def test_set_status_warns_but_does_not_refuse_a_missing_evidence_path(layout):
+    """Evidence is free text (a URL is legal), so a path that does not resolve under the root is recorded as a
+    warning rather than silently accepted or outright refused."""
+    real = layout.root / "docs" / "report.md"
+    real.parent.mkdir(parents=True, exist_ok=True)
+    real.write_text("ok", encoding="utf-8")
+    gates.set_status(layout, "G0", "PASSED", ["docs/report.md"], actor="owner")
+    assert "evidence_warning" not in _gate(layout, "G0")
+
+    gates.set_status(layout, "G6", "PASSED", ["no/such/file.md", "https://example.invalid/report"], actor="owner")
+    g6 = _gate(layout, "G6")
+    assert g6["status"] == "PASSED"                             # warned, not refused
+    assert "no/such/file.md" in g6["evidence_warning"]
+    assert "https://example.invalid/report" not in g6["evidence_warning"]   # a URL is not a path to check
+
+
+def test_set_status_refuses_to_repass_an_already_passed_gate(layout):
+    gates.set_status(layout, "G0", "PASSED", ["e"], actor="owner")
+    first = _gate(layout, "G0")
+    with pytest.raises(gates.GateError, match="already PASSED"):
+        gates.set_status(layout, "G0", "PASSED", ["e2"], actor="owner")
+    again = _gate(layout, "G0")
+    assert again["passed_at"] == first["passed_at"] and again["passed_by"] == first["passed_by"]
+    assert again["evidence"] == first["evidence"]                        # untouched, not just the stamp
+
+    gates.set_status(layout, "G0", "FAILED", actor="owner")              # every other status still moves
+    assert _gate(layout, "G0")["status"] == "FAILED"
+    gates.set_status(layout, "G0", "PASSED", ["e3"], actor="owner")      # OPEN/FAILED -> PASSED still moves
+    assert _gate(layout, "G0")["status"] == "PASSED"
+
+
+def test_ack_refuses_a_gate_id_the_record_does_not_define(layout):
+    """Acknowledging an unknown gate used to create it with no requirement flags at all — the same hole `set_status`
+    was closed for, reachable through `ack()` instead."""
+    with pytest.raises(gates.GateError, match="no such gate"):
+        gates.ack(layout, "G9", actor="owner")
+    assert "G9" not in gates.load(layout)["gates"]
+    data = yaml.safe_load(layout.gates.read_text(encoding="utf-8"))
+    data["phases"][2] = {"requires": ["G9"]}                   # a required gate nobody defined
+    layout.gates.write_text(yaml.safe_dump(data), encoding="utf-8")
+    assert gates.phase_open(layout, 2) is False
+
+
+def test_set_status_replay_by_command_id_is_a_no_op_not_a_refusal(layout):
+    """A crash between the handler's own write and the record of having applied it replays the same call with the
+    same command id. That replay must complete quietly, not be read as a second, genuine pass and refused."""
+    gates.set_status(layout, "G0", "PASSED", ["e"], actor="owner", command_id="cmd-1")
+    first = _gate(layout, "G0")
+    gates.set_status(layout, "G0", "PASSED", ["e"], actor="owner", command_id="cmd-1")      # the replay
+    assert _gate(layout, "G0") == first
+
+    with pytest.raises(gates.GateError, match="already PASSED"):      # a different command id is a genuine re-pass
+        gates.set_status(layout, "G0", "PASSED", ["e2"], actor="owner", command_id="cmd-2")
+
+
+def test_gate_set_command_handler_passes_its_own_command_id_through(layout):
+    """The command bus's own contract: a handler must be idempotent by `payload["_id"]` because a crash between
+    the handler running and the applied-file write replays it. `gate.set` must plumb that id through to
+    `set_status` rather than ignoring it and raising on its own replay."""
+    payload = {"gate_id": "G0", "status": "PASSED", "evidence": ["e"], "_id": "cmd-1"}
+    commands.HANDLERS["gate.set"](layout, payload, "owner")
+    first = _gate(layout, "G0")
+    commands.HANDLERS["gate.set"](layout, payload, "owner")             # the same command, replayed
+    assert _gate(layout, "G0") == first
+
+    other = {"gate_id": "G0", "status": "PASSED", "evidence": ["e2"], "_id": "cmd-2"}
+    with pytest.raises(gates.GateError, match="already PASSED"):
+        commands.HANDLERS["gate.set"](layout, other, "owner")
 
 
 def test_cli_gate_set_reports_a_clear_error_for_an_agent_on_an_owner_gate(layout):

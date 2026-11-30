@@ -28,6 +28,10 @@ allowed_mail_domains = []
 user_names = []
 not_user_names = []
 
+# A [[literals.allowed]] entry excuses one exact text in one named file (or "*" for any). A file the check cannot
+# decode as UTF-8 is one such hit, reported with the text "<undecodable>": a packaged file that is genuinely not
+# text is allowed by naming it here, never by widening the rule.
+#
 # Placeholder paths in the template's examples: not anyone's real folder.
 [[literals.allowed]]
 file = "supervisor/template/agents/schemas/samples/delivery.invalid.json"
@@ -51,8 +55,8 @@ text = 'D:\path\to\Supervisor'
 # review cross-vendor rule, cost categories), the Control Center's lane styling and the template config and docs.
 # A new file on the list is a reviewed change; a listed file that stops naming any is reported for removal.
 terms = [
-  "anthropic", "openai", "claude", "codex", "chatgpt", "gpt", "sonnet", "opus", "haiku",
-  "gemini", "llama", "ollama", "mistral", "qwen", "deepseek",
+  "anthropic", "openai", "claude", "codex", "chatgpt", "gpt", "sonnet", "opus", "haiku", "fable",
+  "gemini", "llama", "ollama", "mistral", "qwen", "deepseek", "grok", "gemma", "phi", "kimi", "glm",
 ]
 files = [
   "supervisor/_vendor/contract.py",
@@ -63,7 +67,7 @@ files = [
   "supervisor/adapters/claude_cli.py",
   "supervisor/adapters/codex_cli.py",
   "supervisor/adapters/process.py",
-  "supervisor/capabilities.py",            # the framework's own five lanes' capability table (2.9.0, R-20)
+  "supervisor/capabilities.py",            # the framework's own five lanes' capability table (2.9.0)
   "supervisor/capacity.py",
   "supervisor/conversations.py",
   "supervisor/diagnosis.py",
@@ -77,10 +81,10 @@ files = [
   "supervisor/scheduler.py",
   "supervisor/settings.py",
   "supervisor/skills.py",                 # names the agent CLI's skills folder, .claude/skills (1.13.0)
+  "supervisor/tasks.py",                   # a reviewer's own adapter/model, read for the independence warning
   "supervisor/template/CLAUDE.md",
   "supervisor/template/_dot_claude/skills/supervisor-setup/SKILL.md",
   "supervisor/template/agents/schemas/delivery.json",
-  "supervisor/template/config/policy.yaml",
   "supervisor/template/config/routing.yaml",
   "supervisor/template/docs/runbooks/README.md",
   "supervisor/template/secrets/README.md",

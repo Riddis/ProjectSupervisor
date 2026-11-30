@@ -87,7 +87,7 @@ def fallback_overrides(rec: dict) -> dict:
     (True or False, the flag's actual value) into the record only when they actually dispatched on a fallback -
     never on an ordinary attempt - so its mere PRESENCE on `rec`, not its truthiness, is what tells a flag-less
     fallback continuation (`same_vendor: False`, still a fallback) apart from an ordinary one (`same_vendor`
-    absent, no fallback at all) (release review 2.2.0 F2). Empty when the key is absent, so an ordinary
+    absent, no fallback at all). Empty when the key is absent, so an ordinary
     attempt's continuation is unchanged."""
     if "same_vendor" not in rec:
         return {}
@@ -137,12 +137,38 @@ def _skip_once(layout, task: Task, role: str) -> None:
     tasks_mod.log(layout, "review_skip", "loop", task=task.id, role=role, reason=gate.inactive_reason(role))
 
 
+_deferred_logged: dict[tuple[str, str], str] = {}
+
+
+def _defer_once(layout, task: Task, role: str, reason: str) -> None:
+    """A review that cannot be dispatched because its lane's capacity is out: logged once per (task, role), and
+    again only once the reason itself changes — the same shape `loop.launch`'s `launch_held` already uses for a
+    held job record (compare against what was last logged, not a bare "ever logged" flag), so a capacity hold
+    that turns into a different hold is still reported, not swallowed by the first dedupe. Without this, every
+    turn the lane stayed out logged the identical line again (this function's whole reason to exist)."""
+    key = (task.id, role)
+    if _deferred_logged.get(key) == reason:
+        return
+    _deferred_logged[key] = reason
+    tasks_mod.log(layout, "review_deferred", "loop", task=task.id, role=role, reason=reason)
+
+
+def _clear_deferred(task: Task, role: str) -> None:
+    """Forget this (task, role)'s last-logged capacity reason once a dispatch actually resolves a lane for it:
+    without this, a hold episode that comes later in the same process — a second review attempt for the same
+    task and role, even with the identical reason text as the first hold — would silently never be logged
+    again, since `_defer_once` only compares against what it last logged, never against "has this lane
+    recovered since". Cheap and safe to call on every successful resolution; a (task, role) never deferred
+    simply is not in the dict."""
+    _deferred_logged.pop((task.id, role), None)
+
+
 def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int | None, str | None]:
     """(attempt, delivery job id) for the digest under review: the most recently dispatched verify job whose
     `verify_digest` matches names its own `verify_delivery` and carries the same `attempt` — the same join
-    §8.2's migration uses to place a review, read live instead of from history. `None, None` when no verify
-    job has ever recorded this digest (a task that declares no test commands is verified without one, §4.1 of
-    the attempt-identity design — in that case the review simply carries no attempt/parent of its own)."""
+    `migrations` uses to place a review, read live instead of from history. `None, None` when no verify
+    job has ever recorded this digest (a task that declares no test commands is verified without one — in that
+    case the review simply carries no attempt/parent of its own)."""
     if not digest:
         return None, None
     verifies = [r for r in jobs_mod.for_task(layout, task_id)
@@ -155,21 +181,23 @@ def _delivery_for_digest(layout, task_id: str, digest: str | None) -> tuple[int 
 
 def dispatch(supervisor, task: Task, role: str) -> dict | None:
     """Dispatch one review attempt, or None if the lane's capacity is out and there is no fallback (token-free
-    wait, exactly like a primary dispatch deferral — nothing is consumed). Logged once per (task, role) so the
-    reason shows on the Overview's event list instead of a dispatch that silently never happened (R-06/R-17)."""
+    wait, exactly like a primary dispatch deferral — nothing is consumed). Logged once per (task, role), and
+    again only if the reason changes (`_defer_once`), so the reason shows on the Overview's event list once,
+    not on every turn the lane stays out, instead of a dispatch that silently never happened."""
     layout = supervisor.layout
     from . import packets as packets_mod
     prof = _role_profile(layout, role)
     try:
         adapter_name, overrides, same_vendor = lane_for(layout, role)
     except CapacityDeferred as exc:
-        tasks_mod.log(layout, "review_deferred", "loop", task=task.id, role=role, reason=str(exc)[:200])
+        _defer_once(layout, task, role, str(exc)[:200])
         return None
+    _clear_deferred(task, role)       # this lane just resolved; the next hold, if any, is a new episode
     # A fallback actually ran only when the resolved lane differs from the role's own primary, or it carried
     # overrides of its own (the "unattended switch" case, no `engine` at all, can only ever match the primary
     # and so never reaches here with overrides set) - the ordinary, non-fallback dispatch must never carry a
     # `same_vendor` key at all, or `fallback_overrides()` could no longer tell an ordinary continuation apart
-    # from a flag-less fallback one by the key's presence (release review 2.2.0 F2).
+    # from a flag-less fallback one by the key's presence.
     fell_back = bool(overrides) or adapter_name != prof.get("adapter", "claude_cli")
     digest = task.delivery.digest
     artifacts = task.paths or task.artifacts
@@ -191,7 +219,7 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
     # The frozen manifest, not just the digest: the digest only moves when a new delivery is recorded, so without the
     # content hashes an artifact edited under the reviewer would still collect an ACCEPT for bytes that are gone
     #. loop.dispatch writes it next to the run as frozen_inputs.json for the audit.
-    # review_text_snapshot (R-15) rides the same durable record: a capped text copy of these
+    # review_text_snapshot rides the same durable record: a capped text copy of these
     # artifacts, so the NEXT round's review_brief() can diff against this one without ever reading a run directory.
     extra = {"review_role": role, "review_digest": digest, "review_frozen": frozen(layout, artifacts),
             "review_text_snapshot": packets_mod.text_snapshot(layout, artifacts)}
@@ -209,9 +237,9 @@ def dispatch(supervisor, task: Task, role: str) -> dict | None:
                       for r in jobs_mod.for_task(layout, task.id))
     attempt, delivery_id = _delivery_for_digest(layout, task.id, digest)
     if attempt is None:
-        # No tracked verify job for this digest (a task with no declared test commands, §4.1 of the
-        # attempt-identity design): the review still belongs to the task's current attempt, it is only the
-        # exact delivery job id that cannot be named this way — never task-scoped (§2.5 is diagnosis-only).
+        # No tracked verify job for this digest (a task with no declared test commands): the review still
+        # belongs to the task's current attempt, it is only the exact delivery job id that cannot be named
+        # this way — never task-scoped, which only a diagnosis ever is.
         attempt = tasks_mod.current_attempt(layout, task.id)
     return supervisor.dispatch(review_task, adapter_name, note=note, kind="review", extra=extra,
                                cause="rereview" if prior_round else None, attempt=attempt, parent=delivery_id)
@@ -342,8 +370,8 @@ def ingest(supervisor, rec: dict, result) -> None:
     bad = [r for r in live.values() if r.verdict in (ReviewVerdict.REVISE, ReviewVerdict.REJECT)]
     if not bad:
         return                                             # the round completed clean; advance() already applied it
-    combined = "\n\n".join(f"{r.role} ({r.verdict.value}): {_findings_text(layout, r)}" for r in bad)
-    # R-14, trigger 4: a REJECT is a verdict on the approach, not a list of repairs — it escalates at once,
+    combined = "\n\n".join(f"{r.role} ({r.verdict.value}):\n{_findings_block(layout, r)}" for r in bad)
+    # A REJECT is a verdict on the approach, not a list of repairs — it escalates at once,
     # regardless of how much of the review budget remains.
     rejected = any(r.verdict == ReviewVerdict.REJECT for r in bad)
     escalation_mod.record_failure(supervisor, task_id, "review", combined, event=rec["attempt_id"], immediate=rejected)
@@ -354,22 +382,44 @@ UNAVAILABLE = {"none": "no review report was recorded",
                "changed": "the review report changed (or became a link) after it was recorded, so it is not quoted"}
 
 
-def _findings_text(layout, review) -> str:
+def _flatten(text) -> str:
+    """Free text (a finding's `message`/`evidence`) collapsed to one physical line: cap_detail's mandatory test
+    reads the first character of a *line*, so a message or evidence string that itself contains a newline would
+    otherwise split one finding into several lines, of which only the first carries the `BLOCKING`/`advisory`
+    marker — the rest droppable, a blocking finding cut mid-way. The same collapse also stops the inverse: an
+    advisory finding whose free text happens to contain a line starting with `BLOCKING` can no longer be read as
+    a marker of its own."""
+    return " ".join(str(text or "").split())
+
+
+def _findings_block(layout, review) -> str:
     """Findings (or the summary) of a recorded review's own report, verbatim and verified (tasks.review_report) —
     reused so a revision brief quotes every required reviewer's evidence, not just the one that happened to complete
-    the round. A report that cannot be verified is never quoted: the brief says the rationale is unavailable."""
+    the round. A report that cannot be verified is never quoted: the brief says the rationale is unavailable.
+
+    One finding per line, each prefixed `BLOCKING` or `advisory` (`packets.cap_detail` reads the former as
+    never to be cut) with `message`/`evidence` flattened to that one line (`_flatten`), ending with the report's
+    own path on its own `report: ...` line — the other thing a capped brief must always keep, so a brief that
+    had to drop an advisory finding still says where the whole round's findings are recorded. The caller joins
+    one of these per reviewer behind a role header on ITS OWN line, never on the same line as this block's first
+    finding — otherwise that finding's line would start with the role, not the marker, and read as droppable."""
     obj, state = tasks_mod.review_report(layout, review)
     if obj is None:
         return f"verdict {review.verdict.value}; rationale unavailable: {UNAVAILABLE.get(state, state)}"
-    # The id (R-15): carried here too, not only in a later round's own packet, so the next delivery can name a
+    # The id: carried here too, not only in a later round's own packet, so the next delivery can name a
     # specific finding in its own optional findings_response instead of only one undifferentiated paragraph.
-    findings = "; ".join(f"[{f.get('category')}] {f.get('id', '')}: {f.get('message')} ({f.get('evidence')})"
-                         for f in obj.get("findings") or [] if isinstance(f, dict))
-    return findings or str(obj.get("summary") or "") or f"verdict {review.verdict.value} (the report gives no text)"
+    findings = [f for f in obj.get("findings") or [] if isinstance(f, dict)]
+    if not findings:
+        return str(obj.get("summary") or "") or f"verdict {review.verdict.value} (the report gives no text)"
+    lines = [f"{'BLOCKING' if f.get('blocking') else 'advisory'} [{f.get('category')}] {f.get('id', '')}: "
+            f"{_flatten(f.get('message'))} ({_flatten(f.get('evidence'))})" for f in findings]
+    if review.report:
+        lines.append(f"report: {review.report}")
+    return "\n".join(lines)
 
 
 def _salvage_sort_key(r: dict) -> tuple:
-    """Newest first: `jobs.sort_key`'s own `(attempt, kind order, seq)` fields, no id-suffix fallback (§6) —
+    """Newest first: `jobs.sort_key`'s own `(attempt, kind order, seq)` fields, no id-suffix fallback —
     the same rule every reader of this step shares, not a second one of its own. `seq` alone cannot order
     these records: it is only the ordinal of a kind inside one attempt, so two attempts'
     review jobs for the same role and digest (a revision that re-delivers a byte-identical answer keeps the

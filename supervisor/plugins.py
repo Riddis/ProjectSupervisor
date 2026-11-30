@@ -22,7 +22,7 @@ path — never by putting the directory on `sys.path` — so two projects' `shar
 plugin called `json` is the project's file, not the stdlib. Modules inside one project's `plugins/` can
 import each other with relative imports (`from . import helpers`).
 
-Loading is transactional (1.12.0, boundary plan phase 3). setup() registers into a staging area: the process-wide
+Loading is transactional (since 1.12.0). setup() registers into a staging area: the process-wide
 tables (lanes, python jobs, command kinds) are written only by one commit after setup() returns, and the project's
 registry is put back as it was when anything fails. The failures are an exception in setup(), a registration the
 plugin's manifest (`supervisor-plugin.toml`, supervisor.manifest) does not declare, a manifest discovery refuses
@@ -562,7 +562,7 @@ class Registry:
 
 _registries: dict[str, Registry] = {}                       # published: loads that have finished
 # Loads in progress, by (project root, thread): only that thread sees its registry before it is published, so
-# plugin.config() in a setup() reads it, and no other thread ever gets an unfinished one (review 1.12.0 R2). G5's
+# plugin.config() in a setup() reads it, and no other thread ever gets an unfinished one. G5's
 # staging registry is registered here the same way.
 _loading: dict[tuple[str, int], Registry] = {}
 _load_lock = threading.RLock()                               # one load at a time; other threads wait for its result
@@ -683,7 +683,7 @@ class Approval:
                 if n not in self.refused and not self.finds[n].problems and self.finds[n].manifest is not None]
 
 
-# The refusal guard's state, by project root (review 1.12.0 R2-2): approval depends on a project's configuration, so
+# The refusal guard's state, by project root: approval depends on a project's configuration, so
 # one project's refusal of an installed plugin says nothing about another project using the same package.
 _refused_modules: dict[str, dict[str, str]] = {}             # module name -> {project root: why it refused it}
 _accepted_modules: dict[str, set[str]] = {}                  # installed module name -> project roots accepting it
@@ -707,7 +707,7 @@ def _guard_key(layout: Layout) -> str:
 
 
 class _RefusalGuard(importlib.abc.MetaPathFinder):
-    """Refuses importing the module of a refused configured plugin, by any path (review 1.12.0 R3): a sibling's
+    """Refuses importing the module of a refused configured plugin, by any path: a sibling's
     `from . import <refused>`, the plugins/ package initializer, a schema or migration module. Without it the
     loader skipped only its own import, and the refused module's import-time code still ran.
 
@@ -761,8 +761,8 @@ def guard_refused(layout: Layout, plan: "Approval") -> None:
 
 
 def approval(layout: Layout) -> Approval:
-    """Import-free approval of every configured plugin, shared by the loader and `supervisor migrate` (review
-    1.12.0 R1). A name is refused for a discovery problem, an excluded framework range, a built-in or doubly claimed
+    """Import-free approval of every configured plugin, shared by the loader and `supervisor migrate`.
+    A name is refused for a discovery problem, an excluded framework range, a built-in or doubly claimed
     identifier or legacy section, an unlisted requirement, a requires cycle, or requiring a refused plugin. Setup
     failures are not decided here: they happen later, in load()."""
     entries = specs(layout)
@@ -927,7 +927,7 @@ def load(layout: Layout) -> Registry:
     The registry is published only when the load has finished. Another thread calling load() meanwhile waits for it;
     the loading thread itself, re-entering through plugin.config() in a setup(), gets the registry in progress. A load
     that does not finish (interrupted by SystemExit or KeyboardInterrupt, or an error outside a plugin's own
-    load) is published as blocking, never as complete, and the exception goes on (review 1.12.0 R2-3)."""
+    load) is published as blocking, never as complete, and the exception goes on."""
     key = str(layout.root)
     me = threading.get_ident()
     own = _loading.get((key, me))
@@ -1132,15 +1132,15 @@ def _owning_plugin(module: str | None, file: str | None, names: list[str], ext_d
 
 def visible_registry(layout: Layout) -> Registry | None:
     """The registry this thread sees for `layout`, without loading: its own load in progress (or G5's staging
-    registry), else the published one. Not another thread's unfinished load (review 1.12.0 R2)."""
+    registry), else the published one. Not another thread's unfinished load."""
     key = str(layout.root)
     return _loading.get((key, threading.get_ident())) or _registries.get(key)
 
 
 def calling_plugin(layout: Layout) -> str | None:
     """The configured plugin whose code is running on this thread: the nearest caller whose module is one of the
-    project's plugins. A helper module counts for the plugin that calls it. Until phase 3 gives plugins
-    an identity, this is how supervisor.plugin knows who is asking (its config sections, the actor of its log lines)."""
+    project's plugins. A helper module counts for the plugin that calls it. Until plugins carry their own
+    identity, this is how supervisor.plugin knows who is asking (its config sections, the actor of its log lines)."""
     names = [name for name, _required in specs(layout)]
     ext_dir = Path(layout.plugins).resolve()
     reg = visible_registry(layout)
@@ -1235,7 +1235,7 @@ def forget_registrations() -> None:
 # at their own import is not blamed on the plugin), snapshot the process-wide registries, import the plugin
 # module the way the loader does, and print which entries the import added, replaced or removed. The project's
 # approval and refusal guard are set up before that import, as in the loader: nothing it imports may run a refused
-# plugin (review 1.12.0 R2-1).
+# plugin.
 _SIDE_EFFECTS_PROBE = """
 import importlib, json, pkgutil, sys
 import supervisor

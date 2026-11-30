@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from supervisor import checkpoint, diagnosis, escalation, gate, inbox, jobs, runtime, store, tasks, verify
+from supervisor import checkpoint, diagnosis, escalation, gate, inbox, jobs, runtime, store, tasks
 from supervisor.adapters import REGISTRY, python as pyad
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
@@ -70,11 +70,11 @@ def diag_records(layout, tid):
     return [r for r in jobs.for_task(layout, tid) if (r.get("spec") or {}).get("kind") == "diagnosis"]
 
 
-# ------------------------------------------------------------------ §1 exception route
+# ------------------------------------------------------------------ 1. exception route
 
 def test_exhausted_retries_dispatch_one_manager_diagnosis_not_an_owner_item(layout, fake_claude, monkeypatch, tmp_path):
     """The fake manager is held while the stopped task is checked: without the hold it could answer, and the same
-    loop iteration ingest its requeue (the task READY again), before the assertions ran (review 1.10.1 F4)."""
+    loop iteration ingest its requeue (the task READY again), before the assertions ran."""
     release = tmp_path / "release-diagnosis"
     monkeypatch.setenv("FAKE_DIAGNOSIS_HOLD", str(release))
     failing_task(layout, "T")
@@ -88,7 +88,7 @@ def test_exhausted_retries_dispatch_one_manager_diagnosis_not_an_owner_item(layo
         # the diagnosis job reads only: review lane confinement, no ownership, no snapshot
         assert gate.owned_for(tasks.load(layout, "T"), "claude_cli", "diagnosis") == []
         # a replayed escalation (same signature, same level) spends no second diagnosis: dispatch() reuses the
-        # existing record (round-3 review F7 — the caller must be able to tell "already dispatched" apart from
+        # existing record (the caller must be able to tell "already dispatched" apart from
         # "lane unavailable"), it never returns None for one that is in fact already running.
         reused = diagnosis.dispatch(sup, tasks.load(layout, "T"), "verification", "x", recs[0]["diag_signature"], "manager", "I-001")
         assert reused is not None and reused["attempt_id"] == recs[0]["attempt_id"]
@@ -222,7 +222,7 @@ def test_a_diagnosis_launch_does_not_flip_the_blocked_task_to_in_progress(layout
     assert jobs.read(layout, rec["attempt_id"])["phase"] == "DONE"                     # released, then ingested
 
 
-# ------------------------------------------------------------------ §2 checkpoints
+# ------------------------------------------------------------------ 2. checkpoints
 
 def git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
@@ -286,7 +286,7 @@ def test_ignored_paths_are_listed_not_committed_and_pre_since_tasks_are_left_alo
     cp_old = tasks.load(layout, "OLD").model_extra["checkpoint"]
     assert cp_old["status"] == "committed"
     # a task whose only delivered path is git-ignored (not under runs/: that path is dropped before checkpointing
-    # ever sees it, 2.4.0 G4 — this exercises the checkpoint's own git-ignore skip, a separate mechanism)
+    # ever sees it — this exercises the checkpoint's own git-ignore skip, a separate mechanism)
     (layout.root / "ignored_output").mkdir(exist_ok=True)
     ptask(layout, "R", name="ignored_output/R.txt")
     Supervisor(layout, sleep_s=0).once()
@@ -307,7 +307,7 @@ def test_no_git_repository_is_a_recorded_skip(layout):
     assert cp["status"] == "skipped" and "git" in cp["reason"]
 
 
-# ------------------------------------------------------------------ §3 verification as a tracked job
+# ------------------------------------------------------------------ 3. verification as a tracked job
 
 def _pytest_file(layout, name, body):
     (layout.root / name).write_text(body, encoding="utf-8")
@@ -342,7 +342,7 @@ def test_commands_run_in_a_tracked_verify_job_and_pass(layout):
     assert report["tests"][0]["command"] == cmd and report["tests"][0]["exit_code"] == 0
 
 
-def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layout):
+def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layout, fake_claude):
     checked_task(layout, "T", "def test_no():\n    assert False\n")
     run_until(layout, lambda: tasks.load(layout, "T").delivery.verification is not None, timeout=60)
     t = tasks.load(layout, "T")
@@ -351,6 +351,21 @@ def test_a_failing_check_in_the_verify_job_fails_verification_and_escalates(layo
     assert state["counters"]["substance"] == 1 and "T.a1.s1" in state["events"]   # a check failure is "substance"
                                                                                    # (not infra); keyed by the
                                                                                    # delivery attempt, not the verify job
+
+
+def test_a_tracked_verify_failure_s_retry_lane_is_the_delivering_job_s_not_the_verify_job_s(layout, monkeypatch, fake_claude):
+    """A tracked verify job always runs as the `process` adapter (dispatch_verify), whatever lane delivered the
+    work it is checking. `record_outcome` must read `lane` off the delivering job (here `python`, stood in for
+    a model lane the same way test_verification_failure_dispatches_a_revision_despite_its_own_attempt_still_being_open
+    does), not off the verify job that happened to carry the failing Outcome - `process` is in nobody's
+    IMMEDIATE_RETRY_LANES, so reading it off the carrier always loses the retry a model-lane delivery is owed.
+    `fake_claude` keeps a wrongly-escalated run (the bug this pins) from reaching for a real model diagnosis."""
+    monkeypatch.setattr(Supervisor, "IMMEDIATE_RETRY_LANES", ("python",))
+    checked_task(layout, "T", "def test_no():\n    assert False\n")
+    run_until(layout, lambda: tasks.load(layout, "T").delivery.verification is not None, timeout=60)
+    deliveries = [r for r in jobs.for_task(layout, "T") if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
+    assert len(deliveries) == 2                               # the retry the delivering job's own lane is owed
+    assert tasks.load(layout, "T").status == TaskStatus.IN_PROGRESS
 
 
 def test_artifact_only_verification_stays_inline(layout):

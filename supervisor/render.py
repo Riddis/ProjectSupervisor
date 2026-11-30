@@ -21,7 +21,7 @@ from .ui import logtail as logtail_mod
 
 
 def _write(path: Path, lines: list[str]):
-    """Replace `path` with `lines`, in its own line endings — unless that is already its content (R-22): a
+    """Replace `path` with `lines`, in its own line endings — unless that is already its content: a
     projection rebuilt from an unchanged store produces the unchanged text, and `store.rewrite_text` is the one
     primitive the framework already has for "write only when it differs" (migrations use it for the same
     reason). Every render still reads and builds fresh; only the write itself is skipped."""
@@ -117,7 +117,7 @@ def render_tasks(layout: Layout) -> Path:
 
 
 def issue_counts(layout: Layout) -> dict[str, int]:
-    """Open, recovered and resolved counted separately (R-21): a recovered issue — its task completed, but nobody
+    """Open, recovered and resolved counted separately: a recovered issue — its task completed, but nobody
     has made the explicit resolved decision yet — is neither open work nor a closed matter."""
     rows = [store.read(p) for p in layout.issues.glob("*.yaml")]
     return {s: sum(1 for r in rows if r.get("status") == s) for s in ("open", "recovered", "resolved")}
@@ -183,7 +183,7 @@ def render_owner_tasks(layout: Layout) -> Path:
 
 def _tail_log(layout: Layout, n=10) -> list[dict]:
     """The last `n` events, oldest first within that window — STATE.md's own convention, kept distinct from
-    `ui.logtail.tail()`'s newest-first. Seeks from the end instead of reading the whole file (R-23): shares
+    `ui.logtail.tail()`'s newest-first. Seeks from the end instead of reading the whole file: shares
     `logtail_mod`'s byte-offset tail rather than a second implementation of it."""
     if not layout.log.exists():
         return []
@@ -282,7 +282,7 @@ def _stat_entry(root: Path, p: Path) -> str | None:
 
 
 def _core_inputs_fingerprint(layout: Layout) -> str:
-    """Fingerprint of exactly what the five store-backed projections read (R-22): the task store (by identity —
+    """Fingerprint of exactly what the five store-backed projections read: the task store (by identity —
     see below), the issue, decision and inbox directories (stat-only: path, mtime, size, no parse), the
     owner-tasks and gates documents, the event log and project.yaml. Checked against every one of those five
     builders' own reads, so "dirty" here means what it says: nothing any of them touches has moved.
@@ -300,8 +300,8 @@ def _core_inputs_fingerprint(layout: Layout) -> str:
 
     The task store's own share of this is `(id, rev, updated)` per task from `tasks_mod.load_all(layout)`, never
     a second `layout.tasks.glob()` — inside a turn that call is free (the turn's own snapshot), and a second real
-    scan here would be exactly the R-09 regression this project's own `test_r09_turn_snapshot.py` measures: one
-    task-directory scan per idle turn, not two. Deliberately excludes state/runtime/jobs/ (R-23): no projection
+    scan here would be exactly the regression this project's own `test_r09_turn_snapshot.py` measures: one
+    task-directory scan per idle turn, not two. Deliberately excludes state/runtime/jobs/: no projection
     reads a job record, so an archive that grows with finished work must never make this walk — or the turn —
     cost more."""
     entries: list[str] = [f"{t.id}\0{t.rev}\0{t.updated or ''}" for t in tasks_mod.load_all(layout).values()]
@@ -328,7 +328,7 @@ _LAST_CORE_FP_LOCK = threading.Lock()
 def render_all(layout: Layout, *, force: bool = False, **kw) -> list[Path]:
     """Every projection. The five store-backed ones (plus STATE.md's own build) are skipped outright — not
     rebuilt, not opened for a write — while `_core_inputs_fingerprint` has not moved since the last call for this
-    project (R-22): an idle turn costs one stat walk, not nine YAML directory listings and six writes. `force`
+    project: an idle turn costs one stat walk, not nine YAML directory listings and six writes. `force`
     (the `supervisor render` CLI command) always does the full pass, so an explicit "render everything" never
     reports that nothing happened. A plugin projection is never gated by this — only a built-in one; it has no
     external inputs this walk can see."""
@@ -344,7 +344,7 @@ def render_all(layout: Layout, *, force: bool = False, **kw) -> list[Path]:
         out = [p for p in built if p is not None]
         if all(p is not None for p in built):
             # Only remember this fingerprint as "done" when every one of them actually rendered: a view that
-            # failed (R-02 — a half-written YAML record, say) must be retried every call until it recovers, not
+            # failed (a half-written YAML record, say) must be retried every call until it recovers, not
             # cached as settled the moment one of its six siblings happened to succeed next to it.
             with _LAST_CORE_FP_LOCK:
                 _LAST_CORE_FP[key] = fp

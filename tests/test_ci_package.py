@@ -1,6 +1,6 @@
 """tools/ci_package.py: the CI of the plugin packages kept in this repository under packages/<distribution>/
-(2.0.0, decision D2 of the boundary plan's phase 5). Each package is tested against the oldest framework release in
-its manifest's range, the newest *released* framework in that range (2.5.0's M2, deduplicated with the oldest when
+(the one place this framework keeps package source). Each package is tested against the oldest framework release in
+its manifest's range, the newest *released* framework in that range (deduplicated with the oldest when
 the two coincide) and against HEAD; a package's own tag (`<identity>-vX.Y.Z`) is never taken for a framework
 release. The `run` step (wheels, a fresh environment, the installed proof, the suite) runs in CI on a package
 scaffolded there; here, the matrix and the options it reads."""
@@ -85,6 +85,13 @@ def test_a_package_tag_is_never_its_oldest_or_newest_framework(ci, repo):
 
 def test_without_packages_the_matrix_is_empty(ci, repo):
     assert ci.matrix(repo) == {"include": []}
+
+
+def test_a_plugin_package_directory_with_no_project_file_fails_the_listing_rather_than_drops_its_legs(ci, repo):
+    add_package(repo, "alpha", ">=1.2,<2")
+    (repo / "packages" / "supervisor-plugin-broken").mkdir(parents=True)   # no pyproject.toml inside
+    with pytest.raises(SystemExit, match="supervisor-plugin-broken"):
+        ci.packages(repo)
 
 
 def test_the_github_output_carries_the_matrix_and_its_size(ci, repo, monkeypatch, tmp_path):
