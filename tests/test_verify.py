@@ -1229,13 +1229,12 @@ def test_pytest_report_character_spellings_with_an_uppercase_letter_run_through_
 
 def test_a_single_letter_options_own_attached_value_is_refused_if_it_shares_a_refused_letter(layout):
     """The cluster read cannot tell a one-letter option's own value, written in the same token with no `=` and
-    no space (pytest's `-r` report chars, `-k` expression, `-W` filter), from a run of further one-letter flags
-    clustered together - both are just 'one dash followed by two or more letters' to the regex above. So this
-    spelling is decomposed exactly like a true cluster is, and is refused, naming the refused letter, whenever
-    one of its own characters happens to equal one: `-rfE`'s value is `fE`, which contains `e`; `-kverify`'s
-    value is `verify`, which also contains `e`; `-Werror`'s value is `error`, same letter again. Named here
-    rather than left to look merely 'unaffected', since it was found to be exactly the opposite."""
-    assert verify._no_evidence_token(["pytest", "-rfE", "tests"]) == "-e"
+    no space (pytest's `-k` expression, `-W` filter), from a run of further one-letter flags clustered
+    together - both are just 'one dash followed by two or more letters' to the regex above. So this spelling
+    is decomposed exactly like a true cluster is, and is refused, naming the refused letter, whenever one of
+    its own characters, read in its own case, happens to equal a lowercase member of the refused set:
+    `-kverify`'s value is `verify`, which contains `e`; `-Werror`'s value is `error`, same letter again.
+    Named here rather than left to look merely 'unaffected', since it was found to be exactly the opposite."""
     assert verify._no_evidence_token(["pytest", "-kverify", "tests"]) == "-e"
     assert verify._no_evidence_token(["pytest", "-Werror", "tests"]) == "-e"
 
@@ -1244,6 +1243,32 @@ def test_a_single_letter_options_own_attached_value_with_no_refused_letter_is_un
     """Control for the test above: the same attached-value spelling, carrying no letter that is itself refused,
     is not touched - the per-letter test finds nothing in the refused set, exactly as before this read existed."""
     assert verify._no_evidence_token(["pytest", "-kfoo", "tests"]) is None
+
+
+def test_a_single_letter_options_own_attached_value_in_uppercase_is_unaffected(layout):
+    """Before this task's fix, `-rfE`'s value `fE` was case-folded to `fe` and refused as `-e`, because the
+    refused set and the value were compared after both were lowercased - the same regression the module's own
+    full-verification case above now covers. The per-letter test now reads each letter in the case the
+    declaration wrote it, so `-rfE`'s `E` matches no member of the refused set (which is all lowercase), and
+    the option's attached value is unaffected, same as `-kfoo` is for a different reason - no letter of its
+    value, in any case, is itself a refused flag."""
+    assert verify._no_evidence_token(["pytest", "-rfE", "tests"]) is None
+
+
+def test_a_single_letter_options_value_spelled_as_a_separate_argument_still_runs(layout):
+    """Control for the attached-value refusal: spelling the same value as its own, separate argv entry (no
+    `=`, a space instead) is the escape the entry's own clause and Migration note name - `-k verify` and
+    `-W error` are a different token each, never matched by the cluster read, and must still reach pytest and
+    be accepted on the runner's own exit code, driven through the full verification path over a module with
+    one passing test."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    base = _pytest_file(layout, "t_pass_separated_value.py", "def test_verify():\n    assert True\n")
+    for spelling in ("-k verify", "-W error"):
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": f"{base} {spelling}", "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is True, spelling
 
 
 def test_a_clustered_token_with_a_non_letter_character_still_escapes_the_cluster_read(layout):

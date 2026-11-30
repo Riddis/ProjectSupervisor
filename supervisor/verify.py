@@ -389,17 +389,21 @@ def _no_evidence_refusal(argv: list[str]) -> tuple[str, str] | None:
     A single dash followed by two or more letters and nothing else (`-qe`, never a `--` long flag and never one
     carrying its own `=value`) is a cluster of that many one-letter flags rather than one flag of that name - the
     reads above compare it only as a whole and find no match, no matter which of its letters is itself refused.
-    Each letter is tested in turn as its own short flag (`-q`, then `-e`, ...) against the same refused set, and
-    the first one found, as `-<letter>`, is the refused flag - not the cluster token itself - so the refusal
-    names the one flag it actually refused, beside the token that letter was read out of, which is the only
-    spelling of it the command itself carries."""
+    Each letter is tested in turn, in the case the declaration wrote it, as its own short flag (`-q`, then
+    `-e`, ...) against the same refused set - every member of which is lowercase - and the first one found,
+    as `-<letter>`, is the refused flag - not the cluster token itself - so the refusal names the one flag it
+    actually refused, beside the token that letter was read out of, which is the only spelling of it the
+    command itself carries. An uppercase letter matches no lowercase member of the refused set and is not
+    refused by this read: pytest's own `-r` report-character option takes its value in the same token
+    (`-rfE`), and the value's case picks which outcome each letter means, so folding it first would mistake an
+    honest `E` for the refused `-e`."""
     for a in argv[1:]:
         low = a.lower()
         key = low.partition("=")[0] if low.startswith("-") else low
         if key in NO_EVIDENCE_TOKENS:
             return a, a
         if _CLUSTERED_SHORT_FLAGS.match(low):
-            for letter in low[1:]:
+            for letter in a[1:]:
                 if f"-{letter}" in NO_EVIDENCE_TOKENS:
                     return f"-{letter}", a
     return None
