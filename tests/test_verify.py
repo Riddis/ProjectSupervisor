@@ -1110,9 +1110,9 @@ def test_pin_ruff_no_fix_builds_a_valid_argv_for_every_declaration_shape(layout)
 
 
 def test_pin_ruff_no_fix_does_not_double_an_override_already_spelled_before_a_separator(layout):
-    """Control: the existing presence check already scans the whole tail regardless of position, so an override
-    already spelled anywhere in the declaration - including one that already sits before its own separator - is
-    still left alone rather than doubled, and a declaration that already carries both is returned unchanged."""
+    """Control: the presence check scans the tokens before the declaration's own `--` (`argv[4:insert_at]`), so
+    an override already spelled there - before its own separator - is still left alone rather than doubled, and
+    a declaration that already carries both before its separator is returned unchanged."""
     assert verify._pin_ruff_no_fix(["py", "-m", "ruff", "check", "--no-fix", "--", "pkg"]) == \
         ["py", "-m", "ruff", "check", "--no-fix", "--no-fix-only", "--", "pkg"]
 
