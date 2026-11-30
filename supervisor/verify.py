@@ -469,6 +469,25 @@ def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
     return cleaned + [f"--basetemp={(parent / tag).as_posix()}"]
 
 
+def _pin_ruff_no_fix(argv: list[str]) -> list[str]:
+    """ruff's own documented override: a `--no-fix` placed after everything else wins over an earlier `--fix`,
+    over an inline `--config fix=true`, and over a project's own `ruff.toml` or `pyproject.toml` setting
+    `fix = true` - so a declared `ruff check` never rewrites the tree it is pointed at, whatever the project
+    configures. Fixing also gates ruff's `unsafe-fixes` (an additional, no safer than, category of fix that
+    only ever applies once fixing itself is on), so turning fixing off this way needs no second override for it -
+    probed directly, with `unsafe-fixes = true` beside `fix = true` in the project's own configuration: the file
+    came out unchanged either way. Only the `check` subcommand fixes, so only that argv is touched - `ruff format`
+    is untouched, as before - and a declaration that already spells `--no-fix` itself is left alone rather than
+    doubled, which ruff rejects outright as a usage error (exit 2), not a lint finding."""
+    if len(argv) < 4 or argv[1] != "-m":
+        return argv
+    if _basename(argv[2]).lower().removesuffix(".exe") != "ruff" or argv[3].lower() != "check":
+        return argv
+    if any(a.lower() == "--no-fix" for a in argv[4:]):
+        return argv
+    return argv + ["--no-fix"]
+
+
 def _cwd_interpreter(cwd: Path) -> str:
     """The interpreter a command's `cwd` runs under: that directory's own `.venv` if it has one, else
     the supervisor's own — never whatever the declared command's argv[0] spells."""
@@ -508,7 +527,10 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     and PATH it ran with. A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
     `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
-    (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list."""
+    (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list. A `ruff
+    check` command's own fixing is pinned off the same way its basetemp is rewritten for pytest
+    (`_pin_ruff_no_fix`): whatever the project's command line, `ruff.toml` or `pyproject.toml` otherwise say about
+    `fix`, the command re-run here only ever checks."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -565,6 +587,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
         elif _basename(argv[0]).lower().removesuffix(".exe") in ("pytest", "ruff"):
             argv = [interpreter, "-m", _basename(argv[0]).lower().removesuffix(".exe")] + argv[1:]
         argv = _isolate_pytest(argv, root, f"{tag}_{int(time.time())}")
+        argv = _pin_ruff_no_fix(argv)
         basetemp = next((a[len("--basetemp="):] for a in argv if a.startswith("--basetemp=")), None)
         if basetemp:
             scratch_dirs.append(Path(basetemp))
