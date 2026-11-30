@@ -1090,3 +1090,55 @@ def test_a_clustered_short_flag_is_refused_as_no_evidence(layout):
         assert "no-evidence flag" in detail, cluster
         assert "allowed_test_commands" not in detail, cluster
         assert mod.read_bytes() == before, cluster
+
+
+def test_a_cluster_of_honest_short_flags_still_runs_and_is_accepted(layout):
+    """Control: letters that are each honest on their own must not be caught merely for sharing a token with
+    one another. Quiet-plus-no-cache and verbose-plus-no-cache, in both orders, are clusters ruff itself accepts
+    (quiet and verbose cannot be combined at all, by ruff's own argument validation, independently of anything
+    this module checks); each must still reach ruff and still report the real violation, exactly as its bare
+    flags would separately."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    for cluster in ("-qn", "-nq", "-vn", "-nv"):
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": f"ruff check --select F {cluster} pkg",
+                                                 "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, cluster
+        assert any(r.get("exit_code") == 1 for r in outcome.report["tests"]), cluster
+
+
+def test_a_clustered_short_flag_outside_the_refused_set_still_runs_for_the_test_runner(layout):
+    """Control: the same cluster read applies to every allow-listed tool, not only ruff - pytest's own `-qx`
+    (quiet plus exit-on-first-failure) is a cluster of two flags neither of which is refused, and must still run
+    and still be accepted, the way it already was before this change."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_pass_cluster.py", "def test_ok():\n    assert True\n") + " -qx"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+
+
+def test_a_long_flag_beginning_with_a_refused_letter_is_unaffected_by_the_cluster_read(layout):
+    """Control: the cluster read only ever matches a single dash followed by letters and nothing else, never a
+    `--` long flag - `--exit-non-zero-on-fix` begins with the same letter `--exit-zero` is refused for but is a
+    whole different flag, and must not be caught."""
+    assert verify._no_evidence_token(["ruff", "check", "--exit-non-zero-on-fix", "pkg"]) is None
+
+
+def test_a_single_letter_option_taking_a_value_is_unaffected_by_the_cluster_read(layout):
+    """Control: a one-letter option that takes its value as the next argv entry is one token, not a cluster of
+    several flags, and must not be tested letter by letter - pytest's `-k` and ruff's `-o`, each followed by its
+    own value as a separate token, are both untouched."""
+    assert verify._no_evidence_token(["pytest", "-k", "nothing_matches", "tests"]) is None
+    assert verify._no_evidence_token(["ruff", "check", "-o", "out.txt", "pkg"]) is None
+
+
+def test_a_bare_end_of_options_separator_is_unaffected_by_the_cluster_read(layout):
+    """Control beside the existing bare-`-` case: a bare `--` is two characters, not a dash followed by letters,
+    and must not be matched by the cluster read either."""
+    assert verify._no_evidence_token(["ruff", "check", "--", "pkg"]) is None
