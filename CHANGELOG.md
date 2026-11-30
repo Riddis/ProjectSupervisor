@@ -271,7 +271,9 @@ a write scope outside the project root; nothing else about taking this version c
   `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
   a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
   ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`)
-  is refused as evidence outright, and a pytest or `python -m unittest` re-run whose own summary reports no test
+  is refused as evidence outright, in every spelling of either flag — bare, with a value written after an `=`,
+  or, for `-e`, as one letter of a clustered short flag (`-qe`, `-eq`) — and a pytest or `python -m unittest`
+  re-run whose own summary reports no test
   actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
   marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
   code is 0. A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
@@ -314,10 +316,11 @@ a write scope outside the project root; nothing else about taking this version c
   `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
   no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
-  today:** drop the flag, in each spelling named here — the bare flag and the form with a value written after
-  an `=` (`--add-noqa=true`), which does not change the refusal; none of the five is accepted as test evidence
-  from this release on, each for one of two reasons (the first three rewrite files the task's own checks never
-  do; the last two make a failing check impossible to observe). **Migration for a declared command that is a
+  today:** drop the flag, in every spelling named here — the bare flag, the form with a value written after
+  an `=` (`--add-noqa=true`), and, for `-e`, one letter of a clustered short flag (`-qe`, `-eq`) — none of
+  which changes the refusal; none of the five is accepted as test evidence from this release on, each for one
+  of two reasons (the first three rewrite files the task's own checks never do; the last two make a failing
+  check impossible to observe). **Migration for a declared command that is a
   module every test of which skips or is marked an expected failure on the platform the check runs on:** that
   command is refused as evidence from this
   release on, with the same message a clean-exit command that runs nothing at all gets; declare a command that
