@@ -812,7 +812,7 @@ def test_a_declaration_that_already_carries_no_fix_only_is_not_broken_by_a_secon
 
 
 def test_appending_no_fix_only_does_not_turn_more_honest_forms_into_usage_errors(layout):
-    """Beyond `--diff`/`--statistics`/`--output-format=...` (the existing control), probe `--preview`,
+    """Beyond `--statistics`/`--output-format=...` (the existing control), probe `--preview`,
     `--no-cache`, `--isolated`, and a declaration that already carries one or both overrides itself: appending
     the second override must not turn any of these into ruff's own usage error (exit 2)."""
     for n, command in enumerate((
@@ -836,14 +836,14 @@ def test_appending_no_fix_only_does_not_turn_more_honest_forms_into_usage_errors
 
 
 def test_other_honest_ruff_forms_still_exit_on_ruffs_own_judgement(layout):
-    """Appending the override must not turn an honest, already-accepted ruff form into a usage error: `--diff`,
-    `--statistics` and `--output-format=...` beside `--select F` all still run and still exit on what ruff itself
-    found, never on exit code 2 (ruff's own "could not parse" signal for a form it rejects)."""
+    """Appending the override must not turn an honest, already-accepted ruff form into a usage error: `--diff`
+    is not one of these any more (it is refused outright, above) - `--statistics` and `--output-format=...`
+    beside `--select F` still run and still exit on what ruff itself found, never on exit code 2 (ruff's own
+    "could not parse" signal for a form it rejects)."""
     make_task(layout, "T")
     (layout.root / "pkg").mkdir()
     (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
     for n, command in enumerate((
-        "ruff check --select F --diff pkg",
         "ruff check --select F --statistics pkg",
         "ruff check --select F --output-format=concise pkg",
     )):

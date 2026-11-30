@@ -11,7 +11,7 @@ nothing extra. Three entries below carry their own **Migration** note, and none 
 `supervisor migrate` runs or could run — each asks a project to change something it owns itself: how it creates
 a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
 `ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
-project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`,
+project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`/`--diff`,
 `python -m unittest`, a declared test command that is a module every test of which skips or is marked an expected
 failure on the platform it runs on, a task created directly at a status only a delivery or a review can reach, or
 a write scope outside the project root; nothing else about taking this version changes.
@@ -270,7 +270,9 @@ a write scope outside the project root; nothing else about taking this version c
   churn on their own wherever they sit (`__pycache__`, `.pytest_cache`, `.ruff_cache`, `node_modules`, `.git`,
   `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
   a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
-  ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`)
+  ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`),
+  or (ruff's `--diff`) only previews the fixes it could make and so reports nothing about a violation it cannot
+  fix, exiting non-zero only when there is one it can,
   is refused as evidence outright, in every spelling of each flag named here — bare, with a value written after
   an `=`, or, for a short flag (`-e`, or `--help`'s own `-h`), as one letter of a clustered short flag (`-qe`,
   `-eq`, `-sh`) — and a pytest or `python -m unittest`
@@ -329,7 +331,10 @@ a write scope outside the project root; nothing else about taking this version c
   short flag (`-qe`, `-eq`, `-sh`) — none of
   which changes the refusal; none of the five is accepted as test evidence from this release on, each for one
   of two reasons (the first three rewrite files the task's own checks never do; the last two make a failing
-  check impossible to observe). **Migration for a command that writes a one-letter option's own value inside
+  check impossible to observe). **Migration for one that names `ruff check --diff` today:** drop the flag; a
+  declared check in a mode that only previews the fixes it could make is refused as evidence from this release
+  on, because it reports nothing about a finding it could not fix — declare the plain check instead.
+  **Migration for a command that writes a one-letter option's own value inside
   that option's own token, with neither `=` nor a space (`-kverify`, `-Werror`):** a token that is a single dash
   followed only by letters is read letter by letter, so such a value is read as further short flags and the
   command is refused as soon as any letter of it is one of the flags above; spell the value as a separate

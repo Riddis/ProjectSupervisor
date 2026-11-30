@@ -55,12 +55,15 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
 # `--co`, ruff's own `--show-files`, `--show-settings`), without running or checking anything - or (ruff's
 # `--fix`, `--fix-only`, `format`, `--add-noqa`) rewrites the files it is pointed at instead of only reporting on
 # them, or (ruff's `--exit-zero`, `-e`) makes its own exit code always 0 regardless of what it finds, so a clean
-# exit is no evidence the check even passed. Checked in `permitted()`, so none of these ever reaches a subprocess
-# no matter which allow-list entry would otherwise match. What no token here can catch: a check narrowed by its
-# own configuration until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently
-# empty `--select`) - a legitimate narrowing and a neutered one share no flag a list could single out.
+# exit is no evidence the check even passed, or (ruff's `--diff`) only previews the fixes it could make and exits
+# non-zero only when there is a fixable finding, so a violation it cannot fix is neither reported nor counted -
+# the same "checks nothing" harm as an always-0 exit, reached through a mode rather than a flag that disables
+# reporting outright. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
+# allow-list entry would otherwise match. What no token here can catch: a check narrowed by its own configuration
+# until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently empty `--select`)
+# - a legitimate narrowing and a neutered one share no flag a list could single out.
 NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
-                      "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings"}
+                      "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff"}
 # Tool-managed trees the repo-wide scan prunes at ANY depth, however deeply a project nests one: a cache
 # regenerates itself, and a git object store or a virtual environment churns on its own, wherever either sits -
 # none of that is ever evidence about what an agent wrote, and pruning only the root copy would let a *nested*
