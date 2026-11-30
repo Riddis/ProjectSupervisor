@@ -87,12 +87,14 @@ def _user_sid() -> str:
 
 
 def _icacls_principal() -> str:
-    """The account `icacls` grants to: `DOMAIN\\name` when the environment carries USERDOMAIN, the
-    bare name otherwise (icacls accepts both) - a process job's filtered environment may drop
-    USERDOMAIN without dropping USERNAME."""
+    """The account `icacls` grants to: `DOMAIN\\name` when the environment carries both USERDOMAIN
+    and USERNAME, the bare name when only USERNAME is present, and the current user's SID - which
+    needs neither - when a process job's filtered environment carries neither (`icacls` accepts a
+    SID principal written as `*<SID>`, and `_user_sid()` reads it from `whoami /user`, not from the
+    environment)."""
     name = os.environ.get("USERNAME")
     if not name:
-        pytest.skip("USERNAME is not set in this environment")
+        return f"*{_user_sid()}"
     domain = os.environ.get("USERDOMAIN")
     return f"{domain}\\{name}" if domain else name
 
