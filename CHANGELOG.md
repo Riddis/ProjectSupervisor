@@ -12,7 +12,7 @@ nothing extra. Three entries below carry their own **Migration** note, and none 
 a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
 `ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
 project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`/`--diff`/`--stdin-filename`,
-a `ruff check` command whose own path argument is a bare `-`,
+a declared command whose own argument is a bare `-`,
 `python -m unittest`, a declared test command that is a module every test of which skips or is marked an expected
 failure on the platform it runs on, a task created directly at a status only a delivery or a review can reach, or
 a write scope outside the project root; nothing else about taking this version changes.
@@ -348,7 +348,7 @@ a write scope outside the project root; nothing else about taking this version c
   check impossible to observe). **Migration for one that names `ruff check --diff` today:** drop the flag; a
   declared check in a mode that only previews the fixes it could make is refused as evidence from this release
   on, because it reports nothing about a finding it could not fix — declare the plain check instead.
-  **Migration for one that names `ruff check --stdin-filename` today, or whose own path argument is a bare
+  **Migration for one that names `ruff check --stdin-filename` today, or whose own argument is a bare
   `-`:** name the file or directory to check as an ordinary path argument instead; a declared check whose input
   is read from the stream rather than from the path it names is refused as evidence from this release on, since
   verification gives a re-run command no input of its own.
