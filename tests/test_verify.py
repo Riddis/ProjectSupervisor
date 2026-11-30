@@ -1096,19 +1096,20 @@ def test_a_cluster_of_honest_short_flags_still_runs_and_is_accepted(layout):
     """Control: letters that are each honest on their own must not be caught merely for sharing a token with
     one another. Quiet-plus-no-cache and verbose-plus-no-cache, in both orders, are clusters ruff itself accepts
     (quiet and verbose cannot be combined at all, by ruff's own argument validation, independently of anything
-    this module checks); each must still reach ruff and still report the real violation, exactly as its bare
-    flags would separately."""
+    this module checks); each must still reach ruff and, on a clean package with nothing for `--select F` to
+    find, be accepted as evidence - a declared exit code of 0 matching the real one, `outcome.ok is True`, not
+    merely a mismatch that happens to prove the command reached ruff at all."""
     make_task(layout, "T")
     task = tasks.load(layout, "T")
     (layout.root / "pkg").mkdir()
-    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    (layout.root / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
     for cluster in ("-qn", "-nq", "-vn", "-nv"):
         outcome = verify.verify(layout, task, [],
                                 declared_tests=[{"command": f"ruff check --select F {cluster} pkg",
                                                  "exit_code": 0}],
                                 require_tests=True)
-        assert outcome.ok is False, cluster
-        assert any(r.get("exit_code") == 1 for r in outcome.report["tests"]), cluster
+        assert outcome.ok is True, cluster
+        assert any(r.get("exit_code") == 0 for r in outcome.report["tests"]), cluster
 
 
 def test_a_clustered_short_flag_outside_the_refused_set_still_runs_for_the_test_runner(layout):
