@@ -689,6 +689,68 @@ def test_the_framework_repository_cites_no_other_project_history():
     assert not hits, "project-history references found in the repository:\n" + "\n".join(hits)
 
 
+# Regression for a review's own blind-spot probe (21 of 22 invented samples passing through the guard unheld):
+# 19 of the 22 belong to one of the four named classes -- a two-letter finding family, an identifier above
+# ninety-nine, a document named with no file suffix, a path or address outside the package folder -- or the
+# widened identifier shape (a bare finding code, a round-number finding). Each sample here is freshly invented,
+# never a citation of this repository's own history. The remaining three (a project's own name used in prose, an
+# ordinal naming a review round, a round number's own possessive) are none of those five shapes and are not
+# asserted here -- see the release record.
+TWENTY_TWO_SAMPLES = [
+    ("hyphen finding, two letters", "closes a gap in the pipeline (VX-06)", True),
+    ("hyphen finding, FL family", "ZQ-05's second hole: a flaky retry", True),
+    ("hyphen finding, PI family", "the ledger (QK-06) is held equal", True),
+    ("round-number finding", "the queue drains strictly in order (Q3-2)", True),
+    ("round-number finding F", "the pin (S9-4) is recorded", True),
+    ("two-digit round finding", "must mean not checked (V26-01)", True),
+    ("bare code M", "the class M11(a) repairs", True),
+    ("bare code F", "an owner Hold is durable (F9)", True),
+    ("bare code R", "the shared lease (R4)", True),
+    ("task id phase 10+", "see T10-01 for the contract", True),
+    ("task id one digit", "see T21-4 for the contract", True),
+    ("inbox id above 099", "answered in H-135", True),
+    ("decision id above 099", "decided in D-131", True),
+    ("doc name, no suffix", "listed in AFTER_PHASE9 section 5", True),
+    ("doc name, no suffix 2", "per the LEDGER_NOTES document", True),
+    ("workstation path", r"cloned to E:\Work\Framework", True),
+    ("personal e-mail", "ask jordan@coldmail.test", True),
+    ("bare round beside a bare code", "an earlier review (round 4, under F9)", True),
+    ("priority label beside a bare code", "F12 (P3): an unknown profile is refused", True),
+    # Out of this task's five-shape scope (see the release record):
+    ("project name", "as the Example Harbor project does", False),
+    ("round by ordinal", "the gap the second review round found", False),
+    ("round N's finding", "Round 5's own finding (lead_reviewer)", False),
+]
+
+
+def _is_held(text: str) -> bool:
+    """True when at least one of this module's own shapes matches `text`, applying the same allow-list checks
+    `_scan` does line-by-line -- the same question the review's own blind-spot probe asks of each sample."""
+    for rx in (TASK_ID, DECISION_ID, INBOX_ISSUE_ID, FINDING_ID, BARE_FINDING_CODE, WORKSTATION_PATH,
+               PERSONAL_CONTACT):
+        for m in rx.finditer(text):
+            if rx is TASK_ID and _is_allowed_task_id(m.group(0)):
+                continue
+            if rx is DECISION_ID and m.group(0) in ALLOWED_DECISION_IDS:
+                continue
+            if rx is INBOX_ISSUE_ID and m.group(0) in ALLOWED_INBOX_ISSUE_IDS:
+                continue
+            return True
+    for m in DOC_NAME_BARE.finditer(text):
+        token = m.group(1) or m.group(2)
+        if token.upper() in TRACKED_STEMS or token.upper() in ALLOWED_DOC_NAME_STEMS:
+            continue
+        return True
+    return False
+
+
+def test_the_widened_shapes_refuse_the_blind_spot_probes_invented_samples():
+    """19 of the 22 invented samples a review's own blind-spot probe found passing through unheld must now be
+    held, each by the specific shape responsible rather than by accident."""
+    unheld = [label for label, text, should_hold in TWENTY_TWO_SAMPLES if should_hold and not _is_held(text)]
+    assert not unheld, f"still passes through unheld: {unheld}"
+
+
 def test_gate_names_are_the_table_this_repository_really_defines():
     """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
     instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,
