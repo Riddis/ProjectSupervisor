@@ -1173,3 +1173,28 @@ def test_a_bare_end_of_options_separator_is_unaffected_by_the_cluster_read(layou
     """Control beside the existing bare-`-` case: a bare `--` is two characters, not a dash followed by letters,
     and must not be matched by the cluster read either."""
     assert verify._no_evidence_token(["ruff", "check", "--", "pkg"]) is None
+
+
+def test_a_refusal_read_out_of_a_cluster_names_the_token_it_was_read_from(layout):
+    """The refusal message names the one flag it refused, which for a cluster is a letter and not a token the
+    operator wrote: read against `-qe` it says `-e`, and read against a one-letter option whose value sits in
+    the same token it says `-e` again, for a command that visibly carries no such flag. The message must name
+    both - the refused flag and the token that letter was read out of - so the refusal can be acted on from the
+    message alone, for a true cluster and for the attached-value spelling the same read decomposes."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    for flag, token, command in (("-e", "-qe", "ruff check --select F -qe pkg"),
+                                 ("-e", "-eq", "ruff check --select F -eq pkg"),
+                                 ("-h", "-sh", "ruff check --select F -sh pkg"),
+                                 ("-e", "-Werror", "pytest -Werror tests"),
+                                 ("-e", "-kverify", "pytest -kverify tests")):
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        errors = " ".join(str(r.get("error", "")) for r in outcome.report["tests"])
+        assert "no-evidence flag" in errors, command
+        assert flag in errors, command
+        assert token in errors, command          # the message's own text, never merely the echoed command
+        assert "allowed_test_commands" not in errors, command
