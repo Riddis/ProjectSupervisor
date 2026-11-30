@@ -282,9 +282,9 @@ a write scope outside the project root; nothing else about taking this version c
   re-run whose own summary reports no test
   actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
   marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
-  code is 0. A bare `-` as a declared `ruff check`'s own path argument is ruff's other spelling of the same
-  "read from standard input" shape, with no path named at all, and is refused the same way and for the same
-  reason. Every declared command's own child process is now given an explicit, empty standard input
+  code is 0. A bare `-` as a declared command's own argument — ruff's own spelling of the same "read from
+  standard input" shape, with no path named at all — is refused the same way and for the same reason, for every
+  tool the allow-list admits. Every declared command's own child process is now given an explicit, empty standard input
   (`subprocess.DEVNULL`) rather than whatever this process's own happens to be, so a command re-run under
   verification can no longer inherit an open terminal and block on it until its own timeout; probed against one
   honest declaration of each of this framework's own three default allow-listed runners (`pytest`,
