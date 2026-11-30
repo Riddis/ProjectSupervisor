@@ -276,7 +276,7 @@ a write scope outside the project root; nothing else about taking this version c
   fix, exiting non-zero only when there is one it can, or (ruff's `--stdin-filename`) reads the code to check
   from standard input and only names the path afterward — and this re-run gives it no input of its own, so the
   check lints nothing and reports nothing about the file it names —
-  is refused as evidence outright, in every spelling of each flag named here — bare, with a value written after
+  is refused as evidence outright, in each spelling named here — bare, with a value written after
   an `=`, or, for a short flag (`-e`, or `--help`'s own `-h`), as one letter of a clustered short flag (`-qe`,
   `-eq`, `-sh`) — and a pytest or `python -m unittest`
   re-run whose own summary reports no test
