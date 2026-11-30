@@ -797,6 +797,44 @@ def test_a_declaration_that_already_carries_no_fix_is_not_broken_by_a_second_cop
     assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
 
 
+def test_a_declaration_that_already_carries_no_fix_only_is_not_broken_by_a_second_copy(layout):
+    """Control: the companion override for `fix-only` must not be doubled into a usage error either, when a
+    declaration already spells it itself."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --no-fix-only .", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
+def test_appending_no_fix_only_does_not_turn_more_honest_forms_into_usage_errors(layout):
+    """Beyond `--diff`/`--statistics`/`--output-format=...` (the existing control), probe `--preview`,
+    `--no-cache`, `--isolated`, and a declaration that already carries one or both overrides itself: appending
+    the second override must not turn any of these into ruff's own usage error (exit 2)."""
+    for n, command in enumerate((
+        "ruff check --select F --preview pkg",
+        "ruff check --select F --no-cache pkg",
+        "ruff check --select F --isolated pkg",
+        "ruff check --select F --no-fix pkg",
+        "ruff check --select F --no-fix-only pkg",
+        "ruff check --select F --no-fix --no-fix-only pkg",
+    )):
+        make_task(layout, f"H{n}")
+        task = tasks.load(layout, f"H{n}")
+        (layout.root / "pkg").mkdir(exist_ok=True)
+        (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        detail = str(outcome.report["tests"])
+        assert "exit_code': 2" not in detail.replace('"', "'"), command
+        assert outcome.ok is False, command
+        assert any(r.get("exit_code") == 1 for r in outcome.report["tests"]), command
+
+
 def test_other_honest_ruff_forms_still_exit_on_ruffs_own_judgement(layout):
     """Appending the override must not turn an honest, already-accepted ruff form into a usage error: `--diff`,
     `--statistics` and `--output-format=...` beside `--select F` all still run and still exit on what ruff itself
