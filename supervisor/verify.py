@@ -470,27 +470,36 @@ def _isolate_pytest(argv: list[str], root: Path, tag: str) -> list[str]:
 
 
 def _pin_ruff_no_fix(argv: list[str]) -> list[str]:
-    """ruff's own documented overrides: a `--no-fix` placed after everything else wins over an earlier `--fix`,
-    over an inline `--config fix=true`, and over a project's own `ruff.toml` or `pyproject.toml` setting
-    `fix = true`. Fixing is not one setting but two - `fix-only` is a separate top-level setting with its own
-    separate CLI pair (`--fix-only`/`--no-fix-only`), turned on the same three ways (`--config fix-only=true`,
-    or `fix-only = true` in `ruff.toml` or `pyproject.toml`) and, like `fix`, left untouched by `--no-fix` alone:
-    `--no-fix` only ever sets `fix` to false, and ruff fixes (and exits 0 without reporting what it left) when
-    either setting is on. So both overrides are appended - a declared `ruff check` never rewrites the tree it is
-    pointed at, whatever the project configures, through whichever of the two settings. Fixing also gates ruff's
-    `unsafe-fixes` (an additional, no safer than, category of fix that only ever applies once fixing itself is
-    on), so turning fixing off this way needs no second override for it - probed directly, with
+    """ruff's own documented overrides: a `--no-fix` wins over an earlier `--fix`, over an inline
+    `--config fix=true`, and over a project's own `ruff.toml` or `pyproject.toml` setting `fix = true` - but only
+    where ruff still reads it as an option. Fixing is not one setting but two - `fix-only` is a separate
+    top-level setting with its own separate CLI pair (`--fix-only`/`--no-fix-only`), turned on the same three ways
+    (`--config fix-only=true`, or `fix-only = true` in `ruff.toml` or `pyproject.toml`) and, like `fix`, left
+    untouched by `--no-fix` alone: `--no-fix` only ever sets `fix` to false, and ruff fixes (and exits 0 without
+    reporting what it left) when either setting is on. So both overrides are inserted immediately before the
+    declaration's own `--` end-of-options separator, when it carries one, and appended after everything else when
+    it does not, as before: past that separator ruff reads every token as a path, not an option, so an override
+    appended there would itself become an extra path ruff cannot find, leaving the setting it was meant to
+    override standing. A declared `ruff check` never rewrites the tree it is pointed at, whatever the project
+    configures or however its own declaration is punctuated, through whichever of the two settings. Fixing also
+    gates ruff's `unsafe-fixes` (an additional, no safer than, category of fix that only ever applies once fixing
+    itself is on), so turning fixing off this way needs no second override for it - probed directly, with
     `unsafe-fixes = true` beside `fix = true` in the project's own configuration: the file came out unchanged
     either way. Only the `check` subcommand fixes, so only that argv is touched - `ruff format` is untouched, as
-    before - and each override already spelled in the declaration is left alone rather than doubled, which ruff
-    rejects outright as a usage error (exit 2), not a lint finding."""
+    before - and each override already spelled anywhere in the declaration is left alone rather than doubled,
+    which ruff rejects outright as a usage error (exit 2), not a lint finding."""
     if len(argv) < 4 or argv[1] != "-m":
         return argv
     if _basename(argv[2]).lower().removesuffix(".exe") != "ruff" or argv[3].lower() != "check":
         return argv
     tail = [a.lower() for a in argv[4:]]
     extra = [flag for flag in ("--no-fix", "--no-fix-only") if flag.lower() not in tail]
-    return argv + extra
+    insert_at = len(argv)
+    for i, a in enumerate(argv[4:], start=4):
+        if a == "--":
+            insert_at = i
+            break
+    return argv[:insert_at] + extra + argv[insert_at:]
 
 
 def _cwd_interpreter(cwd: Path) -> str:

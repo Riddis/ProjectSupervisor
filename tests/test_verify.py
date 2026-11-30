@@ -1014,3 +1014,43 @@ def test_the_separator_form_without_any_configuration_still_fails_honestly_with_
     assert "exit_code': 1" in detail.replace('"', "'")
     assert "Failed to lint" not in detail
     assert "--no-fix" not in detail
+
+
+def test_pin_ruff_no_fix_builds_a_valid_argv_for_every_declaration_shape(layout):
+    """The built argv itself, not only the verifier's eventual verdict: the override must land where ruff will
+    still read it as an option, for a declaration whose path comes first, whose path comes last, which carries a
+    separator before a single file, before several paths, or as its own trailing token, and one whose option
+    takes its value as the very token immediately before the insertion point - with everything the declaration
+    itself carries kept in the order it was written."""
+    def pin(*tail):
+        return verify._pin_ruff_no_fix(["py", "-m", "ruff", "check", *tail])
+
+    # path first, no separator: appended after everything else, as before the separator carried a route at all
+    assert pin("pkg", "--select", "F") == \
+        ["py", "-m", "ruff", "check", "pkg", "--select", "F", "--no-fix", "--no-fix-only"]
+    # path last, no separator: still appended after everything else
+    assert pin("--select", "F", "pkg") == \
+        ["py", "-m", "ruff", "check", "--select", "F", "pkg", "--no-fix", "--no-fix-only"]
+    # a separator before a single file
+    assert pin("--select", "F", "--", "pkg/mod.py") == \
+        ["py", "-m", "ruff", "check", "--select", "F", "--no-fix", "--no-fix-only", "--", "pkg/mod.py"]
+    # a separator before several paths
+    assert pin("--select", "F", "--", "pkg/a.py", "pkg/b.py") == \
+        ["py", "-m", "ruff", "check", "--select", "F", "--no-fix", "--no-fix-only", "--", "pkg/a.py", "pkg/b.py"]
+    # the separator is the declaration's own last token
+    assert pin("--select", "F", "pkg", "--") == \
+        ["py", "-m", "ruff", "check", "--select", "F", "pkg", "--no-fix", "--no-fix-only", "--"]
+    # an option taking a value as the token immediately before the insertion point
+    assert pin("--output-format", "concise", "--", "pkg") == \
+        ["py", "-m", "ruff", "check", "--output-format", "concise", "--no-fix", "--no-fix-only", "--", "pkg"]
+
+
+def test_pin_ruff_no_fix_does_not_double_an_override_already_spelled_before_a_separator(layout):
+    """Control: the existing presence check already scans the whole tail regardless of position, so an override
+    already spelled anywhere in the declaration - including one that already sits before its own separator - is
+    still left alone rather than doubled, and a declaration that already carries both is returned unchanged."""
+    assert verify._pin_ruff_no_fix(["py", "-m", "ruff", "check", "--no-fix", "--", "pkg"]) == \
+        ["py", "-m", "ruff", "check", "--no-fix", "--no-fix-only", "--", "pkg"]
+
+    already_both = ["py", "-m", "ruff", "check", "--no-fix", "--no-fix-only", "--", "pkg"]
+    assert verify._pin_ruff_no_fix(already_both) == already_both
