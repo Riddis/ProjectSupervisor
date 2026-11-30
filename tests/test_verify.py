@@ -1132,11 +1132,41 @@ def test_a_long_flag_beginning_with_a_refused_letter_is_unaffected_by_the_cluste
 
 
 def test_a_single_letter_option_taking_a_value_is_unaffected_by_the_cluster_read(layout):
-    """Control: a one-letter option that takes its value as the next argv entry is one token, not a cluster of
+    """Control: a one-letter option whose value is its own, separate argv entry is one token, not a cluster of
     several flags, and must not be tested letter by letter - pytest's `-k` and ruff's `-o`, each followed by its
-    own value as a separate token, are both untouched."""
+    own value as a separate token, are both untouched. This is the only spelling the regex anchor rules out on
+    its own; a one-letter option's value written in the SAME token with no separating `=` is a different case,
+    covered (and named, not claimed unaffected) by the two tests below."""
     assert verify._no_evidence_token(["pytest", "-k", "nothing_matches", "tests"]) is None
     assert verify._no_evidence_token(["ruff", "check", "-o", "out.txt", "pkg"]) is None
+
+
+def test_a_single_letter_options_own_attached_value_is_refused_if_it_shares_a_refused_letter(layout):
+    """The cluster read cannot tell a one-letter option's own value, written in the same token with no `=` and
+    no space (pytest's `-r` report chars, `-k` expression, `-W` filter), from a run of further one-letter flags
+    clustered together - both are just 'one dash followed by two or more letters' to the regex above. So this
+    spelling is decomposed exactly like a true cluster is, and is refused, naming the refused letter, whenever
+    one of its own characters happens to equal one: `-rfE`'s value is `fE`, which contains `e`; `-kverify`'s
+    value is `verify`, which also contains `e`; `-Werror`'s value is `error`, same letter again. Named here
+    rather than left to look merely 'unaffected', since it was found to be exactly the opposite."""
+    assert verify._no_evidence_token(["pytest", "-rfE", "tests"]) == "-e"
+    assert verify._no_evidence_token(["pytest", "-kverify", "tests"]) == "-e"
+    assert verify._no_evidence_token(["pytest", "-Werror", "tests"]) == "-e"
+
+
+def test_a_single_letter_options_own_attached_value_with_no_refused_letter_is_unaffected(layout):
+    """Control for the test above: the same attached-value spelling, carrying no letter that is itself refused,
+    is not touched - the per-letter test finds nothing in the refused set, exactly as before this read existed."""
+    assert verify._no_evidence_token(["pytest", "-kfoo", "tests"]) is None
+
+
+def test_a_clustered_token_with_a_non_letter_character_still_escapes_the_cluster_read(layout):
+    """Named limitation, not fixed here: once a token mixes in any character the regex's `[A-Za-z]` does not
+    match - ruff's own `-n` (no-cache) immediately followed by `-e`'s (`--exit-zero`'s) value with no space and
+    no `=`, `-neoutput.txt`, read by ruff as `-n -e -o utput.txt` - the whole-token, option-name and cluster
+    reads above all miss it, the same way they did before this task's fix existed; the refused letter riding
+    inside is not seen. Only a deliberate spelling reaches this, and it is not this task's to close."""
+    assert verify._no_evidence_token(["ruff", "check", "-neoutput.txt", "pkg"]) is None
 
 
 def test_a_bare_end_of_options_separator_is_unaffected_by_the_cluster_read(layout):
