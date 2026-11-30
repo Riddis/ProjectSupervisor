@@ -362,6 +362,21 @@ a write scope outside the project root; nothing else about taking this version c
   runs at least one test on that platform, or carry that module's criteria as a reviewer's read instead of as a
   declared test.
 
+- **Fixed: a verification record named a declared command's own text, its interpreter, its cwd and its PATH,
+  never what the command actually ran.** A declared `ruff check` whose fixing this release pins off, or a
+  declared test command whose own `--basetemp` this release rewrites, left no trace of either pin on the record
+  once it ran, so telling a pinned command apart from the one it was declared as meant reading this module's own
+  source rather than the record it produced. Each observation in `verification.json`'s own `tests` list now also
+  carries `argv`, the exact list the child process was given, after every pin above: before this entry, one such
+  observation read `{"command": "ruff check --select F pkg", "exit_code": 1, "interpreter": "<python>", "cwd":
+  "<dir>", "path": "<PATH>"}`; after it, the same observation also carries `"argv": ["<python>", "-m", "ruff",
+  "check", "--select", "F", "pkg", "--no-fix", "--no-fix-only"]`, naming both overrides this release appends. A
+  declaration neither pin touches records an `argv` equal to its own parsed tokens, rather than nothing. `argv`
+  is recorded whole and unscreened, the same way `command` already is — both are the declared text (plus, here,
+  whatever this module itself appended), never a tool's own output, so this addition needed no screening the
+  record did not already forgo. No verification behaviour changes: nothing about what passes or fails moves, and
+  every existing key on the observation still carries what it carried before.
+
 - **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
   names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
   reporting no test now does the same for `python -m unittest`, reading its own summary line ("Ran N tests") the
