@@ -1205,6 +1205,28 @@ def test_a_single_letter_option_taking_a_value_is_unaffected_by_the_cluster_read
     assert verify._no_evidence_token(["ruff", "check", "-o", "out.txt", "pkg"]) is None
 
 
+def test_pytest_report_character_spellings_with_an_uppercase_letter_run_through_verification(layout):
+    """Regression: pytest's own `-r` report-character option takes its value in the same token with no `=` and
+    no space, and the value's own letters choose which outcomes to summarise - lowercase and uppercase are
+    different outcomes (`e`/`E`, `x`/`X`), not the same letter spelled two ways. The cluster read decomposes
+    this value exactly as it decomposes a true cluster, but it must test each letter in the case the
+    declaration wrote it: comparing a case-folded copy against a refused set that is all lowercase (`-e`,
+    `-h`) mistakes an uppercase `E` for the lowercase `-e` (`--exit-zero`) that refuses nothing this command
+    carries. `-rfE`, `-rE`, `-rfEX`, `-rfExX`, `-rEf` and `-rfEsxX` are each driven through the full
+    verification path over a module with one passing test and must be accepted on the runner's own exit code,
+    same as the separated spelling and the honest lowercase clusters already are."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    base = _pytest_file(layout, "t_pass_report_chars.py", "def test_ok():\n    assert True\n")
+    for spelling in ("-rfE", "-rE", "-rfEX", "-rfExX", "-rEf", "-rfEsxX",
+                     "-r fE", "-ra", "-rs", "-rfs", "-rxX"):
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": f"{base} {spelling}", "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is True, spelling
+        assert any(r.get("exit_code") == 0 for r in outcome.report["tests"]), spelling
+
+
 def test_a_single_letter_options_own_attached_value_is_refused_if_it_shares_a_refused_letter(layout):
     """The cluster read cannot tell a one-letter option's own value, written in the same token with no `=` and
     no space (pytest's `-r` report chars, `-k` expression, `-W` filter), from a run of further one-letter flags
