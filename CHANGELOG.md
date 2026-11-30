@@ -291,13 +291,16 @@ a write scope outside the project root; nothing else about taking this version c
   `python -m unittest`, `ruff check`), none of which reads its own input from the stream, so none of those three
   is affected — a project's own configured allow-list entry, or its own test code that reads standard input
   under an honest runner declaration, is not probed here and this change reaches it too. A clustered short flag
-  is read letter by letter: a token that is a single dash followed only by
-  letters is tested one letter at a time against the flags refused above, whichever tool the command names, and
-  the refusal names both the letter it refused and the token that letter was read out of. One consequence is
+  is read letter by letter, in the case the declaration wrote it: a token that is a single dash followed only
+  by letters is tested one letter at a time against the flags refused above — `-e` and `-h`, both lowercase —
+  whichever tool the command names, and the refusal names both the letter it refused and the token that letter
+  was read out of; an uppercase letter matches neither and is not refused by this read. One consequence is
   worth stating plainly, because it refuses a command that carries no refused flag of its own: a one-letter
   option whose own value is written inside that same token, with neither `=` nor a space (`-kverify`, `-Werror`),
-  is read the same way, so such a command is refused as soon as any letter of the value happens to be a refused
-  short flag — spell the value as a separate argument (`-k verify`, `-W error`) and the command is unaffected.
+  is read the same way, so such a command is refused as soon as any letter of the value, in the case it was
+  written, is `-e` or `-h` — a report-character spelling such as pytest's own `-rfE` carries no lowercase `e`
+  or `h` and is unaffected — spell the value as a separate argument (`-k verify`, `-W error`) and the command
+  is unaffected regardless of its case.
   A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
   nothing of what it checks — ruff's own `--ignore` of the one code that would fire, an equivalently empty
   `--select`, or a declared path under which ruff finds no file of the language it checks and says so on its own
@@ -351,9 +354,11 @@ a write scope outside the project root; nothing else about taking this version c
   verification gives a re-run command no input of its own.
   **Migration for a command that writes a one-letter option's own value inside
   that option's own token, with neither `=` nor a space (`-kverify`, `-Werror`):** a token that is a single dash
-  followed only by letters is read letter by letter, so such a value is read as further short flags and the
-  command is refused as soon as any letter of it is one of the flags above; spell the value as a separate
-  argument (`-k verify`, `-W error`), which is accepted exactly as before. **Migration for a declared command
+  followed only by letters is read letter by letter, in the case it was written, so such a value is read as
+  further short flags and the command is refused as soon as any letter of it, in that case, is `-e` or `-h`;
+  an uppercase letter matches neither, so a report-character spelling such as pytest's own `-rfE` is unaffected
+  — spell the value as a separate argument (`-k verify`, `-W error`) and the command is accepted exactly as
+  before regardless of its case. **Migration for a declared command
   that is a
   module every test of which skips or is marked an expected failure on the platform the check runs on:** that
   command is refused as evidence from this
