@@ -1078,3 +1078,47 @@ def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
     unknown = {n: where for n, where in cited.items() if n not in headings}
     assert not unknown, ("a `plan §<n>` citation naming a section the plan template does not define: "
                          + repr(unknown) + f"; the template's own sections are {sorted(headings)}")
+
+
+# The package (`supervisor/`) and the packages folder (`packages/`) carried hundreds of review-finding citations
+# -- a hyphenated id and a bare code -- exempted here as debt (`BASELINE`). This release restates every one of
+# them inline instead of leaving it as debt, so the two shapes report nothing in that area at all except the
+# small, named set below that is not a citation to begin with: an SVG path's own "moveto" command, read by the
+# bare-code shape as a letter plus digits (`supervisor/ui/templates/partials/icons.html`'s `d="M14 ..."` paths),
+# and the keyboard refresh key named in a UI comment that does not happen to spell "no F5"/"hit F5"/"press F5"
+# (`supervisor/ui/live.py`, "pressing F5"), the one case `BARE_FINDING_CODE`'s own lookbehind does not already
+# exclude. Neither is baselined out of a trusted list; both are asserted here, by name, so a future rename or
+# restatement of either shrinks this set rather than silently drifting from what `BASELINE` still carries.
+PACKAGE_AREA_FINDING_CODE_EXCEPTIONS = {
+    ("supervisor/ui/live.py", 2, "F5"),
+    ("supervisor/ui/templates/partials/icons.html", 5, "M14"),
+    ("supervisor/ui/templates/partials/icons.html", 6, "M18"),
+    ("supervisor/ui/templates/partials/icons.html", 7, "M5"),
+    ("supervisor/ui/templates/partials/icons.html", 9, "M12"),
+    ("supervisor/ui/templates/partials/icons.html", 11, "M3"),
+    ("supervisor/ui/templates/partials/icons.html", 12, "M4"),
+    ("supervisor/ui/templates/partials/icons.html", 13, "M21"),
+    ("supervisor/ui/templates/partials/icons.html", 16, "M8"),
+    ("supervisor/ui/templates/partials/icons.html", 18, "M20"),
+    ("supervisor/ui/templates/partials/icons.html", 19, "M4"),
+    ("supervisor/ui/templates/partials/icons.html", 20, "M4"),
+    ("supervisor/ui/templates/partials/icons.html", 21, "M9"),
+    ("supervisor/ui/templates/partials/icons.html", 22, "M3"),
+    ("supervisor/ui/templates/partials/icons.html", 23, "M12"),
+    ("supervisor/ui/templates/partials/icons.html", 25, "M12"),
+    ("supervisor/ui/templates/partials/icons.html", 26, "M12"),
+    ("supervisor/ui/templates/partials/icons.html", 26, "M6"),
+}
+
+
+def test_the_package_and_the_packages_folder_carry_no_finding_code_citation():
+    """`supervisor/` and `packages/` restate every review-finding citation -- hyphenated (`FINDING_ID`) or bare
+    (`BARE_FINDING_CODE`) -- inline, rather than carrying it as `BASELINE` debt: scanned here with no baseline
+    exemption at all, so a row deleted from `BASELINE` but left in the source (the restatement half-done) still
+    fails this test even though it no longer fails the debt-tolerant one above. The only matches left standing
+    are `PACKAGE_AREA_FINDING_CODE_EXCEPTIONS`, named above -- not a citation at either site."""
+    hits = [key for key, message in _scan()
+           if (key[0].startswith("supervisor/") or key[0].startswith("packages/"))
+           and (": review-finding id " in message or ": a bare review-finding code " in message)]
+    unexplained = sorted(set(hits) - PACKAGE_AREA_FINDING_CODE_EXCEPTIONS)
+    assert not unexplained, f"a finding-code citation remains in the package or the packages folder: {unexplained}"
