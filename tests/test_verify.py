@@ -404,6 +404,32 @@ def test_ruff_add_noqa_is_refused_and_leaves_the_file_untouched(layout):
     assert mod.read_bytes() == before
 
 
+def test_a_no_evidence_flag_written_with_an_equals_value_is_refused_like_its_bare_form(layout):
+    """A no-evidence flag is matched by its own option name, not by the whole argv token: `--add-noqa=true` is
+    one token, and the token the argv builder keeps is the flag followed by `=` and a value, not the bare flag by
+    itself. Appending a value this way must not let the flag slip past the same refusal its bare spelling gets -
+    for `--add-noqa` itself, for another spelling of the same flag, and for a second flag already in the set."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    for flag, command in (
+        ("--add-noqa", "ruff check --select F --add-noqa=true pkg"),
+        ("--add-noqa", "ruff check --select F --add-noqa=false pkg"),
+        ("--fix", "ruff check --select F --fix=true pkg"),
+    ):
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        detail = str(outcome.report["tests"])
+        assert flag in detail, command
+        assert "no-evidence flag" in detail, command
+        assert mod.read_bytes() == before, command
+
+
 def test_ruff_show_files_and_show_settings_check_nothing_and_are_refused(layout):
     """`--show-files` and `--show-settings` are ruff's own "list what I would run" and "print configuration"
     modes - the same class pytest's `--collect-only` is already refused as - and check nothing about the package
