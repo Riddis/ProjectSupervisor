@@ -368,9 +368,15 @@ def _no_evidence_token(argv: list[str]) -> str | None:
     """The first token (never argv[0], the tool itself) matching `NO_EVIDENCE_TOKENS`, case-insensitively, or
     None. Shared by `permitted()`'s own refusal and by `run_declared_tests()`'s message for it: the allow-list-
     miss message lists every allowed tool, including the one this very token's own command names, which reads
-    as though the command were not recognised at all."""
+    as though the command were not recognised at all.
+    For a token starting with `-`, only the option name before its first `=` is compared - the same split
+    `test_argv` already makes to unquote a value - so a refused flag written with a value attached
+    (`--add-noqa=true`) is matched by its own name and not let through as a different, longer token. A token with
+    no leading `-` (the `format` subcommand) is matched whole, as before."""
     for a in argv[1:]:
-        if a.lower() in NO_EVIDENCE_TOKENS:
+        low = a.lower()
+        key = low.partition("=")[0] if low.startswith("-") else low
+        if key in NO_EVIDENCE_TOKENS:
             return a
     return None
 

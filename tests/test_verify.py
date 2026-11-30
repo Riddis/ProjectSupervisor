@@ -430,6 +430,47 @@ def test_a_no_evidence_flag_written_with_an_equals_value_is_refused_like_its_bar
         assert mod.read_bytes() == before, command
 
 
+def test_an_equals_value_flag_outside_the_refused_set_still_runs_and_is_accepted(layout):
+    """Control: matching the option name before `=` only ever compares against the flags already in the refused
+    set, so an honest `=value` flag that is not one of them still runs and is still accepted - for pytest's own
+    `--maxfail` and for a ruff flag beside the honest `--select`."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_pass_maxfail.py", "def test_ok():\n    assert True\n") + " --maxfail=1"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+
+    (layout.root / "pkg2").mkdir()
+    (layout.root / "pkg2" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --output-format=concise pkg2",
+                                             "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
+def test_the_verifiers_own_pinned_pytest_basetemp_is_unaffected(layout):
+    """Control the reviewer's own note names directly: the verifier rewrites a declared pytest command's own
+    `--basetemp=...` to its own scratch path, a `=value` token the option-name match must not treat as a refused
+    flag merely for carrying a value - `--basetemp` is not, and must not become, a member of the refused set."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = (_pytest_file(layout, "t_pass_basetemp.py", "def test_ok():\n    assert True\n")
+              + " --basetemp=agent_owned_dir")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+    assert any("--basetemp=" in r.get("command", "") for r in outcome.report["tests"])
+
+
+def test_a_bare_dash_token_with_no_equals_is_not_mistaken_for_a_refused_option(layout):
+    """Control: the option-name split only ever acts on a token that starts with `-`, cutting at its first `=`;
+    a bare `-` (no `=`, no option name of its own) must not be matched against the refused set by accident."""
+    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-"]) is None
+
+
 def test_ruff_show_files_and_show_settings_check_nothing_and_are_refused(layout):
     """`--show-files` and `--show-settings` are ruff's own "list what I would run" and "print configuration"
     modes - the same class pytest's `--collect-only` is already refused as - and check nothing about the package
