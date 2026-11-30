@@ -599,3 +599,126 @@ def test_no_evidence_token_refusal_names_the_offending_token(layout):
     detail = str(outcome.report["tests"])
     assert "--fix" in detail
     assert "allowed_test_commands" not in detail
+
+
+def test_an_inline_config_override_that_turns_fixing_on_does_not_pass_as_evidence(layout):
+    """Fixing can be turned on from inside an otherwise honest-looking declaration, with no refused flag anywhere
+    in the argv: ruff's own `--config fix=true` makes `ruff check --select F pkg` remove the unused import it was
+    meant only to report, exit 0, and leave the honest re-check green afterwards - the same harm `--fix` is
+    refused for, reached without that flag ever appearing. The declared check must not be accepted as evidence,
+    and the file it was pointed at must come out byte-identical."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --config fix=true pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before
+
+
+def test_a_project_ruff_toml_that_turns_fixing_on_does_not_pass_as_evidence(layout):
+    """The same harm through the project's own `ruff.toml` rather than the command line: the declared command
+    carries nothing unusual at all, and the configuration alone turns the check into a rewrite."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before
+
+
+def test_a_pyproject_toml_tool_ruff_section_that_turns_fixing_on_does_not_pass_as_evidence(layout):
+    """The third configuration route: `[tool.ruff]` `fix = true` in the project's own `pyproject.toml`, beside an
+    otherwise honest declared check."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pyproject.toml").write_text("[tool.ruff]\nfix = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before
+
+
+def test_the_inline_config_override_through_full_verify_with_a_before_snapshot(layout):
+    """The undeclared-write scan compares a before/after snapshot taken before the declared commands ever run, so
+    it cannot see a rewrite `run_declared_tests` makes once it does run them - only the command's own exit code
+    can catch this. Drives the whole `verify()` path, before-snapshot included, the way the harm was first found,
+    to show the pin holds there too."""
+    make_task(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --config fix=true pkg", "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+
+
+def test_an_honest_ruff_check_select_f_still_runs_and_still_fails_on_an_unused_import(layout):
+    """Control: an honest declaration, no configuration route involved, still runs and still reports the finding
+    it is pointed at - the pin must not turn a real check into a silent pass."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F .", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
+def test_a_declaration_that_already_carries_no_fix_is_not_broken_by_a_second_copy(layout):
+    """Control: appending the override to a declaration that already spells `--no-fix` itself must not duplicate
+    it into something ruff rejects - the honest form the reviewer probed as already closing the harm must keep
+    working exactly as before."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --no-fix .", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert any(r.get("exit_code") == 1 for r in outcome.report["tests"])
+
+
+def test_other_honest_ruff_forms_still_exit_on_ruffs_own_judgement(layout):
+    """Appending the override must not turn an honest, already-accepted ruff form into a usage error: `--diff`,
+    `--statistics` and `--output-format=...` beside `--select F` all still run and still exit on what ruff itself
+    found, never on exit code 2 (ruff's own "could not parse" signal for a form it rejects)."""
+    make_task(layout, "T")
+    (layout.root / "pkg").mkdir()
+    (layout.root / "pkg" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+    for n, command in enumerate((
+        "ruff check --select F --diff pkg",
+        "ruff check --select F --statistics pkg",
+        "ruff check --select F --output-format=concise pkg",
+    )):
+        make_task(layout, f"T{n}")
+        task = tasks.load(layout, f"T{n}")
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        detail = str(outcome.report["tests"])
+        assert "exit_code': 2" not in detail.replace('"', "'"), command
+        assert outcome.ok is False, command
+        assert any(r.get("exit_code") == 1 for r in outcome.report["tests"]), command
