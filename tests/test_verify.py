@@ -1228,4 +1228,38 @@ def test_the_refusal_pair_names_the_flag_and_the_token_it_came_from(layout):
     assert verify._no_evidence_refusal(["pytest", "-Werror", "tests"]) == ("-e", "-Werror")
     assert verify._no_evidence_refusal(["ruff", "check", "--select", "F", "pkg"]) is None
     assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-qe", "pkg"]) == "-e"
+
+
+def test_a_preview_only_diff_does_not_pass_as_evidence_over_an_unfixable_violation(layout):
+    """`--diff` implies fix-only semantics without writing: it previews the fixes ruff could make and exits
+    non-zero only when there is a fixable finding, so an unfixable violation (`F821`, an undefined name, which
+    ruff cannot fix for the obvious reason that it has nothing to rewrite the name into) is neither reported nor
+    counted - the declared check exits 0 and the file is never touched. The mode has no honest use as declared
+    evidence, so it is refused outright the same way the other no-evidence flags are, naming itself in the
+    refusal rather than being let through as an honest form. Control, over the very same package: the plain
+    declared check still fails on ruff's own judgement, so it is the mode hiding the finding and not the
+    violation itself failing to fire."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("def f():\n    return undefined_name\n", encoding="utf-8")
+    before = mod.read_bytes()
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --diff pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    errors = " ".join(str(r.get("error", "")) for r in outcome.report["tests"])
+    assert "no-evidence flag" in errors
+    assert "--diff" in errors
+    assert "allowed_test_commands" not in errors
+    assert mod.read_bytes() == before
+
+    make_task(layout, "H")
+    honest_task = tasks.load(layout, "H")
+    honest = verify.verify(layout, honest_task, [],
+                           declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
+                           require_tests=True)
+    assert honest.ok is False
+    assert any(r.get("exit_code") == 1 for r in honest.report["tests"])
     assert verify._no_evidence_token(["ruff", "check", "--select", "F", "pkg"]) is None
