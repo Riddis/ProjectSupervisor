@@ -367,31 +367,42 @@ def normalise_command(command: str) -> list[str]:
 _CLUSTERED_SHORT_FLAGS = re.compile(r"^-[A-Za-z]{2,}$")
 
 
-def _no_evidence_token(argv: list[str]) -> str | None:
-    """The first refused flag found in `argv[1:]` (never `argv[0]`, the tool itself), or None. Shared by
+def _no_evidence_refusal(argv: list[str]) -> tuple[str, str] | None:
+    """The first refusal in `argv[1:]` (never `argv[0]`, the tool itself) as (the refused flag, the argv token it
+    was read out of), or None. Shared by
     `permitted()`'s own refusal and by `run_declared_tests()`'s message for it: the allow-list-miss message
     lists every allowed tool, including the one this very token's own command names, which reads as though the
     command were not recognised at all.
     For a token starting with `-`, only the option name before its first `=` is compared - the same split
     `test_argv` already makes to unquote a value - so a refused flag written with a value attached
     (`--add-noqa=true`) is matched by its own name and not let through as a different, longer token. A token
-    with no leading `-` (the `format` subcommand) is matched whole, as before.
+    with no leading `-` (the `format` subcommand) is matched whole, as before. For either of those reads the
+    refused flag and the token it was read out of are the same token.
     A single dash followed by two or more letters and nothing else (`-qe`, never a `--` long flag and never one
     carrying its own `=value`) is a cluster of that many one-letter flags rather than one flag of that name - the
     reads above compare it only as a whole and find no match, no matter which of its letters is itself refused.
     Each letter is tested in turn as its own short flag (`-q`, then `-e`, ...) against the same refused set, and
-    the first one found, as `-<letter>`, is what is returned in the cluster's place - not the cluster token
-    itself - so the refusal names the one flag it actually refused."""
+    the first one found, as `-<letter>`, is the refused flag - not the cluster token itself - so the refusal
+    names the one flag it actually refused, beside the token that letter was read out of, which is the only
+    spelling of it the command itself carries."""
     for a in argv[1:]:
         low = a.lower()
         key = low.partition("=")[0] if low.startswith("-") else low
         if key in NO_EVIDENCE_TOKENS:
-            return a
+            return a, a
         if _CLUSTERED_SHORT_FLAGS.match(low):
             for letter in low[1:]:
                 if f"-{letter}" in NO_EVIDENCE_TOKENS:
-                    return f"-{letter}"
+                    return f"-{letter}", a
     return None
+
+
+def _no_evidence_token(argv: list[str]) -> str | None:
+    """The refused flag half of `_no_evidence_refusal` alone - the whole token for every read but the clustered
+    one, which answers the single letter it refused - for a caller that needs no more than whether a refusal
+    exists and which flag it is."""
+    found = _no_evidence_refusal(argv)
+    return found[0] if found is not None else None
 
 
 def permitted(command: str, allowed: list[str]) -> bool:
@@ -577,10 +588,14 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
             ok = False
             continue
         if not permitted(command, allowed):
-            token = _no_evidence_token(argv)
-            if token is not None:
+            refusal = _no_evidence_refusal(argv)
+            if refusal is not None:
+                flag, token = refusal
+                # A cluster is refused for one of its letters, which is a flag the command does not itself
+                # spell: name the token that letter was read out of, or the message points at nothing visible.
+                carried = f"{flag!r}" if token == flag else f"{flag!r}, read as one letter of {token!r}"
                 results.append({"command": command, "exit_code": None,
-                                "error": f"command carries the no-evidence flag {token!r}, refused before the "
+                                "error": f"command carries the no-evidence flag {carried}, refused before the "
                                          "allow-list is even checked"})
             else:
                 results.append({"command": command, "exit_code": None,

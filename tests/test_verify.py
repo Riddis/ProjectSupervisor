@@ -1198,3 +1198,34 @@ def test_a_refusal_read_out_of_a_cluster_names_the_token_it_was_read_from(layout
         assert flag in errors, command
         assert token in errors, command          # the message's own text, never merely the echoed command
         assert "allowed_test_commands" not in errors, command
+
+
+def test_a_refusal_matched_on_a_whole_token_still_names_that_token_alone(layout):
+    """Control for the message above: where the refused flag IS a token the command spells, nothing is read out
+    of anything, and the message must not say it was - the bare flag, the `=value` spelling and the subcommand
+    each name their own token once, with no cluster reading claimed for them."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    for token, command in (("--fix", "ruff check --fix ."),
+                           ("--add-noqa=true", "ruff check --select F --add-noqa=true pkg"),
+                           ("format", "ruff format .")):
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        errors = " ".join(str(r.get("error", "")) for r in outcome.report["tests"])
+        assert f"no-evidence flag {token!r}," in errors, command
+        assert "one letter of" not in errors, command
+
+
+def test_the_refusal_pair_names_the_flag_and_the_token_it_came_from(layout):
+    """Function-level pin of the two halves: for a whole-token read they are the same token, for a cluster the
+    flag is the refused letter and the token is what the command wrote, and an argv carrying nothing refused
+    answers None - the answer `_no_evidence_token` keeps reporting as the flag alone."""
+    assert verify._no_evidence_refusal(["ruff", "check", "--fix", "."]) == ("--fix", "--fix")
+    assert verify._no_evidence_refusal(["ruff", "check", "--add-noqa=true", "pkg"]) == ("--add-noqa=true",
+                                                                                       "--add-noqa=true")
+    assert verify._no_evidence_refusal(["ruff", "check", "--select", "F", "-qe", "pkg"]) == ("-e", "-qe")
+    assert verify._no_evidence_refusal(["pytest", "-Werror", "tests"]) == ("-e", "-Werror")
+    assert verify._no_evidence_refusal(["ruff", "check", "--select", "F", "pkg"]) is None
+    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-qe", "pkg"]) == "-e"
+    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "pkg"]) is None
