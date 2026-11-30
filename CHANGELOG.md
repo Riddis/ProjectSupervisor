@@ -281,24 +281,42 @@ a write scope outside the project root; nothing else about taking this version c
   form it resembles, a deliberate narrowing or a path that genuinely holds nothing to check, so this refusal does
   not reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
   can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
-  are refused even once `ruff check` itself matches, in every spelling of each flag — including one that writes
-  it with a value attached (`--add-noqa=true`), refused the same as the bare flag, not only the exact spelling
-  named here. A declared `ruff check` itself now runs with its own fixing pinned off — `--no-fix` appended after
+  are refused even once `ruff check` itself matches, in each spelling named here — the bare flag and the form
+  that writes it with a value attached (`--add-noqa=true`), refused the same as the bare flag. A declared
+  `ruff check` itself now runs with its own fixing pinned off — `--no-fix` appended after
   everything else the command already carries — so a project's own `--config fix=true` on the command line, or
   `fix = true` in its `ruff.toml` or `pyproject.toml`, no longer has the re-run rewrite the file the check is
   pointed at instead of only reporting on it; the check still runs and still fails on what it finds, and a
-  declared command that already carries `--no-fix` itself is unaffected. **Migration for a project that relies
+  declared command that already carries `--no-fix` itself is unaffected.
+
+  **What the refusals and the fixing pin promise, and what they do not.** The refused-flag list and the fixing
+  pin are a list of forms, not a property of the tool. A declared `ruff check` is re-run with its own fixing
+  turned off and with the flags named above refused in the spellings named above; what verification then holds
+  is evidence of what that tool's exit code means under the project's own configuration and options, and
+  nothing more. The verifier reads no tool's argument grammar and no tool's configuration schema: a setting in
+  a project's own configuration file, or a spelling of an option this list does not name, can still put a
+  declared check into a mode that rewrites what it checks, or into one that reports nothing, and verification
+  accepts the exit code it is given. Two further limits follow from where these checks sit rather than from the
+  list. The undeclared-write scan runs before the declared commands do, so whatever a declared command itself
+  writes while it is re-run is outside what verification compares — including a write that a legitimate option
+  redirects onto the very file the command was told to check. And where a declared command names its own
+  working directory, the interpreter it is re-run under is that directory's own virtual environment when one
+  exists; that directory belongs to the project, so the interpreter does too, along with anything that runs
+  when it starts. Read every clause above as covering the forms it names.
+
+  **Migration for a project that relies
   on its own configured `fix = true` (command line, `ruff.toml` or `pyproject.toml`) during verification:** the
   re-run declared check no longer applies it; run a separate, explicitly declared fixing step outside
   verification instead. **Migration for an allow-list or a task's own
   `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
   no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
-  today:** drop the flag, in every spelling — a value written after an `=` (`--add-noqa=true`) does not change
-  the refusal; none of the five is accepted as test evidence from this release on, each for one of two
-  reasons (the first three rewrite files the task's own checks never do; the last two make a failing check
-  impossible to observe). **Migration for a declared command that is a module every test of which skips or is
-  marked an expected failure on the platform the check runs on:** that command is refused as evidence from this
+  today:** drop the flag, in each spelling named here — the bare flag and the form with a value written after
+  an `=` (`--add-noqa=true`), which does not change the refusal; none of the five is accepted as test evidence
+  from this release on, each for one of two reasons (the first three rewrite files the task's own checks never
+  do; the last two make a failing check impossible to observe). **Migration for a declared command that is a
+  module every test of which skips or is marked an expected failure on the platform the check runs on:** that
+  command is refused as evidence from this
   release on, with the same message a clean-exit command that runs nothing at all gets; declare a command that
   runs at least one test on that platform, or carry that module's criteria as a reviewer's read instead of as a
   declared test.
