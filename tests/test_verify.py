@@ -817,3 +817,84 @@ def test_other_honest_ruff_forms_still_exit_on_ruffs_own_judgement(layout):
         assert "exit_code': 2" not in detail.replace('"', "'"), command
         assert outcome.ok is False, command
         assert any(r.get("exit_code") == 1 for r in outcome.report["tests"]), command
+
+
+def test_an_inline_config_override_that_turns_fix_only_on_does_not_pass_as_evidence(layout):
+    """ruff's fixing has a second top-level setting, `fix-only` - like `fix`, but it also suppresses ruff's own
+    report of what it left, and it is turned on by its own separate `--config fix-only=true`, not by `fix=true`.
+    On, it makes `ruff check --select F pkg` remove the unused import it was meant only to report, exit 0, and
+    leave the honest re-check green afterwards - the same harm the `fix` setting is pinned for, reached by the
+    sibling setting. Covered in both the bare `ruff check` spelling and the `python -m ruff check` one: neither
+    may pass as evidence, and the file either is declared against must come out byte-identical."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    source = "import os\n\nx = 1\n"
+    for command in (
+        "ruff check --select F --config fix-only=true pkg",
+        "python -m ruff check --select F --config fix-only=true pkg",
+    ):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
+
+
+def test_a_project_ruff_toml_that_turns_fix_only_on_does_not_pass_as_evidence(layout):
+    """The same harm through the project's own `ruff.toml` rather than the command line: the declared command
+    carries nothing unusual at all, and the configuration alone turns the check into a rewrite. Covered in both
+    spellings of the declared command."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix-only = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    source = "import os\n\nx = 1\n"
+    for command in ("ruff check --select F pkg", "python -m ruff check --select F pkg"):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
+
+
+def test_a_pyproject_toml_tool_ruff_section_that_turns_fix_only_on_does_not_pass_as_evidence(layout):
+    """The third configuration route for `fix-only`: `[tool.ruff]` `fix-only = true` in the project's own
+    `pyproject.toml`, beside an otherwise honest declared check, in both spellings of the declared command."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pyproject.toml").write_text("[tool.ruff]\nfix-only = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    source = "import os\n\nx = 1\n"
+    for command in ("ruff check --select F pkg", "python -m ruff check --select F pkg"):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
+
+
+def test_the_inline_fix_only_override_through_full_verify_with_a_before_snapshot(layout):
+    """The undeclared-write scan compares a before/after snapshot taken before the declared commands ever run, so
+    it cannot see a rewrite `run_declared_tests` makes once it does run them - only the command's own exit code
+    can catch this. Drives the whole `verify()` path, before-snapshot included, the way the harm was found, to
+    show the pin holds there too for `fix-only`."""
+    make_task(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F --config fix-only=true pkg",
+                                             "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
