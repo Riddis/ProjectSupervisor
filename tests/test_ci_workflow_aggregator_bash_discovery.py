@@ -56,7 +56,7 @@ def _run_target(path_value: str, basetemp: Path) -> subprocess.CompletedProcess:
     env["PATH"] = path_value
     basetemp.mkdir(parents=True, exist_ok=True)
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--basetemp={basetemp}", TARGET],
+        [sys.executable, "-m", "pytest", "-q", "-rs", "-p", "no:cacheprovider", f"--basetemp={basetemp}", TARGET],
         cwd=str(REPO), env=env, capture_output=True, text=True, timeout=120, check=False,
     )
 
@@ -79,7 +79,10 @@ def test_a_fabricated_non_shell_bash_first_on_path_does_not_fail_the_aggregator_
     assert "failed" not in result.stdout, result.stdout[-2000:]
     assert result.returncode == 0, result.stdout[-2000:]
     if "skipped" in result.stdout:
-        assert str(fake_bash) in result.stdout, "a skip must name the rejected path"
+        # shutil.which resolves the extension from PATHEXT, not the on-disk file's own case
+        # ("bash.CMD", not "bash.cmd") - the comparison must fold case the way Windows paths do.
+        assert os.path.normcase(str(fake_bash)) in os.path.normcase(result.stdout), \
+            "a skip must name the rejected path"
 
 
 def test_a_working_bash_first_on_path_still_gives_all_six_results(tmp_path):

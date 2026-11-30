@@ -86,6 +86,17 @@ def _user_sid() -> str:
     return out.strip().split(",")[-1].strip('"')
 
 
+def _icacls_principal() -> str:
+    """The account `icacls` grants to: `DOMAIN\\name` when the environment carries USERDOMAIN, the
+    bare name otherwise (icacls accepts both) - a process job's filtered environment may drop
+    USERDOMAIN without dropping USERNAME."""
+    name = os.environ.get("USERNAME")
+    if not name:
+        pytest.skip("USERNAME is not set in this environment")
+    domain = os.environ.get("USERDOMAIN")
+    return f"{domain}\\{name}" if domain else name
+
+
 def _set_dacl(path, sddl):
     """Replace a file's or folder's whole DACL (protected: nothing inherited, nothing else kept) with `sddl`."""
     import ctypes
@@ -244,7 +255,7 @@ def test_a_rewrite_keeps_the_windows_acl(tmp_path, protected):
     p = tmp_path / "doc.yaml"
     p.write_bytes(b"a: 1\r\n")
     if protected:
-        user = f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"
+        user = _icacls_principal()
         subprocess.run(["icacls", str(p), "/inheritance:r", "/grant:r", f"{user}:F"], capture_output=True, check=True)
     before = _sddl(p)
     assert ("D:P" in before) == protected
@@ -261,7 +272,7 @@ def test_the_temporary_file_is_private_while_it_holds_the_new_content(tmp_path, 
     p = tmp_path / "private.yaml"
     p.write_bytes(b"secret: old\n")
     if os.name == "nt":
-        user = f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"
+        user = _icacls_principal()
         subprocess.run(["icacls", str(p), "/inheritance:r", "/grant:r", f"{user}:F"], capture_output=True, check=True)
     seen = {}
     real = contract._keep_access
