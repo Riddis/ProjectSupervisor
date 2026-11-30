@@ -77,7 +77,7 @@ def test_chars_per_token_is_a_settings_key_that_reaches_the_computation(tmp_path
         llm_endpoint.ADAPTER.prepare(refused, _task(refused, prompt=code), "T.a1")
 
 
-# ---------------------------------------------------------------- F12 (P3): an unknown profile is refused
+# ---------------------------------------------------------------- an unknown profile is refused
 
 
 def test_prepare_refuses_a_profile_other_than_the_one_this_lane_serves(tmp_path):

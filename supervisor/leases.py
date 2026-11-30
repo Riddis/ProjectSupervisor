@@ -17,12 +17,12 @@ File format (JSON, at `lease.path`, outside every repository):
      "release_requested_at": <epoch> | null, "release_requested_renewed": <epoch> | null}
 
 `release_requested_at` is the window's own start: written once, on the waiter's first refused pass, and never
-pushed forward while the same request stands (F2's idempotence, asserted by
+pushed forward while the same request stands (idempotent, asserted by
 `tests/test_gpu_lease_gate.py::test_repeated_waiting_passes_record_the_release_request_once_and_do_not_restart_the_window`).
 `release_requested_renewed` is the waiter's *latest* ask, refreshed on every pass including repeats; every
 expiry and hand-over-window computation below reads `release_requested_renewed`, not `release_requested_at`, so
 a waiter still asking on every pass is never read as expired just because its first ask has aged past
-`hand_over_timeout_s` (F20). Both fields are written and cleared together; only `release_requested_at` is kept
+`hand_over_timeout_s`. Both fields are written and cleared together; only `release_requested_at` is kept
 around afterwards for the no-restart guarantee.
 """
 from __future__ import annotations
@@ -166,9 +166,9 @@ class ResourceLease:
                 return False                      # free, but another project's turn has not timed out yet
             _write_my_entry(doc, cfg, self._holder, self._pid, self._create_time, live, now)
             # Clear the request on the requester's own take (as before), and also on a non-requester's take once
-            # the window has expired (F8) — a stale request left by a waiter that never came back must not sit on
+            # the window has expired — a stale request left by a waiter that never came back must not sit on
             # disk forever, reported as live by release_requested() and status() until someone takes it by chance.
-            # The expiry read here is the same one release_requested()/status() use (F20): the waiter's latest
+            # The expiry read here is the same one release_requested()/status() use: the waiter's latest
             # ask, not its first.
             if pending == self._holder or (pending and
                     now - float(doc.get("release_requested_renewed") or 0) >= cfg.hand_over_timeout_s):
@@ -180,9 +180,9 @@ class ResourceLease:
             return True
 
     def _record_waiting(self, cfg: LeaseConfig, doc: dict, now: float) -> None:
-        # Every refused pass writes release_requested_renewed (F20: the waiter's latest ask, read by the expiry
+        # Every refused pass writes release_requested_renewed (the waiter's latest ask, read by the expiry
         # checks below), but release_requested_at is set only once, on the first pass, and never pushed forward
-        # while the same request stands — F2's own idempotence guarantee.
+        # while the same request stands — the same idempotence guarantee as above.
         if doc.get("release_requested_by") != self._holder:
             doc["release_requested_by"] = self._holder
             doc["release_requested_label"] = cfg.label
@@ -194,8 +194,8 @@ class ResourceLease:
         """Refresh this process's own entry so it does not go stale while the work it covers continues. Reports
         whether an entry was actually found and refreshed: False when no lease is configured, or when this
         process's own `(holder, pid)` has no matching entry on file — the shape a restarted loop's first tick
-        finds, since the entry still on disk names the pid of the process that launched the job, not this one
-        (F19). A caller that gets False and still needs the resource re-takes it with `acquire()`."""
+        finds, since the entry still on disk names the pid of the process that launched the job, not this one.
+        A caller that gets False and still needs the resource re-takes it with `acquire()`."""
         if self._cfg is None:
             return False
         cfg = self._cfg
@@ -231,7 +231,7 @@ class ResourceLease:
         request whose *latest* ask is older than `hand_over_timeout_s` reads as expired, not as a live ask to
         yield — the waiter has had its window and did not come back for it (its loop stopped, its task
         cancelled). A waiter still asking on every pass keeps `release_requested_renewed` fresh, so a holder
-        whose own job outlives the window is not read as unasked while the other loop is still blocked (F20)."""
+        whose own job outlives the window is not read as unasked while the other loop is still blocked."""
         if self._cfg is None:
             return False
         doc = _read(self._cfg)
@@ -272,7 +272,7 @@ def holder_label(layout: Layout, name: str) -> str | None:
 
 def _reclaim(layout: Layout, name: str) -> bool:
     """Re-establish this process's own entry for a resource this project is still actually holding — a job
-    that never stopped, only the bookkeeping entry `ResourceLease.renew()` could not refresh (F19: a restarted
+    that never stopped, only the bookkeeping entry `ResourceLease.renew()` could not refresh (a restarted
     loop's first tick finds the entry `launch()` wrote under a process that is gone). Internal to the core (the
     same reasoning as `_record_waiting_from_peek` above): not part of the plugin-facing `ResourceLease` handle,
     because unlike `acquire()` a pending hand-over request from another project (`release_requested_by`) never
@@ -306,10 +306,10 @@ def _record_waiting_from_peek(layout: Layout, name: str) -> None:
     (`holder_label`, from `supervisor.gate.lease_blocked`) and so never reaches `ResourceLease._try_take()` — the
     only place this was previously written. Internal to the core (not part of the plugin-facing lease handle);
     a no-op when unconfigured or when nobody else holds it live right now. Every live call refreshes
-    `release_requested_renewed` (F20: the waiter's latest ask, read by the expiry checks in `_try_take()`,
+    `release_requested_renewed` (the waiter's latest ask, read by the expiry checks in `_try_take()`,
     `release_requested()` and `status()`), but `release_requested_at` is written only once, when this project's
     own request is not already on file, so repeated calls while the same hand-over window is open never push the
-    window's own start forward (F2's idempotence)."""
+    window's own start forward (the same idempotence guarantee)."""
     cfg = _lease_config(layout, name)
     if cfg is None:
         return

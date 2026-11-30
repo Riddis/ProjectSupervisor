@@ -1071,10 +1071,11 @@ class _NoChange(Exception):
     pass
 
 
-# The loop's own automatic writers (F11 already keeps both out of a held task's move off BLOCKED in practice -
-# the gate and `_ensure_in_progress` refuse the launch, `diagnosis.ingest` declines before this runs); named here
-# so release stays a question of *which actors may decide to release a Hold*, not a prefix guess at "the owner"
-# (F13) - anyone else moving the task off BLOCKED is a deliberate, non-automatic decision and releases it.
+# The loop's own automatic writers (the gate and `_ensure_in_progress` already refuse the launch, and
+# `diagnosis.ingest` declines before this runs, so a held task's move off BLOCKED never comes from either in
+# practice); named here so release stays a question of *which actors may decide to release a Hold*, not a prefix
+# guess at "the owner" - anyone else moving the task off BLOCKED is a deliberate, non-automatic decision and
+# releases it.
 AUTOMATIC_ACTORS = frozenset({"loop", "escalation"})
 
 
@@ -1098,7 +1099,7 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
             raise TaskError(f"{task_id}: illegal transition {current.value} → {status.value}")
         _record_history(doc, status, actor, note, forced=force)
         if doc.get("held") and actor not in AUTOMATIC_ACTORS:
-            doc["held"] = None    # any actor but the loop's own (F9/F13) releases a Hold on a move off BLOCKED
+            doc["held"] = None    # any actor but the loop's own automatic writers releases a Hold on a move off BLOCKED
         if force:
             doc["forced"] = {"by": actor, "at": store.now_iso(), "to": status.value, "note": note}
     try:

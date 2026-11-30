@@ -52,7 +52,7 @@ def _run(tmp_path, fake_url, sse_lines, **extra):
     return json.loads((tmp_path / "res.json").read_text(encoding="utf-8"))
 
 
-# ---------------------------------------------------------------- F6: a truncated, errored or unterminated stream
+# ---------------------------------------------------------------- a truncated, errored or unterminated stream
 
 
 def test_a_length_truncated_stream_fails_the_attempt_naming_max_tokens(tmp_path, fake):
@@ -88,7 +88,7 @@ def test_a_stream_that_never_sends_done_fails_the_attempt(tmp_path, fake):
     assert not (tmp_path / "out.md").exists()
 
 
-# ---------------------------------------------------------------- F6: a normal stream is unchanged, and now carries raw data
+# ---------------------------------------------------------------- a normal stream is unchanged, and now carries raw data
 
 
 def test_finish_reason_and_usage_are_recorded_in_raw_on_a_normal_stream(tmp_path, fake):

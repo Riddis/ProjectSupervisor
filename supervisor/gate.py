@@ -56,7 +56,7 @@ def holds_resource(layout: Layout, task: Task | None, adapter_name: str, kind: s
 
 
 def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: str) -> str | None:
-    """None when this job's resource work may launch now as far as the machine-wide lease (R4)
+    """None when this job's resource work may launch now as far as the machine-wide lease
     it would take is concerned; else who holds it. The lease itself is `leases.lease_name_for`'s own
     two-case choice between the slot's `"gpu"` and a claim's own configured name — this peek composes the same two
     facts dispatch will later write onto the record (`holds_resource`, `needs.claim_for`), so the peek and the
@@ -64,8 +64,8 @@ def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: st
     peek (`supervisor.leases.holder_label`): the loop takes the lease for real only right before `submit()`
     (`Supervisor.launch`), so a record this refuses stays PREPARED and is retried, exactly as every other gate
     refusal is. This peek is also the only place a loop ever learns another project holds the lease — launch()
-    never reaches acquire() when this refuses — so it is also where the loop must record its own wait (R4's
-    fairness clause, F2): a live foreign holder makes this project's `release_requested_by` its own, through
+    never reaches acquire() when this refuses — so it is also where the loop must record its own wait, by the same
+    fairness clause the lease enforces on every renewal: a live foreign holder makes this project's `release_requested_by` its own, through
     `leases._record_waiting_from_peek()`, so the holder's own processes (its server watchdog) see it and can yield
     early instead of only ever being started on top of."""
     from . import needs as needs_mod
@@ -279,7 +279,7 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
     of one name in the same tick. `role` is the agent role the job
     runs as (a review's reviewer role, say); for a delivery it defaults to the task's owner role. A role configured
     `active: false` is refused here, so a record queued before the owner disabled the role never launches either.
-    A `delivery` whose task is `held` is refused here too (F11), whatever queued it or which lane it is on.
+    A `delivery` whose task is `held` is refused here too, whatever queued it or which lane it is on.
     A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright:
     `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
     this refusal at all means a record it missed, or one dispatched in the gap before that write landed.
@@ -296,9 +296,9 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
         # before the stop; PAUSE and STOP still hold it
         return f"decision is {decision}"
     if kind == "delivery" and task is not None and task.held:
-        # F11: a continuation PREPARED before or during a Hold (requeue() queues it either way, crash-safe) is
-        # never launched while `held` is set - the owner's one explicit stop control, durable on the task itself
-        # (F9), not undone by the loop's own launch the way `_ensure_in_progress` used to. A diagnosis still runs
+        # A continuation PREPARED before or during a Hold (requeue() queues it either way, crash-safe) is
+        # never launched while `held` is set - the owner's one explicit stop control, durable on the task itself,
+        # not undone by the loop's own launch the way `_ensure_in_progress` used to. A diagnosis still runs
         # against a held task (it is how the owner hears the requeue it proposes was declined, diagnosis.py's own
         # `held` read); only the delivery/continuation lane is refused here.
         note = f" ({task.held['note']})" if task.held.get("note") else ""

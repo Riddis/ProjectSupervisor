@@ -722,7 +722,7 @@ class _RefusalGuard(importlib.abc.MetaPathFinder):
 
     def find_spec(self, fullname, path=None, target=None):
         if getattr(discovery.spec_lookup, "active", False):
-            return None                                    # discovery's import-free lookup, not an import (R3-1)
+            return None                                    # discovery's import-free lookup, not an import
         roots = getattr(_importing, "roots", None)
         root = roots[-1] if roots else None
         for name, by_root in list(_refused_modules.items()):
@@ -1016,7 +1016,7 @@ def _load_into(layout: Layout, reg: Registry) -> None:
             reg._commit()
             reg.loaded.append(name)
         except BaseException as exc:                        # noqa: BLE001 - recorded; a required one blocks the loop
-            reg._restore(snapshot)                         # an interrupted setup() keeps nothing either (R2-3)
+            reg._restore(snapshot)                         # an interrupted setup() keeps nothing either
             schema_module = (found.manifest.config.schema.split(":", 1)[0]
                              if found is not None and found.manifest is not None and found.manifest.config else name)
             installed = found.module if found is not None and found.module else name

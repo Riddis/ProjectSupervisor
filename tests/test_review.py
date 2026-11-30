@@ -444,7 +444,7 @@ def test_verification_failure_dispatches_a_revision_despite_its_own_attempt_stil
 
 
 def test_a_deterministic_job_s_failed_verification_is_not_relaunched_automatically(layout):
-    """FL-05's second hole: a deterministic job's own output cannot change on an unchanged rerun, so relaunching
+    """A deterministic job's own output cannot change on an unchanged rerun, so relaunching
     it after a failed verification only repeats the same miss a second time. `python` is a non-model lane by
     default (`IMMEDIATE_RETRY_LANES` is `gate.MODEL_LANES`), so this is the production default, no stand-in."""
     make_task(layout, "T")

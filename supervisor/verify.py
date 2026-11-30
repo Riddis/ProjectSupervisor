@@ -198,7 +198,7 @@ def own_write_checkpoint_explains(layout: Layout, rel: str, before: dict | None,
 
 def _supervisor_wrote(before: dict | None, after: dict | None, edges: set[tuple[str | None, str | None]]) -> bool:
     """True when recorded supervisor writes alone take a path from its snapshot content (`before`; absent counts) to
-    its content now (`after`; absent counts — a supervisor write can delete, not just replace, M11(a)). An agent's
+    its content now (`after`; absent counts — a supervisor write can delete, not just replace). An agent's
     edit anywhere in between breaks the chain, so the change stays its own. A link, a directory, a large-file entry
     or an unreadable one is never this mechanism's to explain, on either side."""
     b, a = before or {}, after or {}

@@ -57,7 +57,7 @@ class _FakeProc:
         return None
 
 
-# ---------------------------------------------------------------- F15 (P3): _health_ok accepts only 2xx
+# ---------------------------------------------------------------- _health_ok accepts only 2xx
 
 
 class _NotFound(BaseHTTPRequestHandler):
@@ -157,7 +157,7 @@ def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_heal
     t.join(timeout=10)
     elapsed = time.time() - asked_at
     assert done.get("why") == "release_requested"
-    # F18: nothing is in flight here - the only activity-file touch is run()'s own, before the
+    # Nothing is in flight here - the only activity-file touch is run()'s own, before the
     # child starts (idle_stop_s's own floor), well before this request lands - so the watchdog must not wait out
     # hand_over_grace_s (the default 3.0s) just because that touch happens to be recent; the bound is one poll
     # (poll_s=0.05), with slack for the thread scheduling this test itself does not control.
@@ -165,8 +165,8 @@ def test_run_stops_on_a_release_request_from_another_project(tmp_path, fake_heal
 
 
 def test_run_does_not_stop_on_an_expired_release_request_left_by_a_waiter_that_never_came_back(tmp_path, fake_health):
-    """F8, the watchdog side: _server.run() checks lease.release_requested() every poll (acquire()'s own first
-    call also walks past the stale request and clears it, F8's fix in leases._try_take()). A request left on
+    """The watchdog side: _server.run() checks lease.release_requested() every poll (acquire()'s own first
+    call also walks past the stale request and clears it, in leases._try_take()). A request left on
     disk by a waiter whose hand_over_timeout_s has already passed before run() even starts must not read as
     live and must not stop the server it is about to start."""
     lease_file = tmp_path / "lease" / "gpu.lease"
@@ -279,7 +279,7 @@ def test_run_finishes_the_in_flight_request_before_yielding_to_a_release_request
     assert plugin.resource_lease(other_lay, "gpu").acquire(wait_s=0) is False   # B's request lands mid-stream
     time.sleep(0.2)                                             # a couple of the watchdog's own polls
     assert psutil.pid_exists(child_pid) and psutil.Process(child_pid).is_running(), (
-        "the watchdog killed the in-flight request's server instead of finishing it (F18): "
+        "the watchdog killed the in-flight request's server instead of finishing it: "
         "the child did not outlive the first poll after the request landed")
     stop_streaming.set()
     w.join(timeout=2)
@@ -289,7 +289,7 @@ def test_run_finishes_the_in_flight_request_before_yielding_to_a_release_request
 
 
 def test_run_does_not_hold_the_cards_past_hand_over_timeout_s_when_the_request_never_goes_quiet(tmp_path, fake_health):
-    """The companion bound (F18's fix shape): a wedged generation that never goes quiet must not hold the lease
+    """The companion bound: a wedged generation that never goes quiet must not hold the lease
     past the request's own `hand_over_timeout_s` - this lane's own rule, "until the request has had the lease
     or hand_over_timeout_s has passed". `hand_over_grace_s` is set far larger than
     `hand_over_timeout_s` here so only the timeout bound, not the grace, can be what stops the server."""
@@ -326,7 +326,7 @@ def test_run_does_not_hold_the_cards_past_hand_over_timeout_s_when_the_request_n
     assert 0.6 <= elapsed < 5.0, elapsed   # held at least the window, but never past it by more than a poll or two
 
 
-# ---------------------------------------------------------------- F5/F14: a hard-killed watchdog leaks no server
+# ---------------------------------------------------------------- a hard-killed watchdog leaks no server
 
 
 def test_a_hard_killed_watchdog_does_not_leave_its_server_running(tmp_path, fake_health):
@@ -363,7 +363,7 @@ def test_a_hard_killed_watchdog_does_not_leave_its_server_running(tmp_path, fake
             assert wd.poll() is None, "watchdog exited before becoming ready"
             time.sleep(0.2)
         assert child_pid, "watchdog never wrote the ready state"
-        assert state.get("create_time") is not None                    # F14's shape: the child's create_time
+        assert state.get("create_time") is not None                    # the child's create_time
         assert state.get("watchdog_pid") is not None                   # ... and the watchdog's own identity
         wd.kill()                                                       # the dirty path: no finally, no cleanup
         wd.wait(timeout=10)
@@ -417,7 +417,7 @@ def _dead_or_why_not(pid: int) -> str:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="zombies are a POSIX-only process state")
 def test_process_alive_reads_a_zombie_as_not_alive():
-    """The production half of F5's same question: `_process_alive()` (used by both the doctor and
+    """The production half of the same question: `_process_alive()` (used by both the doctor and
     `dead_watchdog_with_live_server()`) must not read a zombie - exited, awaiting its parent's reap - as a live
     server, the same gap `_wait_until_dead()` above works around for this file's own stand-in fixture."""
     child = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -437,7 +437,7 @@ def test_process_alive_reads_a_zombie_as_not_alive():
 @pytest.fixture
 def orphaned_server():
     """A real sleeping python stands in for a server the risk list worries about; a real, already-exited
-    python's pid and create_time stand in for the watchdog that used to own it - the exact state F5 names,
+    python's pid and create_time stand in for the watchdog that used to own it - the exact dead-watchdog-live-server state,
     built without going through `run()`'s own OS-level tie (proven above) so the state-based backstop below
     can be tested deterministically, not raced against a Job Object that usually wins in nanoseconds."""
     server = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])

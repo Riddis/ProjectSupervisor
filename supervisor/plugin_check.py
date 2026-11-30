@@ -38,7 +38,7 @@ class Finding:
 
 def run(layout: Layout, name: str) -> list[Finding]:
     """Every check, in CHECKS order, for plugin `name` of the project at `layout`."""
-    with plugins.importing_for(layout):                 # its imports follow this project's approval (R2-2)
+    with plugins.importing_for(layout):                 # its imports follow this project's approval
         return _run(layout, name)
 
 
@@ -61,7 +61,7 @@ def _run(layout: Layout, name: str) -> list[Finding]:
     out["framework"] = Finding("framework", why is None, why or f"{m.framework} includes this framework")
     out["imports"] = _imports(layout, found)
     refusal = plan.refused.get(name) or why
-    if refusal:                                            # no import, no setup, cached module or not (review R2-1)
+    if refusal:                                            # no import, no setup, cached module or not
         for check in ("import_side_effects", "registrations", "idempotent", "config"):
             out[check] = Finding(check, False, f"not run: refused before import: {refusal}")
         return [out[n] for n in CHECKS]
@@ -173,7 +173,7 @@ def _staged(layout: Layout, name: str, m, plan) -> tuple[Counter, str | None, st
     """(what setup() registered, why setup() failed or None, why the config failed or None), against a staging
     registry that is never committed. It stands in for the project's registry for the length of the call, and only on
     this thread (plugins._loading): any other thread keeps the published registry. It holds the
-    declared dependencies' context too (R4)."""
+    declared dependencies' context too."""
     from .plugin import _config
     reg = plugins.Registry(layout)
     slot = (str(layout.root), threading.get_ident())

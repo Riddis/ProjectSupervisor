@@ -178,8 +178,8 @@ def _next_issue_id(layout: Layout) -> str:
 
 def open_issue(layout: Layout, title: str, severity: str, owner_role: str, detail: str,
               resolution_task: str | None = None, signature: str | None = None, grant: int = 0) -> dict:
-    """`grant` (`current_grant`) tags the issue with the continuation/retry grant generation it was opened under
-    (R4): `find_issue` only reuses an issue from the SAME generation, so a fresh grant's own exhaustion never
+    """`grant` (`current_grant`) tags the issue with the continuation/retry grant generation it was opened under:
+    `find_issue` only reuses an issue from the SAME generation, so a fresh grant's own exhaustion never
     reuses one a spent grant already opened."""
     layout.issues.mkdir(parents=True, exist_ok=True)
     with FileLock(layout.state / ".issues.lock", owner="escalation", timeout=5.0):
@@ -201,7 +201,7 @@ def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task
     `recovered` (a task completing marks an issue `recovered`, never `resolved` — that stays this function's
     own, explicit decision) alike; only a terminal `resolved` short-circuits.
 
-    `issue_id` is attacker-reachable text (R3): rejecting the format up front (`I-<digits>`, nothing else) already
+    `issue_id` is attacker-reachable text: rejecting the format up front (`I-<digits>`, nothing else) already
     refuses every separator, `..` traversal and absolute id, because none of those match it. The containment check
     is kept anyway as a second, independent layer, and the loaded record's own `id`/`severity`/`status` fields are
     checked before any write so a contained but wrong-shaped record (not an issue at all) cannot be mistaken for
@@ -249,8 +249,8 @@ def recover_issues_for_task(layout: Layout, task_id: str, attempt_id: str | None
 
 
 def find_issue(layout: Layout, task_id: str, signature: str, grant: int = 0) -> dict | None:
-    """An issue already opened for this task and failure signature under the SAME grant generation (`current_grant`,
-    R4) — so replaying an interrupted escalation (or the same signature arriving twice within one grant) cannot
+    """An issue already opened for this task and failure signature under the SAME grant generation (`current_grant`)
+    — so replaying an interrupted escalation (or the same signature arriving twice within one grant) cannot
     stack duplicate issues on the owner, but the normalized signature of a repeat "continuations_exhausted" failure
     (identical before and after a fresh grant, strictly by text) does not reuse an issue the SPENT grant already
     opened — that would dedupe every later exhaustion away and the sequence could never reach its own diagnosis or
@@ -570,7 +570,7 @@ def reset_retries(layout: Layout, task_id: str, reason: str = "", key: str | Non
 def current_grant(layout: Layout, task_id: str) -> int:
     """The task's current continuation/retry grant generation: 0 until the first reset_retries() grant, then the
     number of genuine grants made so far (`state["resets"]`, itself already replay-safe). An issue or diagnosis
-    tagged with an earlier generation belongs to a spent grant and must never dedupe a later one (R4: `find_issue`,
+    tagged with an earlier generation belongs to a spent grant and must never dedupe a later one (`find_issue`,
     `diagnosis.already`)."""
     return int(_load(layout, task_id).get("resets") or 0)
 
@@ -582,7 +582,7 @@ def grant_continuations(layout: Layout, task_id: str, reason: str) -> None:
     same write `reset_retries` already made, so this function reads it fresh every call instead of trusting a
     caller's "was this a genuinely new grant" flag: calling it unconditionally, every time `reset_retries` runs
     (fresh grant or replay alike), finishes whatever an earlier crash left only partly retired without ever
-    touching a marker the CURRENT generation already created (F2) — each marker is tagged with its own
+    touching a marker the CURRENT generation already created — each marker is tagged with its own
     `continuation_grant` at dispatch (supervisor.loop.Supervisor.requeue/repair_continuations), so "belongs to
     an earlier generation" never depends on when this function happens to run."""
     grant = current_grant(layout, task_id)

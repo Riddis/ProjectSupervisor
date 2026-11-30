@@ -272,7 +272,7 @@ def check_policy(layout: Layout) -> Check:
 
 
 def check_gpu_lease(layout: Layout) -> Check:
-    """`resources.gpu.lease` (R4): unconfigured is fine (every project before this release, and every one that
+    """`resources.gpu.lease`: unconfigured is fine (every project before this release, and every one that
     does not opt in); configured, who holds it now and whether any entry needed pruning."""
     from . import leases
     try:

@@ -491,8 +491,8 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
                                      note=f"{item['id']}: owner re-queued the review (review budget reset)")
             else:
                 if resume == "delivery":
-                    # Called every time regardless of whether this call's own reset_retries() made a fresh grant
-                    # (F2): grant_continuations() is generation-scoped, so a replay only finishes retiring an
+                    # Called every time regardless of whether this call's own reset_retries() made a fresh grant:
+                    # grant_continuations() is generation-scoped, so a replay only finishes retiring an
                     # earlier generation's own markers and never touches one the current chain already created.
                     escalation_mod.grant_continuations(layout, task_id, reason=f"owner REQUEUE ({item['id']})")
                 tasks_mod.set_status(layout, task_id, TaskStatus.READY, actor="owner",

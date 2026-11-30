@@ -377,7 +377,7 @@ def _finding_line(f: dict, responses: dict | None = None) -> str:
 
 
 def _same_digest_superseded_block(same_digest: list[dict]) -> str:
-    """F4: the verdict(s) a contract change superseded for THIS SAME digest, named with the generation and the
+    """The verdict(s) a contract change superseded for THIS SAME digest, named with the generation and the
     fields that moved — `_prior_rounds` never carries these (it groups by digest, and this digest is the one
     now under review), so without this block they would vanish from the packet the instant a judged field
     changed, even though the delivery being re-reviewed is identical."""

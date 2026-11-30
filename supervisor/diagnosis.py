@@ -88,7 +88,7 @@ def _records(layout: Layout, task_id: str) -> list[dict]:
 
 
 def already(layout: Layout, task_id: str, signature: str, level: str, grant: int = 0) -> dict | None:
-    """`grant` (`escalation.current_grant`) excludes a diagnosis dispatched under an earlier grant generation (R4):
+    """`grant` (`escalation.current_grant`) excludes a diagnosis dispatched under an earlier grant generation:
     a repeat failure after a fresh grant must reach its OWN diagnosis, not the one the spent grant already answered.
     A declined requeue (`diag_action == "held"`) is excluded the same way: the owner's Hold answered
     nothing for this (signature, level, grant), so the next identical escalation must reach its own diagnosis too,
@@ -107,7 +107,7 @@ def count_requeues(layout: Layout, task_id: str) -> int:
 def _plan_doc_from_proposal(task: Task, rec: dict, plan_id: str, proposal: Any) -> dict:
     """The envelope `ingest()` hands to `plans.propose()`/`plans.revise()` — `plan_schema`, `id`, `subject` and
     `expected_rev` are the supervisor's own, built from what this diagnosis already knows about the attempt it
-    explains, never trusted from the model (R0); `reason` and `operations` are the diagnosis's own proposal,
+    explains, never trusted from the model; `reason` and `operations` are the diagnosis's own proposal,
     `obj["plan"]`, read as loosely as a malformed one needs to be — neither key present is an empty plan, refused
     on its own merits by `plans.validate()`, never an exception here."""
     proposal = proposal if isinstance(proposal, dict) else {}
@@ -330,7 +330,7 @@ def _attempt_and_parent_for_event(layout, task_id: str, event: str | None) -> tu
 
 def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, level: str = "manager",
              issue_id: str | None = None, grant: int = 0, event: str | None = None) -> dict | None:
-    """The diagnosis job for (task, signature, level) under this grant generation (`grant`, R4): the EXISTING
+    """The diagnosis job for (task, signature, level) under this grant generation (`grant`): the EXISTING
     record when one already matches (a replayed hand-off reuses a transition that is already durable —
     never a fresh dispatch, so a second architect for the same signature and generation is still
     never created), a freshly dispatched one otherwise, or None when the route is disabled, the role's lane is
@@ -386,12 +386,12 @@ def dispatch(supervisor, task: Task, source: str, detail: str, signature: str, l
 def rebuild(layout: Layout, rec: dict) -> Task | None:
     """Task view for a capacity continuation of a diagnosis job — a plan-correction session's own continuation
     (`diag_plan_id` set) rebuilds `_correction_brief()` from the plan still on disk, never the regular `brief()`;
-    a plan that has meanwhile gone (F7, the same unreadable-task window) ends the continuation with no successor,
+    a plan that has meanwhile gone (the same unreadable-task window) ends the continuation with no successor,
     exactly as a task that moved past diagnosis already does below."""
     try:
         task = tasks_mod.load(layout, rec["task_id"])
     except tasks_mod.TaskError:
-        # F7: an unreadable task file ends a continuation or a reroute the same way a task that has moved past
+        # An unreadable task file ends a continuation or a reroute the same way a task that has moved past
         # diagnosis does (below) - both requeue() and _reroute_rebuild() already close the refused/continued
         # record with no successor when this returns None.
         return None
@@ -461,7 +461,7 @@ def route_to_owner(layout: Layout, task: Task, rec: dict, summary: str, question
 def ingest(supervisor, rec: dict, result) -> dict | None:
     """Apply a diagnosis result. Writes the decision on the job record (`diag_action`) first, so a crash between the
     record and the task store replays the same branch and never grants a second requeue. Returns None only when
-    the task file turned unreadable (F7): `loop.ingest()` skips its own `_ensure_in_progress()` guard for this
+    the task file turned unreadable: `loop.ingest()` skips its own `_ensure_in_progress()` guard for this
     kind (both `launch()` and `ingest()`), so this load is the only place that catch would otherwise have run;
     the caller must close the record on None rather than fall through to its own, since this already did."""
     from . import escalation
@@ -535,9 +535,9 @@ def ingest(supervisor, rec: dict, result) -> dict | None:
         def fn(doc):
             doc.setdefault("guidance", []).append({"at": store.now_iso(), "by": role, "text": guidance})
         tasks_mod._update(layout, task.id, fn)
-        # Explicit, replay-safe grant (R4): keyed by this diagnosis job's own attempt id, so a crash between this
+        # Explicit, replay-safe grant: keyed by this diagnosis job's own attempt id, so a crash between this
         # write and the record's own DONE write (ingest() is re-run on the same rec/result) spends the GRANT only
-        # once. grant_continuations() itself is called every time regardless (F2): it is generation-scoped, not
+        # once. grant_continuations() itself is called every time regardless: it is generation-scoped, not
         # gated on `granted`, so a crash between the reset and the retirement, or partway through the retirement
         # loop, is finished on the next replay instead of leaving old markers counted forever against the new grant.
         escalation.reset_retries(layout, task.id, reason=f"requeued by {role} diagnosis", key=rec["attempt_id"])
@@ -562,7 +562,7 @@ def ingest(supervisor, rec: dict, result) -> dict | None:
         return {"action": "defer", "plan": plan["id"]}
     if action == "architect":
         tasks_mod.add_note(layout, task.id, f"{role} diagnosis: design question → architect. {summary[:200]}", actor="escalation")
-        # Carry this diagnosis's OWN grant generation (F4): `already()`/`dispatch` dedupe an architect request by
+        # Carry this diagnosis's OWN grant generation: `already()`/`dispatch` dedupe an architect request by
         # (signature, level, grant), and omitting it here defaulted to 0, which let a generation-1 manager's
         # architect request match the spent generation-0 architect record and wrongly report the lane unavailable.
         nxt = dispatch(supervisor, task, rec.get("diag_source", "diagnosis"), rec.get("diag_detail", "") or summary,
