@@ -274,10 +274,12 @@ project root; nothing else about taking this version changes.
   is refused as evidence outright, and a pytest or `python -m unittest` re-run whose own summary reports no test
   actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
   marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
-  code is 0. A check narrowed by its own configuration until nothing can fire — ruff's own
-  `--ignore` of the one code that would fire, or an equivalently empty `--select` — still passes as evidence
-  exactly as before: no flag list can tell that narrowing apart from an honest one, so this refusal does not
-  reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
+  code is 0. A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
+  nothing of what it checks — ruff's own `--ignore` of the one code that would fire, an equivalently empty
+  `--select`, or a declared path under which ruff finds no file of the language it checks and says so on its own
+  stderr — still passes as evidence exactly as before: no flag list can tell either shape apart from the honest
+  form it resembles, a deliberate narrowing or a path that genuinely holds nothing to check, so this refusal does
+  not reach it. Bare `ruff` (no subcommand) is dropped from the default allow-list — it
   can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
   are refused even once `ruff check` itself matches, in every spelling of each flag — including one that writes
   it with a value attached (`--add-noqa=true`), refused the same as the bare flag, not only the exact spelling
