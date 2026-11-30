@@ -11,7 +11,8 @@ nothing extra. Three entries below carry their own **Migration** note, and none 
 `supervisor migrate` runs or could run — each asks a project to change something it owns itself: how it creates
 a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
 `ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
-project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`/`--diff`,
+project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`/`--diff`/`--stdin-filename`,
+a `ruff check` command whose own path argument is a bare `-`,
 `python -m unittest`, a declared test command that is a module every test of which skips or is marked an expected
 failure on the platform it runs on, a task created directly at a status only a delivery or a review can reach, or
 a write scope outside the project root; nothing else about taking this version changes.
@@ -272,14 +273,25 @@ a write scope outside the project root; nothing else about taking this version c
   a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
   ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`),
   or (ruff's `--diff`) only previews the fixes it could make and so reports nothing about a violation it cannot
-  fix, exiting non-zero only when there is one it can,
+  fix, exiting non-zero only when there is one it can, or (ruff's `--stdin-filename`) reads the code to check
+  from standard input and only names the path afterward — and this re-run gives it no input of its own, so the
+  check lints nothing and reports nothing about the file it names —
   is refused as evidence outright, in every spelling of each flag named here — bare, with a value written after
   an `=`, or, for a short flag (`-e`, or `--help`'s own `-h`), as one letter of a clustered short flag (`-qe`,
   `-eq`, `-sh`) — and a pytest or `python -m unittest`
   re-run whose own summary reports no test
   actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
   marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
-  code is 0. A clustered short flag is read letter by letter: a token that is a single dash followed only by
+  code is 0. A bare `-` as a declared `ruff check`'s own path argument is ruff's other spelling of the same
+  "read from standard input" shape, with no path named at all, and is refused the same way and for the same
+  reason. Every declared command's own child process is now given an explicit, empty standard input
+  (`subprocess.DEVNULL`) rather than whatever this process's own happens to be, so a command re-run under
+  verification can no longer inherit an open terminal and block on it until its own timeout; probed against one
+  honest declaration of each of this framework's own three default allow-listed runners (`pytest`,
+  `python -m unittest`, `ruff check`), none of which reads its own input from the stream, so none of those three
+  is affected — a project's own configured allow-list entry, or its own test code that reads standard input
+  under an honest runner declaration, is not probed here and this change reaches it too. A clustered short flag
+  is read letter by letter: a token that is a single dash followed only by
   letters is tested one letter at a time against the flags refused above, whichever tool the command names, and
   the refusal names both the letter it refused and the token that letter was read out of. One consequence is
   worth stating plainly, because it refuses a command that carries no refused flag of its own: a one-letter
@@ -334,6 +346,10 @@ a write scope outside the project root; nothing else about taking this version c
   check impossible to observe). **Migration for one that names `ruff check --diff` today:** drop the flag; a
   declared check in a mode that only previews the fixes it could make is refused as evidence from this release
   on, because it reports nothing about a finding it could not fix — declare the plain check instead.
+  **Migration for one that names `ruff check --stdin-filename` today, or whose own path argument is a bare
+  `-`:** name the file or directory to check as an ordinary path argument instead; a declared check whose input
+  is read from the stream rather than from the path it names is refused as evidence from this release on, since
+  verification gives a re-run command no input of its own.
   **Migration for a command that writes a one-letter option's own value inside
   that option's own token, with neither `=` nor a space (`-kverify`, `-Werror`):** a token that is a single dash
   followed only by letters is read letter by letter, so such a value is read as further short flags and the

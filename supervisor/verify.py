@@ -58,12 +58,17 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
 # exit is no evidence the check even passed, or (ruff's `--diff`) only previews the fixes it could make and exits
 # non-zero only when there is a fixable finding, so a violation it cannot fix is neither reported nor counted -
 # the same "checks nothing" harm as an always-0 exit, reached through a mode rather than a flag that disables
-# reporting outright. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
+# reporting outright. Or (ruff's `--stdin-filename`, or a bare `-` naming the input itself) reads the code to
+# check from standard input instead of from the path it names, and this module's own re-run gives the child no
+# input of its own, so the check lints an empty stream and reports nothing about the file or package it was
+# pointed at - the same "checks nothing" harm again, reached through where the input comes from rather than
+# through a flag or a mode. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
 # allow-list entry would otherwise match. What no token here can catch: a check narrowed by its own configuration
 # until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently empty `--select`)
 # - a legitimate narrowing and a neutered one share no flag a list could single out.
 NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
-                      "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff"}
+                      "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff",
+                      "--stdin-filename", "-"}
 # Tool-managed trees the repo-wide scan prunes at ANY depth, however deeply a project nests one: a cache
 # regenerates itself, and a git object store or a virtual environment churns on its own, wherever either sits -
 # none of that is ever evidence about what an agent wrote, and pruning only the root copy would let a *nested*
@@ -571,7 +576,9 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list. A `ruff
     check` command's own fixing is pinned off the same way its basetemp is rewritten for pytest
     (`_pin_ruff_no_fix`): whatever the project's command line, `ruff.toml` or `pyproject.toml` otherwise say about
-    `fix` or `fix-only`, the command re-run here only ever checks."""
+    `fix` or `fix-only`, the command re-run here only ever checks. Every child's own stdin is the null device,
+    never this process's: a command that read from the stream would read nothing honest here anyway, and this
+    way a declared command cannot inherit a terminal and block on it until its own timeout."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -639,7 +646,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
         per_command = int(entry.get("timeout_s") or timeout_s) if isinstance(entry, dict) else timeout_s
         try:
             proc = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=min(per_command, remaining),
-                                  env=env)
+                                  env=env, stdin=subprocess.DEVNULL)
             code = proc.returncode
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             results.append({"command": command, "exit_code": None, "error": str(exc)[:300]})

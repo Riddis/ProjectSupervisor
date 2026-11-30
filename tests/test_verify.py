@@ -538,10 +538,20 @@ def test_the_verifiers_own_pinned_pytest_basetemp_is_unaffected(layout):
     assert any("--basetemp=" in r.get("command", "") for r in outcome.report["tests"])
 
 
-def test_a_bare_dash_token_with_no_equals_is_not_mistaken_for_a_refused_option(layout):
+def test_an_honest_short_flag_is_not_mistaken_for_a_refused_option(layout):
     """Control: the option-name split only ever acts on a token that starts with `-`, cutting at its first `=`;
-    a bare `-` (no `=`, no option name of its own) must not be matched against the refused set by accident."""
-    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-"]) is None
+    an honest short flag that carries neither (`-q`) must not be matched against the refused set by accident. A
+    bare `-` is no longer this control's own case - that token is one of ruff's own two spellings for naming
+    standard input as its input, and is refused for the same reason `--stdin-filename` is (below)."""
+    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-q"]) is None
+
+
+def test_a_bare_dash_names_standard_input_and_is_refused_as_no_evidence(layout):
+    """A bare `-` as ruff's own path argument is ruff's other spelling for "read the code to check from standard
+    input", the same shape `--stdin-filename` makes except with no path named at all - reproduced through the
+    full verification path above (both `stdin` shapes, over the same violation, both before this fix and still
+    refused after it); refused the same way here."""
+    assert verify._no_evidence_token(["ruff", "check", "--select", "F", "-"]) == "-"
 
 
 def test_ruff_show_files_and_show_settings_check_nothing_and_are_refused(layout):
@@ -1318,3 +1328,57 @@ def test_the_honest_declaration_over_the_same_stream_reading_package_still_fails
     assert honest.ok is False
     assert any(r.get("exit_code") == 1 for r in honest.report["tests"])
     assert verify._no_evidence_token(["ruff", "check", "--select", "F", "pkg"]) is None
+
+
+@pytest.mark.parametrize("command_kind,expected_exit", (("pytest", 0), ("unittest", 0), ("ruff", 1)))
+def test_making_the_childs_stdin_explicit_does_not_change_an_honest_runners_own_judgement(layout, monkeypatch,
+                                                                                            command_kind,
+                                                                                            expected_exit):
+    """This fix gives every declared command's own child process an explicit, empty stdin
+    (`subprocess.DEVNULL`, `verify.py`'s own default from this commit on) rather than whatever this process's
+    own happens to be - so the inline verification path (which used to inherit) and the process-job path
+    (already `DEVNULL`, `adapters/process.py`) agree, and a declared command can no longer inherit a terminal
+    and block on it. The control has to probe the actual change: this fix's own default (no override here,
+    `DEVNULL` already) against a wrapper that strips `stdin` from the child's own kwargs so the child inherits
+    this process's stdin instead - the shape every declared command ran under before this fix - not a second
+    copy of the same override forced on top of itself, which would hold by construction and prove nothing.
+    Probed against one honest declaration of each allowed runner - pytest, `python -m unittest` and `ruff
+    check` - with each lane's own recorded exit code asserted explicitly against the runner's own judgement (0
+    for pytest and unittest, 1 for ruff over a violation it finds), so a refused or unrun command - whose own
+    recorded `exit_code` is `None` - fails the case instead of comparing equal to itself. No honest declaration
+    of any of these three reads its own input from the stream, so making the child's stdin explicit changes
+    none of their behaviour; a project's own configured allow-list entry, or its own test code that happens to
+    read standard input under an honest declaration, is not probed here and is not covered by that claim."""
+    import subprocess as _subprocess
+
+    real_run = _subprocess.run
+
+    def _inherited_run(argv, **kwargs):
+        kwargs.pop("stdin", None)
+        return real_run(argv, **kwargs)
+
+    if command_kind == "pytest":
+        command = _pytest_file(layout, "t_stdin_probe_pytest.py", "def test_ok():\n    assert True\n")
+    elif command_kind == "unittest":
+        (layout.root / "t_stdin_probe_unittest.py").write_text(
+            "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n"
+            "        self.assertTrue(True)\n",
+            encoding="utf-8")
+        command = f"{sys.executable} -m unittest t_stdin_probe_unittest"
+    else:
+        (layout.root / "pkg_stdin_probe").mkdir()
+        (layout.root / "pkg_stdin_probe" / "mod.py").write_text("import os\n\nx = 1\n", encoding="utf-8")
+        command = "ruff check --select F pkg_stdin_probe"
+
+    results = {}
+    for label, inherited in (("default", False), ("inherited", True)):
+        monkeypatch.setattr(verify.subprocess, "run", _inherited_run if inherited else real_run)
+        make_task(layout, f"R{label}")
+        task = tasks.load(layout, f"R{label}")
+        outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        codes = [r.get("exit_code") for r in outcome.report["tests"]]
+        assert codes == [expected_exit], (command_kind, label, outcome.report["tests"])
+        results[label] = codes
+    monkeypatch.setattr(verify.subprocess, "run", real_run)
+    assert results["default"] == results["inherited"], command_kind
