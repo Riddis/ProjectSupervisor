@@ -342,8 +342,8 @@ def test_an_all_skipped_selection_inside_a_module_with_a_passing_test_is_refused
 def test_an_all_xfailed_pytest_module_is_refused_as_no_evidence(layout):
     """A module every test of which is marked `xfail` and fails as expected exits 0 and reports its own count of
     xfails (`"1 xfailed"`), neither a pass nor a failure - refused with the same message a wholly skipped module
-    gets. Coverage of the boundary the fix already drew (F-3's own literal reading of "passed or failed"), not a
-    behaviour change."""
+    gets. Coverage of a boundary the ran-a-test check already decides this way for, read literally ("passed or
+    failed"), not a behaviour change."""
     make_task(layout, "T")
     task = tasks.load(layout, "T")
     command = _pytest_file(layout, "t_all_xfail.py",
