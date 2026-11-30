@@ -283,11 +283,12 @@ a write scope outside the project root; nothing else about taking this version c
   can format or fix instead of only checking — and `ruff check --fix` / `--fix-only` / `--add-noqa` / `ruff format`
   are refused even once `ruff check` itself matches, in each spelling named here — the bare flag and the form
   that writes it with a value attached (`--add-noqa=true`), refused the same as the bare flag. A declared
-  `ruff check` itself now runs with its own fixing pinned off — `--no-fix` appended after
-  everything else the command already carries — so a project's own `--config fix=true` on the command line, or
-  `fix = true` in its `ruff.toml` or `pyproject.toml`, no longer has the re-run rewrite the file the check is
-  pointed at instead of only reporting on it; the check still runs and still fails on what it finds, and a
-  declared command that already carries `--no-fix` itself is unaffected.
+  `ruff check` itself now runs with fixing pinned off in both of ruff's own fixing settings — `--no-fix` and
+  `--no-fix-only` appended after everything else the command already carries — so a project's own
+  `--config fix=true` or `--config fix-only=true` on the command line, or `fix = true` or `fix-only = true` in
+  its `ruff.toml` or `pyproject.toml`, no longer has the re-run rewrite the file the check is pointed at instead
+  of only reporting on it; the check still runs and still fails on what it finds, and a declared command that
+  already carries either override itself is unaffected.
 
   **What the refusals and the fixing pin promise, and what they do not.** The refused-flag list and the fixing
   pin are a list of forms, not a property of the tool. A declared `ruff check` is re-run with its own fixing
@@ -305,9 +306,9 @@ a write scope outside the project root; nothing else about taking this version c
   when it starts. Read every clause above as covering the forms it names.
 
   **Migration for a project that relies
-  on its own configured `fix = true` (command line, `ruff.toml` or `pyproject.toml`) during verification:** the
-  re-run declared check no longer applies it; run a separate, explicitly declared fixing step outside
-  verification instead. **Migration for an allow-list or a task's own
+  on its own configured `fix = true` or `fix-only = true` (command line, `ruff.toml` or `pyproject.toml`) during
+  verification:** the re-run declared check no longer applies either; run a separate, explicitly declared
+  fixing step outside verification instead. **Migration for an allow-list or a task's own
   `checks`/`tests` that name bare `ruff` today:** spell it `ruff check` (or `python -m ruff check`); the bare form
   no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
