@@ -1032,6 +1032,43 @@ def test_the_separator_form_without_any_configuration_still_fails_honestly_with_
     assert "--no-fix" not in output_tail
 
 
+@pytest.mark.parametrize(
+    "conf,decl",
+    [
+        ("fix = true\n", "ruff check --select F -- --no-fix pkg"),
+        ("fix-only = true\n", "ruff check --select F -- --no-fix-only pkg"),
+        ("fix = true\n", "ruff check --select F -- --no-fix --no-fix-only pkg"),
+        ("fix = true\nfix-only = true\n", "python -m ruff check --select F -- --no-fix --no-fix-only pkg"),
+        ("fix = true\n", "ruff check --select F -- pkg --no-fix"),
+    ],
+    ids=["no-fix-after-separator", "no-fix-only-after-separator", "both-overrides-after-separator",
+         "both-overrides-after-separator-module-spelling", "override-after-a-path-past-the-separator"],
+)
+def test_an_override_spelled_after_the_separator_is_a_path_to_ruff_not_a_present_pin(layout, conf, decl):
+    """The presence check used to scan every token after `check`, including those past the declaration's own
+    `--`, which ruff reads as a path rather than an option: with fixing turned on by the project's own
+    configuration, a declared command that spells either override after its own `--` therefore suppressed the
+    matching pin while ruff never read the spelled-out override as the setting it names, and the finding the
+    pin exists to close was removed and the file rewritten. Asserts the verdict, the tree, and the built argv:
+    both pins must land before the declaration's own separator, never after it."""
+    make_task(layout, "T")
+    (layout.root / "ruff.toml").write_text(conf, encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": decl, "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+    argv = outcome.report["tests"][0]["argv"]
+    sep_index = argv.index("--")
+    assert "--no-fix" in argv[:sep_index] and "--no-fix-only" in argv[:sep_index], argv
+
+
 def test_pin_ruff_no_fix_builds_a_valid_argv_for_every_declaration_shape(layout):
     """The built argv itself, not only the verifier's eventual verdict: the override must land where ruff will
     still read it as an option, for a declaration whose path comes first, whose path comes last, which carries a
