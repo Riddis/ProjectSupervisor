@@ -936,3 +936,81 @@ def test_the_inline_fix_only_override_through_full_verify_with_a_before_snapshot
                             before=before, require_tests=True)
     assert outcome.ok is False
     assert mod.read_bytes() == before_bytes
+
+
+def test_the_double_dash_separator_swallows_the_appended_pin_and_rewrites_the_file(layout):
+    """ruff reads every token after `--` as a path, not an option: the override this module appends
+    unconditionally at the very end of argv lands after the declaration's own `--`, so ruff never reads it as the
+    override it is meant to be. With fixing turned on by the project's own configuration, the declared check
+    removes the finding it was meant only to report, exits 0, and the honest re-check afterwards would be green -
+    the same harm the pin exists to close, reached by a spelling of the declared command rather than a second
+    configuration key. Declared against a package."""
+    make_task(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F -- pkg", "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+
+
+def test_the_double_dash_separator_before_a_single_file_also_swallows_the_pin(layout):
+    """The same shape, declared against one file rather than a package."""
+    make_task(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F -- pkg/mod.py", "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+
+
+def test_a_separator_as_the_declarations_own_last_token_also_swallows_the_pin(layout):
+    """The separator need not precede the path at all: a declaration that gives its path first and ends its own
+    argv with a bare `--` still has the pin appended after that trailing token today, where ruff reads it as yet
+    another path rather than the override it is meant to be."""
+    make_task(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before_bytes = mod.read_bytes()
+    task = tasks.load(layout, "T")
+    before = verify.snapshot(layout, task)
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F pkg --", "exit_code": 0}],
+                            before=before, require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before_bytes
+
+
+def test_the_separator_form_without_any_configuration_still_fails_honestly_with_no_pin_warning(layout):
+    """The other half of the same defect: with no fixing configuration at all, the separator form already failed
+    honestly (ruff finds the real violation), but the appended `--no-fix`/`--no-fix-only` is itself read as a
+    nonexistent path after the `--`, so ruff prints a spurious warning naming the very override meant to stay
+    invisible. The fix must stop the warning without changing the honest exit code."""
+    make_task(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    task = tasks.load(layout, "T")
+    outcome = verify.verify(layout, task, [],
+                            declared_tests=[{"command": "ruff check --select F -- pkg", "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    detail = str(outcome.report["tests"])
+    assert "exit_code': 1" in detail.replace('"', "'")
+    assert "Failed to lint" not in detail
+    assert "--no-fix" not in detail
