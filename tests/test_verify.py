@@ -1054,3 +1054,39 @@ def test_pin_ruff_no_fix_does_not_double_an_override_already_spelled_before_a_se
 
     already_both = ["py", "-m", "ruff", "check", "--no-fix", "--no-fix-only", "--", "pkg"]
     assert verify._pin_ruff_no_fix(already_both) == already_both
+
+
+def test_a_clustered_short_flag_is_refused_as_no_evidence(layout):
+    """A refused flag is a spelling the token check does not see when its own dash carries more than one
+    letter: ruff reads `-qe` as the two independent flags `-q` (quiet) and `-e` (`--exit-zero`) clustered into
+    one token, and the whole-token and option-name-before-`=` reads above both let that token through as an
+    honest form neither of them matches - the check runs, the real violation stands, and the command still
+    exits 0. Each letter of a token shaped one dash followed by two or more letters must be tested on its own
+    against the refused set: both orders of quiet-plus-exit-zero, a cluster whose two letters are both refused
+    (exit-zero plus help, both orders), and silent-plus-help and quiet-plus-help - one honest letter beside one
+    refused - must all be refused, naming the refused flag, reading as a no-evidence refusal rather than an
+    allow-list miss, with the real violation left standing in the file afterwards."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    for flag, cluster in (
+        ("-e", "-qe"),
+        ("-e", "-eq"),
+        ("-e", "-eh"),
+        ("-h", "-he"),
+        ("-h", "-sh"),
+        ("-h", "-qh"),
+    ):
+        command = f"ruff check --select F {cluster} pkg"
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, cluster
+        detail = str(outcome.report["tests"])
+        assert flag in detail, cluster
+        assert "no-evidence flag" in detail, cluster
+        assert "allowed_test_commands" not in detail, cluster
+        assert mod.read_bytes() == before, cluster
