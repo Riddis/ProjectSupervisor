@@ -578,7 +578,11 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     (`_pin_ruff_no_fix`): whatever the project's command line, `ruff.toml` or `pyproject.toml` otherwise say about
     `fix` or `fix-only`, the command re-run here only ever checks. Every child's own stdin is the null device,
     never this process's: a command that read from the stream would read nothing honest here anyway, and this
-    way a declared command cannot inherit a terminal and block on it until its own timeout."""
+    way a declared command cannot inherit a terminal and block on it until its own timeout. The observation also
+    carries `argv`: the exact list `subprocess.run` was given, after every pin above and the interpreter
+    substitution two lines below it - so a declaration this function left alone records an `argv` equal to its
+    own parsed tokens, and one it rewrote records the rewrite, rather than leaving either to be re-derived from
+    this module's own source."""
     allowed = allowed if allowed is not None else list(ALLOWED_TEST_COMMANDS)
     root = Path(root).resolve()
     ok, results = True, []
@@ -661,7 +665,14 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
                             "error": "test runner reported no test run"})
             ok = False
             continue
-        obs = {"command": command, "exit_code": code, "interpreter": argv[0], "cwd": str(cwd), "path": env.get("PATH", "")}
+        # argv is the exact child-process list, after `_isolate_pytest`'s basetemp rewrite and
+        # `_pin_ruff_no_fix`'s overrides above: recorded whole, the same way `command` itself already is,
+        # since both are the declared text (plus, here, a verifier-appended path or flag) rather than a tool's
+        # own output - this route carries nothing a credential scan would need to screen that `command` was not
+        # already carrying unscreened. No bound either, for the same reason `command` has none; only
+        # `output_tail` below, which can hold arbitrary subprocess output, is capped.
+        obs = {"command": command, "exit_code": code, "interpreter": argv[0], "cwd": str(cwd),
+              "path": env.get("PATH", ""), "argv": list(argv)}
         if basetemp:
             obs["basetemp"] = basetemp
         if code != 0:

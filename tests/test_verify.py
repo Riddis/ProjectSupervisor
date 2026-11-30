@@ -1025,7 +1025,11 @@ def test_the_separator_form_without_any_configuration_still_fails_honestly_with_
     detail = str(outcome.report["tests"])
     assert "exit_code': 1" in detail.replace('"', "'")
     assert "Failed to lint" not in detail
-    assert "--no-fix" not in detail
+    # Ruff's own printed text (never the observation's own `argv`, which now legitimately names both overrides
+    # it appended) must not carry the spurious warning naming the override.
+    output_tail = outcome.report["tests"][0].get("output_tail", "")
+    assert "Failed to lint" not in output_tail
+    assert "--no-fix" not in output_tail
 
 
 def test_pin_ruff_no_fix_builds_a_valid_argv_for_every_declaration_shape(layout):
