@@ -12,9 +12,9 @@ nothing extra. Three entries below carry their own **Migration** note, and none 
 a task or scopes one, how its own verification allow-list (or a task's own declared `checks`/`tests`) spells a
 `ruff` or a `unittest` command, or what a declared test command's own run reports. Read those three notes if a
 project's own configuration or task text names bare `ruff`, `ruff check --fix`/`--fix-only`/`--add-noqa`/`--exit-zero`/`-e`,
-`python -m unittest`, a declared test command that is a module every test of which skips on the platform it runs
-on, a task created directly at a status only a delivery or a review can reach, or a write scope outside the
-project root; nothing else about taking this version changes.
+`python -m unittest`, a declared test command that is a module every test of which skips or is marked an expected
+failure on the platform it runs on, a task created directly at a status only a delivery or a review can reach, or
+a write scope outside the project root; nothing else about taking this version changes.
 
 - **Fixed: a worker that reported a structural failure the ordinary budget cannot fix was retried blind, a
   deterministic job's own decided failure was treated as a lost process, and a crash during a job's own
@@ -297,10 +297,11 @@ project root; nothing else about taking this version changes.
   today:** drop the flag, in every spelling — a value written after an `=` (`--add-noqa=true`) does not change
   the refusal; none of the five is accepted as test evidence from this release on, each for one of two
   reasons (the first three rewrite files the task's own checks never do; the last two make a failing check
-  impossible to observe). **Migration for a declared command that is a module every test of which skips on the
-  platform the check runs on:** that command is refused as evidence from this release on, with the same message
-  a clean-exit command that runs nothing at all gets; declare a command that runs at least one test on that
-  platform, or carry that module's criteria as a reviewer's read instead of as a declared test.
+  impossible to observe). **Migration for a declared command that is a module every test of which skips or is
+  marked an expected failure on the platform the check runs on:** that command is refused as evidence from this
+  release on, with the same message a clean-exit command that runs nothing at all gets; declare a command that
+  runs at least one test on that platform, or carry that module's criteria as a reviewer's read instead of as a
+  declared test.
 
 - **Fixed: the no-test-run check now covers `python -m unittest`, not only pytest, and a no-evidence refusal
   names its own flag.** The "did a test actually run" check that already refused a clean-exit pytest command
@@ -311,9 +312,10 @@ project root; nothing else about taking this version changes.
   `verification.allowed_test_commands`" message a command simply missing from the allow-list gets — which used to
   list every allowed tool, including the one the refused command's own argv names. **Migration for an allow-list
   or a task's own `checks`/`tests` that already name `python -m unittest` today:** no change unless the declared
-  discovery itself matches no file, or every test it discovers skips; either case now reports "test runner
-  reported no test run" instead of passing. A declared command already refused for a no-evidence flag now gets a
-  different message naming the flag; no change in which commands are accepted or refused.
+  discovery itself matches no file, or every test it discovers skips or is marked an expected failure; either
+  case now reports "test runner reported no test run" instead of passing. A declared command already refused for
+  a no-evidence flag now gets a different message naming the flag; no change in which commands are accepted or
+  refused.
 
 - **Fixed: a verification no longer reverts another task's accepted, checkpointed work as its own residue.**
   Two tasks running side by side used to trip over each other: one was accepted and its paths committed to git
