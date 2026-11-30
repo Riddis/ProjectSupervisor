@@ -713,52 +713,63 @@ def test_an_inline_config_override_that_turns_fixing_on_does_not_pass_as_evidenc
     in the argv: ruff's own `--config fix=true` makes `ruff check --select F pkg` remove the unused import it was
     meant only to report, exit 0, and leave the honest re-check green afterwards - the same harm `--fix` is
     refused for, reached without that flag ever appearing. The declared check must not be accepted as evidence,
-    and the file it was pointed at must come out byte-identical."""
+    and the file it was pointed at must come out byte-identical. Covered in both spellings of the declared
+    command."""
     make_task(layout, "T")
     task = tasks.load(layout, "T")
     (layout.root / "pkg").mkdir()
     mod = layout.root / "pkg" / "mod.py"
-    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
-    before = mod.read_bytes()
-    outcome = verify.verify(layout, task, [],
-                            declared_tests=[{"command": "ruff check --select F --config fix=true pkg", "exit_code": 0}],
-                            require_tests=True)
-    assert outcome.ok is False
-    assert mod.read_bytes() == before
+    source = "import os\n\nx = 1\n"
+    for command in (
+        "ruff check --select F --config fix=true pkg",
+        "python -m ruff check --select F --config fix=true pkg",
+    ):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
 
 
 def test_a_project_ruff_toml_that_turns_fixing_on_does_not_pass_as_evidence(layout):
     """The same harm through the project's own `ruff.toml` rather than the command line: the declared command
-    carries nothing unusual at all, and the configuration alone turns the check into a rewrite."""
+    carries nothing unusual at all, and the configuration alone turns the check into a rewrite. Covered in both
+    spellings of the declared command."""
     make_task(layout, "T")
     task = tasks.load(layout, "T")
     (layout.root / "ruff.toml").write_text("fix = true\n", encoding="utf-8")
     (layout.root / "pkg").mkdir()
     mod = layout.root / "pkg" / "mod.py"
-    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
-    before = mod.read_bytes()
-    outcome = verify.verify(layout, task, [],
-                            declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
-                            require_tests=True)
-    assert outcome.ok is False
-    assert mod.read_bytes() == before
+    source = "import os\n\nx = 1\n"
+    for command in ("ruff check --select F pkg", "python -m ruff check --select F pkg"):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
 
 
 def test_a_pyproject_toml_tool_ruff_section_that_turns_fixing_on_does_not_pass_as_evidence(layout):
     """The third configuration route: `[tool.ruff]` `fix = true` in the project's own `pyproject.toml`, beside an
-    otherwise honest declared check."""
+    otherwise honest declared check, in both spellings of the declared command."""
     make_task(layout, "T")
     task = tasks.load(layout, "T")
     (layout.root / "pyproject.toml").write_text("[tool.ruff]\nfix = true\n", encoding="utf-8")
     (layout.root / "pkg").mkdir()
     mod = layout.root / "pkg" / "mod.py"
-    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
-    before = mod.read_bytes()
-    outcome = verify.verify(layout, task, [],
-                            declared_tests=[{"command": "ruff check --select F pkg", "exit_code": 0}],
-                            require_tests=True)
-    assert outcome.ok is False
-    assert mod.read_bytes() == before
+    source = "import os\n\nx = 1\n"
+    for command in ("ruff check --select F pkg", "python -m ruff check --select F pkg"):
+        mod.write_text(source, encoding="utf-8")
+        before = mod.read_bytes()
+        outcome = verify.verify(layout, task, [],
+                                declared_tests=[{"command": command, "exit_code": 0}],
+                                require_tests=True)
+        assert outcome.ok is False, command
+        assert mod.read_bytes() == before, command
 
 
 def test_the_inline_config_override_through_full_verify_with_a_before_snapshot(layout):
