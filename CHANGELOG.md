@@ -312,9 +312,8 @@ a write scope outside the project root; nothing else about taking this version c
   one, appended after everything else when it does not — so a project's own
   `--config fix=true` or `--config fix-only=true` on the command line, or `fix = true` or `fix-only = true` in
   its `ruff.toml` or `pyproject.toml`, no longer has the re-run rewrite the file the check is pointed at instead
-  of only reporting on it, whichever way the command's own argv is punctuated; the check still runs and still
-  fails on what it finds, and a declared command that already carries either override itself, anywhere in its
-  own argv, is unaffected.
+  of only reporting on it; the check still runs and still fails on what it finds, and a declared command that
+  already carries either override itself, before its own `--`, is unaffected.
 
   **What the refusals and the fixing pin promise, and what they do not.** The refused-flag list and the fixing
   pin are a list of forms, not a property of the tool. A declared `ruff check` is re-run with its own fixing
