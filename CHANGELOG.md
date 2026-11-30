@@ -271,12 +271,20 @@ a write scope outside the project root; nothing else about taking this version c
   `.venv`, `.idea`, `.vs`) still prune at any depth, including a nested one. A declared command that only reports
   a version, prints help, or lists what it would run or how it is configured (pytest's `--collect-only`/`--co`;
   ruff's `--show-files`, `--show-settings`), or (ruff) exits 0 regardless of what it finds (`--exit-zero`, `-e`)
-  is refused as evidence outright, in every spelling of either flag — bare, with a value written after an `=`,
-  or, for `-e`, as one letter of a clustered short flag (`-qe`, `-eq`) — and a pytest or `python -m unittest`
+  is refused as evidence outright, in every spelling of each flag named here — bare, with a value written after
+  an `=`, or, for a short flag (`-e`, or `--help`'s own `-h`), as one letter of a clustered short flag (`-qe`,
+  `-eq`, `-sh`) — and a pytest or `python -m unittest`
   re-run whose own summary reports no test
   actually run — meaning at least one test that passed or failed, not merely one that was collected, skipped, or
   marked an expected (x)fail/(x)pass, however many of those the summary counts — is refused even where its exit
-  code is 0. A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
+  code is 0. A clustered short flag is read letter by letter: a token that is a single dash followed only by
+  letters is tested one letter at a time against the flags refused above, whichever tool the command names, and
+  the refusal names both the letter it refused and the token that letter was read out of. One consequence is
+  worth stating plainly, because it refuses a command that carries no refused flag of its own: a one-letter
+  option whose own value is written inside that same token, with neither `=` nor a space (`-kverify`, `-Werror`),
+  is read the same way, so such a command is refused as soon as any letter of the value happens to be a refused
+  short flag — spell the value as a separate argument (`-k verify`, `-W error`) and the command is unaffected.
+  A check narrowed by its own configuration until nothing can fire, or pointed at a path that holds
   nothing of what it checks — ruff's own `--ignore` of the one code that would fire, an equivalently empty
   `--select`, or a declared path under which ruff finds no file of the language it checks and says so on its own
   stderr — still passes as evidence exactly as before: no flag list can tell either shape apart from the honest
@@ -317,10 +325,16 @@ a write scope outside the project root; nothing else about taking this version c
   no longer matches `verification.allowed_test_commands`'s default and is refused as evidence from this release
   on. **Migration for one that names `ruff check --fix`, `--fix-only`, `--add-noqa`, `--exit-zero` or `-e`
   today:** drop the flag, in every spelling named here — the bare flag, the form with a value written after
-  an `=` (`--add-noqa=true`), and, for `-e`, one letter of a clustered short flag (`-qe`, `-eq`) — none of
+  an `=` (`--add-noqa=true`), and, for a short flag (`-e`, or `--help`'s own `-h`), one letter of a clustered
+  short flag (`-qe`, `-eq`, `-sh`) — none of
   which changes the refusal; none of the five is accepted as test evidence from this release on, each for one
   of two reasons (the first three rewrite files the task's own checks never do; the last two make a failing
-  check impossible to observe). **Migration for a declared command that is a
+  check impossible to observe). **Migration for a command that writes a one-letter option's own value inside
+  that option's own token, with neither `=` nor a space (`-kverify`, `-Werror`):** a token that is a single dash
+  followed only by letters is read letter by letter, so such a value is read as further short flags and the
+  command is refused as soon as any letter of it is one of the flags above; spell the value as a separate
+  argument (`-k verify`, `-W error`), which is accepted exactly as before. **Migration for a declared command
+  that is a
   module every test of which skips or is marked an expected failure on the platform the check runs on:** that
   command is refused as evidence from this
   release on, with the same message a clean-exit command that runs nothing at all gets; declare a command that
