@@ -1382,3 +1382,67 @@ def test_making_the_childs_stdin_explicit_does_not_change_an_honest_runners_own_
         results[label] = codes
     monkeypatch.setattr(verify.subprocess, "run", real_run)
     assert results["default"] == results["inherited"], command_kind
+
+
+def test_a_modified_lint_declarations_observation_names_every_pin_it_appended(layout):
+    """The observation for a declared `ruff check` records only the declared text, the interpreter, the cwd and
+    the PATH it ran with - never the argv this module actually built for it, so a project's own `ruff.toml`
+    turning fixing on (both of its settings, here) leaves the two overrides that defeated it with no trace in
+    the record at all, even though the declared check still fails honestly and the file stays untouched. The
+    observation's own `command` must stay exactly the declared text (nothing is rewritten in place), and its new
+    `argv` key must carry both overrides actually appended."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "ruff.toml").write_text("fix = true\nfix-only = true\n", encoding="utf-8")
+    (layout.root / "pkg").mkdir()
+    mod = layout.root / "pkg" / "mod.py"
+    mod.write_text("import os\n\nx = 1\n", encoding="utf-8")
+    before = mod.read_bytes()
+    command = "ruff check --select F pkg"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is False
+    assert mod.read_bytes() == before
+    obs = outcome.report["tests"][0]
+    assert obs["command"] == command
+    assert obs["exit_code"] == 1
+    assert "argv" in obs, obs
+    assert "--no-fix" in obs["argv"] and "--no-fix-only" in obs["argv"], obs["argv"]
+
+
+def test_a_modified_test_runners_observation_names_the_basetemp_it_pinned(layout):
+    """Same gap, the test-runner side: the observation already names the verifier's own pinned `--basetemp` in
+    its own `basetemp` key, but the argv it was spliced into was never recorded, so a reader could not tell
+    whether the rewrite actually reached the child's own command line or merely sits beside it as a parallel
+    note. The observation's own `argv` must name the basetemp exactly where the child actually received it."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    command = _pytest_file(layout, "t_pass_argv_basetemp.py", "def test_ok():\n    assert True\n")
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+    obs = outcome.report["tests"][0]
+    assert "basetemp" in obs
+    assert "argv" in obs, obs
+    assert f"--basetemp={obs['basetemp']}" in obs["argv"], obs["argv"]
+
+
+def test_an_unmodified_declarations_observation_names_an_argv_equal_to_it(layout):
+    """Neither `_isolate_pytest` nor `_pin_ruff_no_fix` touches a `python -m unittest` declaration, and the
+    interpreter substitution this module always applies is a no-op when the declaration already names the same
+    interpreter path it would resolve to - so for a declaration this module does not modify at all, the
+    recorded argv must equal the declaration's own parsed tokens exactly, never the absence this observation
+    left it at before this fix."""
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    (layout.root / "t_pass_argv_unmodified.py").write_text(
+        "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(self):\n"
+        "        self.assertTrue(True)\n",
+        encoding="utf-8")
+    command = f"{sys.executable} -m unittest t_pass_argv_unmodified"
+    outcome = verify.verify(layout, task, [], declared_tests=[{"command": command, "exit_code": 0}],
+                            require_tests=True)
+    assert outcome.ok is True
+    obs = outcome.report["tests"][0]
+    assert "argv" in obs, obs
+    assert obs["argv"] == verify.test_argv(command)
