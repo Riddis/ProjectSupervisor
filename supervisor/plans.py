@@ -45,6 +45,7 @@ from . import inbox as inbox_mod
 from . import policy as policy_mod
 from . import store
 from . import tasks as tasks_mod
+from .locks import FileLock, LockHeld
 from .models.task import Check, Task, TaskStatus
 from .paths import Layout
 
@@ -1414,14 +1415,42 @@ def _plan_duration_limit_min(layout: Layout | None, task_doc: dict) -> int | Non
     return timeouts_mod.resolve(routing, lane=lane_shape, capabilities=caps)["hard_cap_s"] // 60
 
 
+def _lane_authority_class(layout: Layout | None, task_doc: dict) -> str:
+    """`CLASS_OWNER` when the lane this `create_task` op's role would actually be dispatched on --
+    `scheduler.adapter_name`, built from the op's own `owner_role`/`cost_category`/`job` as a throwaway `Task`,
+    the same shape `_build_created_tasks` already builds -- is one a metered cost category's own current mapping
+    (built-in or a project's `cost_lanes` override) resolves to; `CLASS_B` otherwise, including when the document
+    does not even validate as a task (`validate()`'s own checks are what refuse that, not this). This is the
+    other half of `authority()`'s maximum, computed from what will run rather than from the `cost_category`
+    label the plan's author chose: a project may route a declared-unmetered category onto a metered lane, or a
+    declared-metered one onto an unmetered lane, with `cost_lanes` (`config/routing.yaml`), and either pairing
+    is read here, never refused for the mismatch."""
+    if not isinstance(task_doc, dict):
+        return CLASS_B
+    from . import scheduler as scheduler_mod
+    try:
+        task = Task.model_validate({"phase": 0, "title": "x", "objective": "x", **task_doc, "status": "NOT_STARTED",
+                                    "attempts": [], "result": None, "paths": []})
+    except Exception:
+        return CLASS_B
+    lane = scheduler_mod.adapter_name(task, layout)
+    lanes = scheduler_mod.cost_lanes(layout)
+    if any(mapped == lane and metered(layout, cat) for cat, mapped in lanes.items()):
+        return CLASS_OWNER
+    return CLASS_B
+
+
 def authority(plan: dict, tasks: dict[str, Task], layout: Layout | None = None) -> str:
     """A | B | owner: the highest class of `plan`'s own operations. Total over the closed, six-operation
     vocabulary — an operation this table does not name (a seventh operation, or one of the owner-only effects
     `validate()` already refuses as RF-26) fires the assertion rather than falling through to a default class, so
     nothing a `validate()` bug let through reaches the applier unclassified. `tasks` is accepted for the same
     shape every other reader of a plan takes, though no operation's class depends on the store today; `layout`,
-    when given, resolves a project's metered lanes and any configured tightening — omitted, every create_task is
-    judged against the built-in metered categories alone."""
+    when given, resolves a project's metered lanes, a project's configured tightening, and the lane a created
+    task's role would actually be dispatched on — omitted, every create_task is judged against the built-in
+    metered categories and the built-in cost lanes alone. A `create_task`'s own class is the higher of its
+    declared `cost_category`'s class and its resolved lane's class (`_lane_authority_class`); the mismatch
+    itself is never refused."""
     ops = [op for op in (plan.get("operations") or []) if isinstance(op, dict)]
     assert ops, "plans.authority: a plan with no operations cannot be classified"
     created_class: dict[str, str] = {}
@@ -1429,6 +1458,8 @@ def authority(plan: dict, tasks: dict[str, Task], layout: Layout | None = None) 
         if op.get("op") == "create_task" and isinstance(op.get("task"), dict):
             tid = op["task"].get("id")
             cls = CLASS_OWNER if metered(layout, op["task"].get("cost_category")) else CLASS_B
+            if _CLASS_RANK[_lane_authority_class(layout, op["task"])] > _CLASS_RANK[cls]:
+                cls = _lane_authority_class(layout, op["task"])
             duration = (op["task"].get("needs") or {}).get("duration_min")
             if isinstance(duration, int) and not isinstance(duration, bool):
                 limit = _plan_duration_limit_min(layout, op["task"])
@@ -1880,7 +1911,14 @@ def apply(layout: Layout, plan_id: str) -> dict:
     is a no-op on them — calling apply() twice, or replaying the proposing job's ingest, changes nothing the
     second time. An operation's own failure (a store write that raises) is never let out of this call: it is
     recorded (`resume_count`, `last_error`) and, past `plan.max_resumes`, turned into exactly one owner item
-    (`stuck`) — never re-raised, so one bad plan can never take an entire turn down with it."""
+    (`stuck`) — never re-raised, so one bad plan can never take an entire turn down with it.
+
+    One applier at a time, per plan: a non-blocking file lock held for this whole call, so a second `apply()` on
+    the same `plan_id` -- another process's direct call, a retried queued command, a resumed sweep racing the
+    owner's own click -- is refused outright rather than left to wait behind the first (nothing here would ever
+    release it, since nothing queues a retry of this specific call). Scoped to the plan, not the store: an
+    unrelated plan's own `apply()` is untouched, and the lock is never the `store.update` lock `plans.py`'s
+    individual writes already take beneath it."""
     doc = load_plan(layout, plan_id)
     if doc is None:
         raise PlanError(f"no such plan {plan_id!r}")
@@ -1889,12 +1927,20 @@ def apply(layout: Layout, plan_id: str) -> dict:
         return doc
     if status not in ("awaiting_approval", "applying", "stuck"):
         raise PlanError(f"plan {plan_id!r} is {status!r}, not ready to apply")
+    lock_path = path_for(layout, plan_id).with_suffix(".applying.lock")
+    try:
+        lock = FileLock(lock_path, owner="plan-apply", timeout=0.0).acquire()
+    except LockHeld as exc:
+        raise PlanError(f"plan {plan_id!r} is already being applied by another call; refusing to run a second "
+                        f"applier concurrently rather than queue behind it ({exc})") from exc
     try:
         return _apply_pending(layout, plan_id, doc, status)
     except Exception as exc:                          # noqa: BLE001 - a write between operations (promotion,
         # done, applied) failed rather than an operation's own effect: recorded the same defensive way, so a
         # lock timeout here can never take the loop's own turn down with it either.
         return _record_stall(layout, plan_id, None, None, exc)
+    finally:
+        lock.release()
 
 
 def _history_carries_applying(doc: dict) -> bool:
@@ -1927,6 +1973,24 @@ def _refuse_forged_resumption(layout: Layout, plan_id: str, doc: dict) -> dict:
     except inbox_mod.InboxFull:
         _log_quiet(layout, "inbox_full", reason="plan_forged", plan=plan_id)
     return out
+
+
+def _refuse_reclassified_plan(layout: Layout, plan_id: str, doc: dict, approved_class: str, current_class: str) -> dict:
+    """The operations did not change (RF-35's own digest already proved that) but what they now classify as has
+    risen past the class the owner's approval covers -- a routing change moved the lane a created task's role
+    would actually run on, say, between the approval and this entry. Never applied under the lower class: the
+    stale approval is cleared and the plan goes back to `awaiting_approval` with a fresh owner item, at the
+    class the plan reads today, exactly as a freshly validated plan would be routed (`resume_plans`)."""
+    def fn(d):
+        d["history"] = _history(d, "applier", "awaiting_approval")
+        d["status"] = "awaiting_approval"
+        d["owner_item"] = None
+        d["approval"] = None
+        return d
+    doc = store.update(path_for(layout, plan_id), fn)
+    _log_quiet(layout, "plan_reclassified", plan=plan_id, approved_class=approved_class, current_class=current_class)
+    reason = f"this plan now classifies {current_class!r}, above the {approved_class!r} class it was approved at"
+    return _open_owner_choice(layout, plan_id, doc, reason=reason, dedup_suffix=current_class)
 
 
 def _revalidate_remaining(layout: Layout, plan_id: str, doc: dict) -> tuple[PlanReport, list[dict]]:
@@ -1974,6 +2038,17 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
         stale = operations_stale_refusal(approval.get("operations_digest"), current_digest)
         if stale is not None:
             return _fail_refused(layout, plan_id, [stale], report.as_dict())
+        # The class is re-derived the same way, and for the same reason: the operations did not move (the digest
+        # above already proved that), but `authority()` also reads the live store and routing.yaml, and either
+        # can move the lane a create_task's role would actually run on between the owner's approval and this
+        # entry. An approval recorded with no class at all predates this check (stamp_approval's own migration
+        # shape) and is left alone -- there is nothing to compare it against, and refusing it would refuse an
+        # approval the owner already gave honestly, under the only rule that existed when they gave it.
+        approved_class = approval.get("class")
+        if approved_class in _CLASS_RANK:
+            current_class = authority(doc, tasks_mod.load_all(layout), layout)
+            if _CLASS_RANK[current_class] > _CLASS_RANK[approved_class]:
+                return _refuse_reclassified_plan(layout, plan_id, doc, approved_class, current_class)
 
     if status == "awaiting_approval":
         doc = _promote_to_applying(layout, plan_id, order, report.as_dict())
@@ -2038,38 +2113,51 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 # the field it writes (`owner_item`), so calling either again once that field is set is a no-op — the sweep that
 # drives them may run every turn without ever opening a second item.
 
-def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None) -> dict:
+def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None,
+                       dedup_suffix: str = "") -> dict:
     """Exactly one inbox item carrying the owner-only `apply_plan` choice, the owner class's own typed
     choice — a typed button, never prose. Reached by a plan whose own class is `owner` (a metered
     `create_task`); by a class B plan for which `approver_role()` found nobody available (if none is,
     the plan goes to the owner with the reason named); by every other class B plan, until the `plan_review`
-    dispatch exists (above); and by a plan found `awaiting_approval` with a `plan_review` naming a job
-    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost."""
+    dispatch exists (above); by a plan found `awaiting_approval` with a `plan_review` naming a job
+    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost;
+    and by `_refuse_reclassified_plan` once a prior approval no longer covers the class the plan now reads at
+    (`dedup_suffix` there is the new class, so the fresh item's `dedup_key` never collides with the stale one it
+    replaces — `inbox.create`'s own dedup_key rule returns an already-answered item unchanged, which would
+    silently hand the owner yesterday's button instead of today's).
+
+    The class recorded on the approval is read fresh here, from the document plus the live store, never carried
+    in from a caller: the one case that matters is `_refuse_reclassified_plan`'s own reopen, where the caller's
+    job was only ever to notice the drift, not to re-decide it."""
     if doc.get("owner_item"):
         return doc
     # The approval binds to what it approves, not to the plan's name: the digest is read off the document at
     # the moment it is offered, carried inside the effect the owner's button renders from (never its label —
     # a digest is provenance, never prose the owner is asked to read), and recorded here on the plan itself, so
-    # the applier can re-check it at apply time without needing the inbox item at all.
+    # the applier can re-check it at apply time without needing the inbox item at all. The class is recorded
+    # beside it for the same reason: `apply()`'s own re-classification check (below) compares against this, not
+    # against whatever the owner happened to see rendered in the summary.
     digest = operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
+    cls = authority(doc, tasks_mod.load_all(layout), layout)
     effect = {"op": "apply_plan", "plan": plan_id, "operations_digest": digest}
     label, _ = render_choice(effect)
     assert label is not None, "apply_plan is in OPERATIONS/OWNER_ONLY_EFFECTS; render_choice must name it"
     why = f" ({reason})" if reason else ""
     summary, detail = inbox_mod.fit(f"Plan {plan_id} needs the owner's approval{why}. {doc.get('reason') or ''}")
     subject_id = (doc.get("subject") or {}).get("task")
+    dedup_key = f"plan-approval:{plan_id}" + (f":{dedup_suffix}" if dedup_suffix else "")
     try:
         item = inbox_mod.create(layout, for_role="owner", subject=f"Approve plan {plan_id}", summary=summary,
                                 detail=detail, kind=inbox_mod.DECISION_KIND, choices=[{"id": "apply_plan",
                                 "effect": effect}], free_text=True, from_="applier", task_id=subject_id,
-                                dedup_key=f"plan-approval:{plan_id}")
+                                dedup_key=dedup_key)
     except inbox_mod.InboxFull:
         _log_quiet(layout, "inbox_full", reason="plan_owner_approval", plan=plan_id)
         return doc
 
     def fn(d):
         d["owner_item"] = item["id"]
-        d["approval"] = {"item": item["id"], "operations_digest": digest}
+        d["approval"] = {"item": item["id"], "operations_digest": digest, "class": cls}
         return d
     try:
         doc = store.update(path_for(layout, plan_id), fn)

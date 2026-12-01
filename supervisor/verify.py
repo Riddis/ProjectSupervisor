@@ -317,6 +317,109 @@ def snapshot(layout: Layout, task: Task) -> dict:
     return out
 
 
+# ----------------------------------------------------------------------- the three surfaces that decide things
+# (a project's own authority ruling, restated in neutral terms): state/plans/, the pending half of
+# state/commands/ and state/gates.yaml are pruned from repo_manifest at the root (EXCLUDED_DIRS above), which is
+# right for state/ in general -- it is rewritten every turn -- and wrong for these three, the only places this
+# release lets an attempt move the thing that decides what else may run. A second, tiny, named manifest watches
+# exactly them.
+
+def authority_surfaces_snapshot(layout: Layout) -> dict:
+    """sha256 by root-relative path for every plan document (`state/plans/*.yaml`), every still-pending queued
+    command (`state/commands/*.json` — never `commands/applied/` or `commands/quarantine/`, which the loop's own
+    applier empties and fills on every turn and are not themselves an authority surface), and `state/gates.yaml`
+    if it exists. Never recurses: a plan or a command file is never nested, and `commands/applied/` is a
+    subdirectory `glob("*.json")` does not walk into."""
+    import hashlib
+
+    def _hash(p: Path) -> dict:
+        try:
+            h = hashlib.sha256()
+            with p.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    h.update(chunk)
+            return {"sha256": h.hexdigest()}
+        except OSError as exc:
+            return {"error": str(exc)[:120]}
+
+    entries: dict[str, dict] = {}
+    plans_dir = layout.state / "plans"
+    if plans_dir.is_dir():
+        for p in sorted(plans_dir.glob("*.yaml")):
+            entries[p.relative_to(layout.root).as_posix()] = _hash(p)
+    if layout.commands.is_dir():
+        for p in sorted(layout.commands.glob("*.json")):
+            entries[p.relative_to(layout.root).as_posix()] = _hash(p)
+    if layout.gates.exists():
+        entries[layout.gates.relative_to(layout.root).as_posix()] = _hash(layout.gates)
+    return entries
+
+
+def log_offset(layout: Layout) -> int:
+    """`state/log.jsonl`'s own current byte length, the one marker `authority_surface_violations` reads events
+    after: append-only, so it is exact where a timestamp is not -- `store.now_iso()` carries only second
+    resolution, and a dispatch and the log line a `propose()` or a `submit()` just wrote can legitimately share
+    one second, which a timestamp-only window would then misread as explaining a *later* change too. Rotation
+    (`store.rotate_log`, past 10MB) truncates the file back to empty; an offset recorded before a rotation that
+    then happens inside one attempt's own window is a known, accepted gap, not a case this reads correctly -- a
+    file this release never expects one attempt to grow to."""
+    return layout.log.stat().st_size if layout.log.exists() else 0
+
+
+def _log_events_since(layout: Layout, since_offset: int) -> list[dict]:
+    """Every `state/log.jsonl` record written at or after byte offset `since_offset`: an unreadable or
+    non-object line is skipped rather than failing the scan it would explain nothing about."""
+    import json
+    if not layout.log.exists():
+        return []
+    with layout.log.open("rb") as f:
+        f.seek(max(0, since_offset))
+        tail = f.read()
+    out = []
+    for line in tail.decode("utf-8", errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(rec, dict):
+            out.append(rec)
+    return out
+
+
+def authority_surface_violations(layout: Layout, before: dict, since_offset: int) -> list[str]:
+    """Root-relative paths among the three authority surfaces that changed since `since_offset` (an attempt's
+    own dispatch, `log_offset()`) with nothing in `state/log.jsonl` to explain the change: a plan's own path is
+    explained by any event naming that plan (every `plans.py` mutation already logs one, whether the loop's own
+    sweep made it or a queued command did); a pending command file's own path is explained by its own command
+    id being queued (`commands.submit`'s own `command_queued` line) or applied (`commands.apply_all`'s own
+    `command` line, or any event logged while that command's own scope was open, which carries it as `command`
+    rather than `id`); `state/gates.yaml` is explained by an applied `gate.set`/`gate.ack`. This is a presence
+    check against the log, not a byte-level provenance chain: it answers "did something the framework's own
+    code logged touch this file", never "what exactly changed it" -- the store is not made tamper-proof by it
+    (see the project's own record for what is not closed)."""
+    after = authority_surfaces_snapshot(layout)
+    changed = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))
+    if not changed:
+        return []
+    events = _log_events_since(layout, since_offset)
+    gates_rel = layout.gates.relative_to(layout.root).as_posix()
+    violations = []
+    for rel in changed:
+        if rel == gates_rel:
+            if any(e.get("event") == "command" and e.get("kind") in ("gate.set", "gate.ack") for e in events):
+                continue
+        elif rel.startswith("state/plans/") and rel.endswith(".yaml"):
+            plan_id = rel[len("state/plans/"):-len(".yaml")]
+            if any(e.get("plan") == plan_id for e in events):
+                continue
+        elif rel.startswith("state/commands/") and rel.endswith(".json"):
+            cmd_id = rel[len("state/commands/"):-len(".json")]
+            if any(e.get("id") == cmd_id or e.get("command") == cmd_id for e in events):
+                continue
+        violations.append(rel)
+    return violations
+
+
 def containment_violations(paths: list[str], owned_paths: list[str], root: Path) -> list[str]:
     """Declared paths lying outside every owned root. No restriction without scoped roots (exclusive mode or a
     deterministic job that owns nothing) — the repo-wide scan still applies to those."""

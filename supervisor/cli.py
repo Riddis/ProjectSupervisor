@@ -523,21 +523,26 @@ def plan_validate(file: str, as_json: bool = typer.Option(False, "--json", help=
 
 
 @plan_app.command("apply")
-def plan_apply(plan_id: str, as_json: bool = typer.Option(False, "--json", help="machine-readable report")):
-    """Progress the named plan as far as it can go: proposes nothing (use `plan validate` plus
-    `supervisor.plans.propose` to write one first) — this is the plan's own applier, called
-    directly here rather than through the approval lane: a human running this command is the
-    approval, exactly as the owner's own `apply_plan` choice is. Exit 0 unless the plan ends `stuck`."""
-    from . import plans as plans_mod
-    try:
-        doc = plans_mod.apply(_layout(), plan_id)
-    except plans_mod.PlanError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+def plan_apply(plan_id: str, as_json: bool = typer.Option(False, "--json", help="machine-readable report"),
+               by: str = "owner"):
+    """Queue `plan.apply` (proposes nothing: use `plan validate` plus `supervisor.plans.propose` to write one
+    first) — applied by whichever process holds state/.lock: the loop, on its next iteration, when one is
+    running it, or this invocation itself, inside the same lock, when none is. A human running this command is
+    still the approval, exactly as the owner's own `apply_plan` choice is -- `--actor` defaults to `owner` for
+    that reason, not to a role label. Needs an owner identity; refused from a job's own command. Exit 0 unless
+    an immediately-applied plan ends `stuck` (a merely queued one is always 0: the loop decides its own exit)."""
+    outcome = commands_mod.submit_or_apply(_layout(), "plan.apply", {"plan_id": plan_id}, by, job_id=_job_id())
+    if outcome.get("queued"):
+        typer.echo(f"{plan_id}: queued ({outcome['id']}) — the running supervisor applies it within one iteration")
+        raise typer.Exit(0)
+    if not outcome.get("ok", True):
+        raise typer.BadParameter(f"{plan_id}: {outcome.get('error')}")
+    result = outcome.get("result") or {}
     if as_json:
-        typer.echo(json.dumps(doc, indent=2, ensure_ascii=False, default=str))
+        typer.echo(json.dumps(outcome, indent=2, ensure_ascii=False, default=str))
     else:
-        typer.echo(f"{plan_id}: {doc['status']} (done {sorted(doc.get('done') or [])})")
-    raise typer.Exit(1 if doc["status"] == "stuck" else 0)
+        typer.echo(f"{plan_id}: {result.get('status')} (done {result.get('done') or []})")
+    raise typer.Exit(1 if result.get("status") == "stuck" else 0)
 
 
 @plan_app.command("show")

@@ -56,6 +56,10 @@ def submit(layout: Layout, kind: str, payload: dict, actor: str = "cli", command
     p = layout.commands / f"{cid}.json"
     atomic_json(p, {"id": cid, "kind": kind, "payload": payload, "actor": actor, "submitted": now_iso(),
                     "submitted_by": _submitted_by(actor, job_id)})
+    # One line per queued file, before it is ever applied: the only durable record that this pending file arrived
+    # through this module rather than being dropped straight into state/commands/ by whatever else can write a
+    # file there (the three-surface watch, supervisor.verify's own authority_surface_violations, reads this).
+    tasks_mod.log(layout, "command_queued", actor, kind=kind, id=cid)
     try:
         layout.wake.parent.mkdir(parents=True, exist_ok=True)
         layout.wake.write_text(now_iso(), encoding="utf-8")
@@ -172,6 +176,24 @@ def _approve(layout, payload, actor):
                                   payload.get("note", ""), command_id=cid, route="interactive")
     t = tasks_mod.advance(layout, payload["task_id"])
     return ({"skipped": "already applied"} if already else {}) | {"status": t.status.value}
+
+
+@handler("plan.apply")
+def _plan_apply(layout, payload, actor):
+    """The one queued route onto `plans.apply` (ruling 3d of the project's own authority record, restated in
+    neutral terms): applying a plan is the owner's approval of what it will do, the same signature `task.approve`
+    is for a delivery, so `actor` must be an owner identity. Applied here, inside `apply_all`'s own call --
+    under the loop's lock when the loop is running it, under `submit_or_apply`'s own direct-apply lock otherwise
+    -- which is what makes this the one applier a project's tooling reaches: the in-process `plans.apply` stays
+    callable directly for the loop's own sweep and for tests, but the CLI and every other caller outside this
+    module now queue, never call it unsynchronised."""
+    from . import plans as plans_mod
+    if not gates_mod.is_owner_actor(actor):
+        raise plans_mod.PlanError(f"the identity rule refuses plan.apply from actor {actor!r}, which is not an "
+                                  f"owner; the owner applies a plan from its own apply_plan choice, or with "
+                                  f"--actor owner")
+    doc = plans_mod.apply(layout, payload["plan_id"])
+    return {"status": doc.get("status"), "done": sorted(doc.get("done") or [])}
 
 
 @handler("inbox.answer")
@@ -613,8 +635,10 @@ def _system_shutdown_cancel(layout, payload, actor):
 # session that inherited `SUPERVISOR_ATTEMPT` the ordinary way. A session that deliberately blanks the variable
 # is tagged interactive before this ever runs, by `_submitted_by`'s own documented escape, and survives it --
 # which is the point: this is a refusal on a route with no legitimate traffic, not a boundary against a
-# deliberate actor.
-JOB_ROUTE_REFUSED_KINDS = frozenset({"task.verify", "task.review", "task.deliver", "task.approve"})
+# deliberate actor. `plan.apply` joins this list for the same reason `task.approve` is on it: applying a plan is
+# the owner's own signature, and nothing in the loop's own sweep reaches it by queuing a command -- `plans.apply`
+# is called directly there (ruling 3d of the project's own authority record, restated in neutral terms).
+JOB_ROUTE_REFUSED_KINDS = frozenset({"task.verify", "task.review", "task.deliver", "task.approve", "plan.apply"})
 
 
 class RouteRefusal(ValueError):

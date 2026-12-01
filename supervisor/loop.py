@@ -431,6 +431,9 @@ class Supervisor:
             spec["attempt"] = job_attempt           # process.job_identity_env: SUPERVISOR_ATTEMPT_NO, no id parse
         if gate.owned_for(task, adapter_name, kind):          # every writing job: declared roots or exclusive
             atomic_json(Path(spec["run_dir"]) / "before_manifest.json", verify_mod.snapshot(self.layout, task))
+            atomic_json(Path(spec["run_dir"]) / "authority_before.json",
+                       {"snapshot": verify_mod.authority_surfaces_snapshot(self.layout),
+                        "since_offset": verify_mod.log_offset(self.layout)})
         if extra and extra.get("review_frozen") is not None and spec.get("run_dir"):
             atomic_json(Path(spec["run_dir"]) / "frozen_inputs.json", extra["review_frozen"])   # audit trail
         if run_dir_payload.get("prior_round") is not None and spec.get("run_dir"):
@@ -835,6 +838,13 @@ class Supervisor:
         if not run_dir:
             return None
         p = Path(run_dir) / "before_manifest.json"
+        return read_json(p) if p.exists() else None
+
+    def _authority_before(self, rec: dict) -> dict | None:
+        run_dir = (rec.get("spec") or {}).get("run_dir")
+        if not run_dir:
+            return None
+        p = Path(run_dir) / "authority_before.json"
         return read_json(p) if p.exists() else None
 
     def _revert_residue(self, task_id: str, residue: dict[str, dict], run_dir: str | None) -> None:
@@ -1255,6 +1265,14 @@ class Supervisor:
                                             require_tests=task.requires_commands(model_lane),
                                             ignore=self._concurrent_owned(rec),
                                             checks=[c.model_dump() for c in task.checks], run_commands=not tracked)
+                authority_before = self._authority_before(rec)
+                if outcome.ok and authority_before:
+                    surface_violations = verify_mod.authority_surface_violations(
+                        self.layout, authority_before.get("snapshot") or {}, authority_before.get("since_offset") or 0)
+                    if surface_violations:
+                        outcome = verify_mod.Outcome(
+                            False, "an authority surface changed during the attempt with nothing in the command "
+                                  "queue's own record explaining it: " + ", ".join(surface_violations))
                 if outcome.ok and outcome.report.get("pending_commands"):
                     # the file checks passed now; the commands run in a tracked process job so the loop stays
                     # responsive and PAUSE/DRAIN/STOP apply while tests run. Verification is recorded when it returns.

@@ -44,6 +44,29 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   stands at that moment, exactly as before. The owner approves a delivery from its own approval card, opened
   for every verified, reviewed delivery that needs one; answering a question an agent asks is now just an answer.
 
+- **Fixed: a plan's own class now reads the lane a created task's role would actually run on, re-derives it on
+  every resumption, and the three places a plan's authority lives are watched for a change the command queue
+  never recorded; applying a plan is now a queued command.** `authority()`'s own class for a `create_task` was
+  the declared `cost_category` label alone; it is now the higher of that label's class and the class of the
+  lane `scheduler.adapter_name` resolves for the role, read from the project's own routing configuration — a
+  role may legitimately sit on a lane its label does not read as, in either direction, and the mismatch itself
+  is never refused. `apply()` re-derives this class on every entry an already-open approval covers, not only
+  the operations the earlier digest check already re-validates: a class that has risen past what the stored
+  approval names stops the plan, clears that approval and opens a fresh item at today's class, rather than
+  finishing under a class the owner never saw. One applier at a time, per plan — a non-blocking lock held for
+  the whole of `apply()`, so a second concurrent call on the same plan is refused outright instead of left
+  waiting behind the first. **Operator habit:** `supervisor plan apply` now queues `plan.apply` (reporting
+  "queued" when a running loop will pick it up, applying at once only when nothing currently holds the lock)
+  and needs an owner actor; refused outright from a job's own command. Beside `before_manifest.json`, a
+  dispatched job's own before-snapshot now also covers `state/plans/`, the pending half of `state/commands/`
+  and `state/gates.yaml` — pruned from the ordinary repo-wide scan because `state/` is rewritten every turn,
+  and the only three places this release lets an attempt move what decides what else may run; a change to any
+  of them with nothing in the event log to explain it fails that attempt's own verification, naming the file,
+  while a gate set through the queue during the same attempt still passes. **What this does not do:** the
+  store is not made tamper-proof by any of it — `state/tasks/`, `state/inbox/` and `state/issues/` stay
+  writable by anything that can write a file, outside the repo-wide scan, and a file dropped straight into the
+  owner's inbox is a later subject for detection, not something this closes.
+
 ## 2.11.0 — 2026-12-01
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
