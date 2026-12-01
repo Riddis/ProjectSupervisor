@@ -3,6 +3,20 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.12.0 — 2026-12-01
+
+- **Fixed: a recognised acceptance word on an item that was never an approval no longer signs a delivery.**
+  Whether an answered item could ever complete a task's approval was decided by looking up the answer's own
+  first word before asking what kind of item it was, so a bare `OK`/`ACCEPT`/`YES`/`APPROVE`/`LGTM` on a plain
+  question or a decision item — opened by the loop or by the escalation path, never by the owner's own approval
+  card — signed whatever delivery that task happened to be waiting on, while the very same word's absence on
+  the same item was correctly kept as a note. The item's own declared kind is now read first: only an item of
+  the approval kind can ever be read as a verdict; a recognised word on any other kind is kept as the note it
+  is, and the task stays waiting for a human. Nothing is stamped onto an item at creation to make this work —
+  the digest an approval item binds to is still resolved only when the item is answered, from the task as it
+  stands at that moment, exactly as before. The owner approves a delivery from its own approval card, opened
+  for every verified, reviewed delivery that needs one; answering a question an agent asks is now just an answer.
+
 ## 2.11.0 — 2026-12-01
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`

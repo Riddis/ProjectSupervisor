@@ -314,12 +314,14 @@ def answer(layout: Layout, item_id: str, response: str = "", note: str = "", by:
 
 
 def approval_target(layout: Layout, item: dict) -> str | None:
-    """The delivery digest an answered item approves, or None when the item is not an approval.
+    """The delivery digest an answered item would approve, or None when no digest applies at all. This is the
+    digest a card may show and bind to -- it is not, by itself, a verdict that an item of any kind holds one;
+    `apply_approval` decides that separately, from the item's own `kind`.
 
-    Two shapes qualify: an `approval` item the loop opened (carries `approval_digest`), and an agent-written item
-    for a task that is WAITING_FOR_HUMAN on its current digest with no attempt behind it (attempt_id None — items
-    with an attempt belong to the human adapter, whose collect() resumes the task itself). The second shape covers an
-    agent that asked the owner the question the loop would otherwise have asked."""
+    Two shapes resolve a digest: an `approval` item the loop opened (carries `approval_digest`), and any other
+    task-bound item with no attempt behind it (attempt_id None — an item with an attempt belongs to the human
+    adapter, whose collect() resumes the task itself), read against the task's own current digest while it is
+    WAITING_FOR_HUMAN."""
     task_id = item.get("task_id")
     if not task_id or item.get("attempt_id"):
         return None
@@ -355,12 +357,12 @@ def apply_approval(layout: Layout, item: dict, by: str = "owner", command_id: st
                       error=f"the identity rule refuses an approval signature from actor {by!r}, which is not "
                             f"an owner; the owner approves this delivery directly, from the approval item")
         return None
+    if item.get("kind") != APPROVAL_KIND:
+        return None                 # only an approval-kind item's answer is a verdict, read before the word is
     answer = item.get("answer") or {}
     token = str(answer.get("response") or "").split(None, 1)[0].upper()
     response = APPROVAL_ALIASES.get(token)
     if response is None:
-        if item.get("kind") != APPROVAL_KIND:
-            return None                                   # free text on a plain question: not an approval verdict
         response = "MODIFY"                               # free text on an approval item = "change it", never a silent ACCEPT
     task_id = item["task_id"]
     note = (answer.get("note") or "").strip() or (answer.get("response") if response == "MODIFY" else "")
