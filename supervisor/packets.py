@@ -110,19 +110,29 @@ DELIVERY_GUIDANCE_HEADING = "## Owner guidance that scoped this delivery"
 
 
 def _guidance_items(task: Task, scope: str, digest: str | None = None) -> list[dict]:
-    """The task's `guidance` entries for one packet kind. A diagnosis requeue (no `scope`) and an owner REQUEUE of a
-    task or a delivery address the next delivery; an owner REQUEUE of a review addresses the review of the digest it
-    was given for (a new delivery makes it moot)."""
+    """The task's LIVE `guidance` entries for one packet kind. A diagnosis requeue (no `scope`) and an owner REQUEUE
+    of a task or a delivery address the next delivery; an owner REQUEUE of a review addresses the review of the digest
+    it was given for (a new delivery makes it moot). An entry a newer owner entry retired
+    (`tasks._supersede_owner_delivery_guidance`) is live for neither packet kind, so the next delivery brief and the
+    review built for the delivery it produces (`_delivery_guidance_for_review`) read one and the same set — a worker
+    is never narrowed by text no reviewer can see, nor a reviewer by text no worker was given.
+
+    The last-three cap bounds only what someone other than the owner wrote. A diagnosis requeue appends after the
+    owner's narrowing, so a cap keyed on recency across both authors would drop the owner's words first; and the
+    owner's own set needs no cap, being bounded by supersession rather than by recency. Document order is kept: the
+    cap removes the oldest of the other entries, it does not reorder what it keeps."""
     out = []
     for g in (task.model_extra or {}).get("guidance") or []:
-        if not isinstance(g, dict) or not str(g.get("text") or "").strip():
+        if not isinstance(g, dict) or not str(g.get("text") or "").strip() or g.get("superseded"):
             continue
         if (g.get("scope") or "delivery") != scope:
             continue
         if scope == "review" and g.get("digest") and g.get("digest") != digest:
             continue
         out.append(g)
-    return out[-3:]
+    others = [i for i, g in enumerate(out) if g.get("by") != "owner"]
+    dropped = set(others[:-3])
+    return [g for i, g in enumerate(out) if i not in dropped]
 
 
 def _format_guidance(items: list[dict]) -> str:
