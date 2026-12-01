@@ -1,0 +1,204 @@
+"""The route rule and the identity rule for the four queued kinds that carry a task to a terminal status or sign
+a delivery (`task.deliver`, `task.verify`, `task.review`, `task.approve`), for an `inbox.answer` that would do the
+same through a typed choice or an approval item, and for the six owner-only effects a choice may apply.
+
+Neither rule is a boundary against a deliberate actor: the route rule refuses a command *tagged* as a job's own
+(the accidental path -- an agent session that inherited the job's own attempt marker the ordinary way); a session
+that deliberately clears that marker is tagged interactive before either rule ever runs, and is not what either
+of these refusals sees. No test below claims otherwise, and none asserts that a job *cannot* reach these kinds --
+only that a command tagged as one is refused."""
+from __future__ import annotations
+
+import pytest
+
+from supervisor import commands, inbox as inbox_mod, tasks as tasks_mod
+from supervisor.cli import app
+from tests.conftest import make_task
+
+DIGEST = "a" * 64
+OWNER_ONLY_OPS = ["apply_plan", "cancel_plan", "cancel_task", "hold", "release_hold", "diagnose_now"]
+
+
+def _op_for(name: str) -> dict:
+    key = "plan" if name in ("apply_plan", "cancel_plan") else "task"
+    return {"op": name, key: "T1" if key == "task" else "ghost-plan"}
+
+
+# ------------------------------------------------------------------ the route rule (decision 2a): job-tagged
+# task.verify/review/deliver/approve, and an inbox.answer naming a choice or answering an approval item
+
+
+def _delivered_task(layout, human="required", reviewer=()):
+    make_task(layout, "T", human=human, reviewer=list(reviewer))
+    tasks_mod.set_status(layout, "T", "IN_PROGRESS")
+    tasks_mod.record_delivery(layout, "T", DIGEST, actor="loop", paths=[])
+
+
+@pytest.mark.parametrize("kind,payload", [
+    ("task.deliver", {"task_id": "T", "digest": "b" * 64}),
+    ("task.verify", {"task_id": "T", "digest": DIGEST, "ok": True}),
+    ("task.review", {"task_id": "T", "digest": DIGEST, "role": "code_review", "verdict": "ACCEPT"}),
+    ("task.approve", {"task_id": "T", "digest": DIGEST}),
+])
+def test_the_four_queued_kinds_are_refused_from_a_job_route_naming_it_and_open_one_issue(layout, kind, payload):
+    _delivered_task(layout, reviewer=["code_review"])
+    before = tasks_mod.load(layout, "T").model_dump()
+    commands.submit(layout, kind, payload, actor="owner", job_id="T.a1")
+    outcomes = commands.apply_all(layout)
+    [outcome] = outcomes
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "T.a1" in outcome["error"] and kind in outcome["error"]
+    assert tasks_mod.load(layout, "T").model_dump() == before
+    issues = list(layout.issues.glob("I-*.yaml"))
+    assert len(issues) == 1
+    assert kind in issues[0].read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind,payload", [
+    ("task.deliver", {"task_id": "T", "digest": "b" * 64}),
+    ("task.verify", {"task_id": "T", "digest": DIGEST, "ok": True}),
+    ("task.review", {"task_id": "T", "digest": DIGEST, "role": "code_review", "verdict": "ACCEPT"}),
+    ("task.approve", {"task_id": "T", "digest": DIGEST}),
+])
+def test_the_same_four_kinds_still_work_applied_interactively(layout, kind, payload):
+    _delivered_task(layout, reviewer=["code_review"])
+    commands.submit(layout, kind, payload, actor="owner", job_id=None)
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert list(layout.issues.glob("I-*.yaml")) == []
+
+
+def test_inbox_answer_with_a_typed_choice_is_refused_from_a_job_route(layout):
+    make_task(layout, "T1", status="BLOCKED")
+    item = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T1",
+                            choices=[{"id": "hold", "effect": {"op": "hold", "task": "T1"}}])
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "choice": "hold",
+                                             "choices_digest": item["choices_digest"]}, actor="owner", job_id="T1.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "T1.a1" in outcome["error"]
+    assert inbox_mod.load(layout, item["id"])["status"] == "open"
+    assert not tasks_mod.load(layout, "T1").held
+
+
+def test_inbox_answer_of_an_approval_item_is_refused_from_a_job_route(layout):
+    _delivered_task(layout)
+    tasks_mod.record_verification(layout, "T", DIGEST, ok=True)
+    tasks_mod.advance(layout, "T")
+    item = inbox_mod.create(layout, for_role="owner", subject="Approve delivery: T", summary="needs approval",
+                            kind=inbox_mod.APPROVAL_KIND, allowed_responses=inbox_mod.APPROVAL_RESPONSES,
+                            from_="loop", task_id="T", approval_digest=DIGEST)
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "ACCEPT"},
+                    actor="owner", job_id="T.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "T.a1" in outcome["error"]
+    assert tasks_mod.load(layout, "T").status.value == "WAITING_FOR_HUMAN"
+    assert tasks_mod.load(layout, "T").delivery.approvals == []
+
+
+def test_a_jobs_free_text_answer_to_a_plain_question_is_still_allowed(layout):
+    """An agent answering a question put to its own role is not an owner effect, and the route rule does not
+    touch it -- only a typed choice or an approval-kind item does."""
+    item = inbox_mod.create(layout, for_role="engineer", subject="a question for the role", summary="ok?",
+                            kind="question", from_="loop")
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "yes, proceed"},
+                    actor="engineer", job_id="X.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert inbox_mod.load(layout, item["id"])["status"] == "answered"
+
+
+# ------------------------------------------------------------------ the identity rule (decision 2b): task.approve,
+# inbox.apply_approval, and the six owner-only effects, all refused from a non-owner actor
+
+
+def test_task_approve_is_refused_from_a_non_owner_actor(layout):
+    _delivered_task(layout)
+    tasks_mod.record_verification(layout, "T", DIGEST, ok=True)
+    tasks_mod.advance(layout, "T")
+    commands.submit(layout, "task.approve", {"task_id": "T", "digest": DIGEST}, actor="engineer", job_id=None)
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "identity rule" in outcome["error"] and "engineer" in outcome["error"]
+    t = tasks_mod.load(layout, "T")
+    assert t.status.value == "WAITING_FOR_HUMAN"
+    assert t.delivery.approvals == []
+
+
+def test_inbox_apply_approval_is_refused_from_a_non_owner_actor(layout):
+    _delivered_task(layout)
+    tasks_mod.record_verification(layout, "T", DIGEST, ok=True)
+    tasks_mod.advance(layout, "T")
+    item = inbox_mod.create(layout, for_role="owner", subject="Approve delivery: T", summary="needs approval",
+                            kind=inbox_mod.APPROVAL_KIND, allowed_responses=inbox_mod.APPROVAL_RESPONSES,
+                            from_="loop", task_id="T", approval_digest=DIGEST)
+    inbox_mod.answer(layout, item["id"], "ACCEPT", by="engineer")
+    t = tasks_mod.load(layout, "T")
+    assert t.status.value == "WAITING_FOR_HUMAN"
+    assert t.delivery.approvals == []
+    log_tail = (layout.log).read_text(encoding="utf-8").splitlines()[-5:]
+    assert any("approval_refused" in line and "engineer" in line for line in log_tail)
+
+
+@pytest.mark.parametrize("op_name", OWNER_ONLY_OPS)
+def test_each_owner_only_effect_is_refused_from_a_non_owner_actor(layout, op_name):
+    make_task(layout, "T1", status="BLOCKED")
+    before = tasks_mod.load(layout, "T1").model_dump()
+    item = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T1",
+                            choices=[{"id": op_name, "effect": _op_for(op_name)}])
+    inbox_mod.answer(layout, item["id"], choice=op_name, choices_digest=item["choices_digest"], by="engineer")
+    assert tasks_mod.load(layout, "T1").model_dump() == before
+    answered = inbox_mod.load(layout, item["id"])
+    applied = answered["choice_applied"]
+    assert applied["ok"] is False
+    assert "identity rule" in applied["error"] and "engineer" in applied["error"]
+    assert applied.get("reopened")
+    assert inbox_mod.load(layout, applied["reopened"])["status"] == "open"
+
+
+# ------------------------------------------------------------------ the command-line route that must keep working
+
+
+def test_cli_verify_and_review_still_work_for_a_human_and_record_more_than_a_role_label(layout, monkeypatch):
+    from typer.testing import CliRunner
+    monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
+    _delivered_task(layout, reviewer=["code_review"])
+    runner = CliRunner()
+    r = runner.invoke(app, ["task", "verify", "T", DIGEST])
+    assert r.exit_code == 0, r.output
+    t = tasks_mod.load(layout, "T")
+    assert t.delivery.verification.ok is True
+    assert t.delivery.verification.actor_class == "owner"
+    log_tail = layout.log.read_text(encoding="utf-8").splitlines()
+    assert any('"event": "verification"' in line and '"actor": "owner"' in line for line in log_tail)
+
+    r = runner.invoke(app, ["task", "review", "T", DIGEST, "code_review", "ACCEPT"])
+    assert r.exit_code == 0, r.output
+    log_tail = layout.log.read_text(encoding="utf-8").splitlines()
+    assert any('"event": "review"' in line and '"actor": "owner"' in line for line in log_tail)
+
+
+# ------------------------------------------------------------------ the two recorded fields
+
+
+def test_verification_review_delivery_and_approval_records_carry_route_and_actor_class(layout):
+    _delivered_task(layout, reviewer=["code_review"])
+    t = tasks_mod.load(layout, "T")
+    assert t.delivery.route == "loop" and t.delivery.actor_class == "other"
+
+    tasks_mod.record_verification(layout, "T", DIGEST, ok=True, actor="loop")
+    t = tasks_mod.load(layout, "T")
+    assert t.delivery.verification.route == "loop" and t.delivery.verification.actor_class == "other"
+
+    tasks_mod.record_review(layout, "T", DIGEST, "code_review", "ACCEPT", actor="loop")
+    t = tasks_mod.load(layout, "T")
+    [review] = t.delivery.reviews
+    assert review.route == "loop" and review.actor_class == "other"
+
+    tasks_mod.advance(layout, "T")
+    commands.submit(layout, "task.approve", {"task_id": "T", "digest": DIGEST}, actor="owner", job_id=None)
+    commands.apply_all(layout)
+    t = tasks_mod.load(layout, "T")
+    [approval] = t.delivery.approvals
+    assert approval.route == "interactive" and approval.actor_class == "owner"
