@@ -584,6 +584,15 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
                 event=decision.get("event"))
             if diag_rec:
                 out["diagnosis"] = diag_rec.get("attempt_id")
+            else:
+                # dispatch() returning None here never means a question is already in flight (that case
+                # returns the existing record instead) — it means the architect lane itself is unavailable
+                # (the route disabled, the role missing from the registry, or its capacity out), the same
+                # condition diagnosis.ingest()'s own "architect" action falls back on. Silence would leave
+                # exactly the task class this route exists for BLOCKED with nobody asked.
+                rec = {"diag_role": "review", "diag_level": "architect"}
+                out["owner"] = diagnosis_mod.route_to_owner(
+                    layout, task, rec, decision.get("note", ""), "", "architect lane unavailable")
         else:
             rec = {"diag_role": "review", "diag_level": "manager"}
             out["owner"] = diagnosis_mod.route_to_owner(
