@@ -62,7 +62,8 @@ def load_job():
 
 def test_all_gates_needs_packages_and_package():
     job = load_job()
-    assert job["needs"] == ["packages", "package"]
+    assert "lint" in job["needs"], "the aggregator's own comment says the checks are required, lint included"
+    assert "packages" in job["needs"] and "package" in job["needs"]
 
 
 def test_all_gates_name_is_the_fixed_required_context_string():
@@ -75,7 +76,8 @@ def test_all_gates_runs_even_when_a_needed_job_failed():
     assert job["if"] == "always()"
 
 
-def run_step(packages_result: str, package_result: str, packages_count: str) -> subprocess.CompletedProcess:
+def run_step(packages_result: str, package_result: str, packages_count: str,
+            lint_result: str = "success") -> subprocess.CompletedProcess:
     job = load_job()
     run_text = None
     for step in job["steps"]:
@@ -85,6 +87,7 @@ def run_step(packages_result: str, package_result: str, packages_count: str) -> 
     assert run_text is not None, "all_gates has no run step to check"
     script = (
         run_text
+        .replace("${{ needs.lint.result }}", lint_result)
         .replace("${{ needs.packages.result }}", packages_result)
         .replace("${{ needs.package.result }}", package_result)
         .replace("${{ needs.packages.outputs.count }}", packages_count)
@@ -114,3 +117,8 @@ def test_the_failure_condition(packages_result, package_result, packages_count, 
         assert result.returncode == 0, result.stderr
     else:
         assert result.returncode != 0
+
+
+def test_a_failed_lint_job_fails_the_aggregator_too():
+    result = run_step("success", "success", "9", lint_result="failure")
+    assert result.returncode != 0, "lint is one of the checks the workflow's own comment calls required"
