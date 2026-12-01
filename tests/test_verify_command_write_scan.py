@@ -11,7 +11,13 @@ deletion of a path the baseline already held - refused unless it matches `verifi
 A refusal's own restoration (quarantine, then restore from git HEAD) is `loop._revert_residue`'s existing, already
 tested mechanism (tests/test_residue_revert.py) consuming the same `outcome.report["residue"]` shape this scan
 now also produces; one test below (`test_a_refused_write_is_undone_once_the_loop_rejects_it`) drives that mechanism
-end to end for one of this module's own cases, rather than duplicating its own suite."""
+end to end for one of this module's own cases, rather than duplicating its own suite.
+
+Whose write a change is, the last section asks at the end of the window the scan judges rather than at its start:
+the roots another job owns, re-enumerated there (a neighbour dispatched after the baseline was taken is in no set
+the caller could have handed over), and the supervisor's own writes ledger, read there (a repair recorded while the
+commands ran is in no such set either). Both exemptions are the pre-delivery scan's own; neither is a second,
+narrower idea of ownership that would charge a stranger's write to this delivery."""
 from __future__ import annotations
 
 import json
@@ -20,8 +26,9 @@ import subprocess
 import pytest
 import yaml
 
-from supervisor import tasks, verify, verify_job
+from supervisor import jobs, tasks, verify, verify_job
 from supervisor.loop import Supervisor
+from supervisor.store import now_iso
 from tests.conftest import make_task
 
 TEST_OK = "def test_ok():\n    assert True\n"
@@ -55,10 +62,14 @@ def _verify(layout, task, command, ignore=()):
                          before=before, require_tests=True, ignore=ignore)
 
 
-def _verify_tracked(layout, task, command):
+def _verify_tracked(layout, task, command, during=None):
     """The same case, driven through the tracked lane (supervisor.verify_job) rather than verify()'s own
     inline run_commands=True path: the report of the pending outcome carries the pre-command baseline across,
-    exactly as supervisor.loop.dispatch_verify carries it into verify_input.json for the real job."""
+    exactly as supervisor.loop.dispatch_verify carries it into verify_input.json for the real job.
+
+    `during`, when given, runs after that baseline was taken and before the job starts - the window the real
+    job holds open, which the loop has already stopped watching: the only moment a write by someone else can
+    land inside this scan's own before/after pair."""
     before = verify.snapshot(layout, task)
     pending = verify.verify(layout, task, ["mine/test_a.py"], declared_tests=[{"command": command, "exit_code": 0}],
                             before=before, require_tests=True, run_commands=False)
@@ -69,7 +80,10 @@ def _verify_tracked(layout, task, command):
         "fixed": pending.report.get("fixed") or [], "roots": [],
         "command_write_before": pending.report.get("command_write_before"),
         "command_write_ignore": pending.report.get("command_write_ignore") or [],
+        "command_write_started": pending.report.get("command_write_started") or "",
     }), encoding="utf-8")
+    if during is not None:
+        during()
     return verify_job.run(input_path)
 
 
@@ -365,3 +379,109 @@ def test_tracked_lane_also_accepts_an_addition(layout):
     result = _verify_tracked(layout, task, "pytest mine -o cache_dir=theirs/cache")
     assert result["verification"]["ok"] is True, result["verification"]["detail"]
     assert any(p.startswith("theirs/cache/") for p in result["verification"]["report"].get("command_write_additions", []))
+
+
+# ------------- whose write it is, asked at THIS end of the window: the scan judges a window that opens, not closes
+
+def _supervisor_rewrites(layout, rel, content, actor="loop", why="residue revert"):
+    """What the supervisor's own repairs do to a path no job owns (a rejected attempt's residue reverted out of
+    another task's way, a settings file rewritten): record the transition, then write it - record_own_write's
+    own order, so a crash between the two leaves a transition nothing took."""
+    p = layout.root / rel
+    verify.record_own_write(layout, rel, before=p.read_bytes() if p.exists() else None, after=content,
+                            actor=actor, why=why)
+    p.write_bytes(content)
+
+
+def test_a_recorded_supervisor_write_inside_the_window_is_not_charged_to_this_delivery(layout):
+    """The supervisor repairs tracked paths that no job owns while declared commands are running - a rejected
+    attempt's residue reverted out of a neighbour's way, a settings file rewritten - and records each one in its
+    own writes ledger first. Those land inside this scan's before/after pair at paths the ledger is the only
+    excuse for, so the scan must read it, by the same chain the pre-delivery scan uses, rather than refuse a
+    write no attempt made and revert the repair."""
+    task = _project(layout)
+    result = _verify_tracked(layout, task, "pytest mine",
+                             during=lambda: _supervisor_rewrites(layout, "theirs/b.py", b"REVERTED\n"))
+    assert result["verification"]["ok"] is True, result["verification"]["detail"]
+    assert not result["verification"]["report"].get("residue")
+    assert _theirs_bytes(layout, "b.py") == b"REVERTED\n"          # the repair stands; nothing undid it
+
+
+def test_a_ledger_entry_for_a_different_edit_does_not_excuse_the_change_on_disk(layout):
+    """The ledger excuses a chain, never a path: an entry whose own `before` is content this path never held
+    (and whose `after` is not what is on disk) explains nothing, and the change is still refused."""
+    task = _project(layout)
+
+    def during():
+        verify.record_own_write(layout, "theirs/b.py", before=b"never on disk\n", after=b"RECORDED\n",
+                                actor="loop", why="residue revert")
+        (layout.root / "theirs" / "b.py").write_bytes(b"SOMETHING ELSE\n")
+    result = _verify_tracked(layout, task, "pytest mine", during=during)
+    assert result["verification"]["ok"] is False
+    assert "theirs/b.py" in result["verification"]["detail"]
+
+
+def test_a_job_dispatched_after_the_baseline_owns_its_roots_at_scan_time(layout):
+    """`ignore` is enumerated when the baseline is taken, and the window this scan judges opens there: a
+    neighbour delivery dispatched afterwards is in no set the caller could have passed, so its honest work
+    inside the roots it declares would be refused, reverted from HEAD and quarantined under this attempt's own
+    run directory. The scan asks the store again at its own end of the window."""
+    task = _project(layout)
+    make_task(layout, "N", owned_paths=["theirs"])
+
+    def during():
+        jobs.write(layout, {"task_id": "N", "attempt_id": "N.a1", "adapter": "python", "phase": "RUNNING",
+                            "created": now_iso(), "spec": {"kind": "delivery"}})
+        (layout.root / "theirs" / "b.py").write_bytes(b"N's own work\n")
+    result = _verify_tracked(layout, task, "pytest mine", during=during)
+    assert result["verification"]["ok"] is True, result["verification"]["detail"]
+    assert not result["verification"]["report"].get("residue")
+    assert _theirs_bytes(layout, "b.py") == b"N's own work\n"
+
+
+def test_a_neighbours_job_does_not_excuse_a_path_outside_the_roots_it_declares(layout):
+    """The widening is the ownership rule, not an amnesty: the same live neighbour, declaring a different root,
+    excuses nothing here - the write to `theirs/b.py` is still refused."""
+    task = _project(layout)
+    make_task(layout, "N", owned_paths=["elsewhere"])
+
+    def during():
+        jobs.write(layout, {"task_id": "N", "attempt_id": "N.a1", "adapter": "python", "phase": "RUNNING",
+                            "created": now_iso(), "spec": {"kind": "delivery"}})
+        (layout.root / "theirs" / "b.py").write_bytes(b"not N's to write\n")
+    result = _verify_tracked(layout, task, "pytest mine", during=during)
+    assert result["verification"]["ok"] is False
+    assert "theirs/b.py" in result["verification"]["detail"]
+
+
+def test_the_loop_carries_the_windows_own_opening_moment_into_the_job(layout, monkeypatch):
+    """The tracked lane can only re-ask the ownership question for the right window if the loop tells the job
+    when that window opened - carried in the job's own input file, next to the baseline it brackets."""
+    task = _project(layout)
+    before = verify.snapshot(layout, task)
+    pending = verify.verify(layout, task, ["mine/test_a.py"], require_tests=True, run_commands=False,
+                            declared_tests=[{"command": "pytest mine", "exit_code": 0}], before=before)
+    run_dir = layout.runs / task.id / "T.a1"
+    rec = {"task_id": task.id, "attempt_id": "T.a1", "attempt": 1,
+           "spec": {"kind": "delivery", "run_dir": str(run_dir)}}
+    monkeypatch.setattr(Supervisor, "dispatch", lambda self, *a, **k: {"attempt_id": "T.v1"})
+    Supervisor(layout, sleep_s=0).dispatch_verify(
+        task, rec, "dg1", pending.report["pending_commands"], pending.report.get("fixed") or [],
+        pending.report.get("command_write_before"), pending.report.get("command_write_ignore") or [],
+        pending.report.get("command_write_started") or "")
+    spec = json.loads((run_dir / "verify_input.json").read_text(encoding="utf-8"))
+    assert spec["command_write_started"] == pending.report["command_write_started"] != ""
+
+
+def test_the_inline_lane_excuses_a_recorded_supervisor_write_too(layout):
+    """Both lanes share one scan, so the ledger exemption holds on the inline path as well - driven here the way
+    the probe's own plugin form drives a write (the ledger entry recorded first, the write landing while the
+    declared command runs)."""
+    task = _project(layout)
+    verify.record_own_write(layout, "theirs/b.py", before=b"KEEP = 1\n", after=b"SUP = 1\n", actor="loop",
+                            why="residue revert")
+    (layout.root / "sup_plugin.py").write_text(
+        "import pathlib\npathlib.Path('theirs/b.py').write_bytes(b'SUP = 1\\n')\n", encoding="utf-8")
+    outcome = _verify(layout, task, "pytest mine -p sup_plugin")
+    assert outcome.ok is True, outcome.detail
+    assert _theirs_bytes(layout, "b.py") == b"SUP = 1\n"
