@@ -746,17 +746,24 @@ class Supervisor:
             task = None
         running = [r for r in jobs_mod.open_records(self.layout)
                    if r["phase"] in gate.ACTIVE_PHASES and r["attempt_id"] != rec["attempt_id"]]
-        reason = gate.check(self.layout, task, rec["adapter"], kind, running, role=self._agent_role(rec, kind))
+        reset_epoch = None
+        try:
+            reason = gate.check(self.layout, task, rec["adapter"], kind, running, role=self._agent_role(rec, kind))
+        except CapacityDeferred as exc:
+            # gate.check raises rather than flattening this one reason to a string: reset_epoch is the datum
+            # that bounds the hold, and it travels with the record so a later idle check can tell a capacity
+            # wait that will clear on its own from one that never will (alert_if_idle reads it back).
+            reason, reset_epoch = f"capacity: {exc}", exc.reset_epoch
         if reason:
             if rec.get("held") != reason:
                 tasks_mod.log(self.layout, "launch_held", "loop", task=rec["task_id"], attempt=rec["attempt_id"], reason=reason)
-            return jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=reason)
+            return jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=reason, held_reset_epoch=reset_epoch)
         # Captured before the reset below rebinds `rec` to a record whose `held` is already None - every
         # later refusal in this method compares against this, not against `rec.get("held")`, so each one still
         # logs once per reason, not once per turn for as long as the same refusal repeats.
         prior_held = rec.get("held")
         if prior_held:
-            rec = jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=None)
+            rec = jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=None, held_reset_epoch=None)
         lease_name = leases.lease_name_for(self.layout, bool(rec.get("gpu")), rec.get("claim"))
         if lease_name and not leases.resource_lease(self.layout, lease_name).acquire(wait_s=0):
             # gate.lease_blocked() already peeked this a moment ago; taking it for real happens only here, right
@@ -1889,13 +1896,16 @@ class Supervisor:
             return None
 
     def _withdraw_idle_alert_if_moved(self, state: dict, tasks: dict, path) -> dict:
-        """An open alert names a fixed set of tasks, each pinned to its (status, updated) at the moment raised.
-        The claim "nothing can happen for these" goes stale the instant any one of them changes — a status the
-        owner forced, a delivery that landed, a task that went terminal — whether or not the pipeline as a whole
-        is still idle; a diagnosis the pipeline itself already acted on is not something only the owner can see.
-        Closes the stale item (never one the owner already answered — that is not this alert's to touch),
-        logs why, and returns a cleared state so the next idle period starts its own clock rather than being
-        read as a continuation of one already settled."""
+        """An open alert names a fixed set of tasks, each pinned to its (status, `updated`) at the moment raised.
+        `updated` moves on any write to the task, not only a status change — a note an agent left, a delivery
+        recorded, not just a move between statuses — so the snapshot can go stale, and the alert close with it,
+        on a write that never actually resolved anything; harmless here, since a later idle period gets its own
+        grace and its own item the same way. The claim "nothing can happen for these" goes stale the instant any
+        one of them changes — a status the owner forced, a delivery that landed, a task that went terminal —
+        whether or not the pipeline as a whole is still idle; a diagnosis the pipeline itself already acted on is
+        not something only the owner can see. Closes the stale item (never one the owner already answered — that
+        is not this alert's to touch), logs why, and returns a cleared state so the next idle period starts its
+        own clock rather than being read as a continuation of one already settled."""
         item_id, snapshot = state.get("item"), state.get("stuck")
         if not item_id or not snapshot:
             return state
@@ -1908,7 +1918,11 @@ class Supervisor:
             inbox_mod.answer(self.layout, item_id, response="moved", by="loop",
                              note=f"withdrawn: {moved} changed since this alert was raised")
         except inbox_mod.InboxError:
-            pass                                       # already answered or reopened by the owner: not ours to touch
+            # already answered or reopened by the owner: not ours to touch, and not a withdrawal this loop
+            # performed -- say so distinctly, so the log never claims a close that did not happen.
+            tasks_mod.log(self.layout, "idle_alert_close_skipped", "loop", item=item_id, moved=moved)
+            atomic_json(path, {})
+            return {}
         tasks_mod.log(self.layout, "idle_alert_closed", "loop", item=item_id, moved=moved)
         atomic_json(path, {})
         return {}
@@ -1925,10 +1939,14 @@ class Supervisor:
         computed as if the loop's decision were still RUN.
 
         A record the launch gate itself is holding only for lack of measured capacity (`gate.check`'s own
-        "capacity: ..." reason) is not a stall either: it will resume by itself once the window resets, the same
-        way a timed `deferred_until` wait already does, so it still counts as in flight here — every other held
-        reason (a lease another project holds, a role turned off, a gate that will never reopen itself) does not,
-        and keeps raising this the way it always has.
+        "capacity: ..." reason) is not a stall either, but only while the reset it names is still ahead (plus
+        this same stall grace): it will resume by itself once the window clears, the same way a timed
+        `deferred_until` wait already does, so until then it still counts as in flight here. Once that named
+        reset has passed and the record is still held, the exemption lifts and it is a stall again, read exactly
+        as any other one would be — a hold with no expiry would otherwise make a real stall permanently
+        invisible, the one thing this check exists to catch. Every other held reason (a lease another project
+        holds, a role turned off, a gate that will never reopen itself) was never exempt, and keeps raising this
+        the way it always has.
 
         The reason named for each task is `why_not_runnable`'s own
         — a computed sentence from its own closed code set, the same one the Overview and the task page read,
@@ -1947,10 +1965,14 @@ class Supervisor:
         # while gate.check's own decision != RUN refusal would apply identically to every one of them.
         # A record the launch gate itself is holding (`held` set) is not in flight either -- if it were, nothing
         # could ever tell the owner the whole pipeline stopped behind a gate that will never reopen itself. A
-        # capacity hold is the one exception (see the docstring): it is excluded from that exclusion, so it still
-        # counts as in flight instead of making its own task look abandoned.
+        # capacity hold is the one exception (see the docstring), and only while its own named reset is still
+        # ahead of now (plus the grace below) -- past that point it is excluded from the exclusion no longer,
+        # since nothing else is watching a hold that never actually clears.
+        grace = self._stall_grace()
         open_jobs = [r for r in jobs_mod.open_records(self.layout)
-                    if not r.get("held") or str(r.get("held")).startswith("capacity:")]
+                    if not r.get("held")
+                    or (str(r.get("held")).startswith("capacity:")
+                        and now < float(r.get("held_reset_epoch") or 0) + grace)]
         idle = (not open_jobs and not tasks_mod.eligible(self.layout, tasks)
                 and not inbox_mod.open_items(self.layout, "owner") and waiting
                 and why_not_runnable_mod.decision_blocked(self.layout) is None)
@@ -1962,7 +1984,7 @@ class Supervisor:
             state["idle_since"] = now
             atomic_json(path, state)
             return None
-        if now - float(state["idle_since"]) < 2 * self._stall_grace():
+        if now - float(state["idle_since"]) < 2 * grace:
             return None
         stuck = sorted(waiting, key=lambda t: t.id)
         fingerprint = "|".join(f"{t.id}:{t.status.value}:{t.updated}" for t in stuck) or "deps-or-gates"

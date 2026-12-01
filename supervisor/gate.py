@@ -12,7 +12,7 @@ together; reviews (read-only lane) and chat turns own nothing and are never bloc
 from __future__ import annotations
 
 from . import capacity, gates as gates_mod, leases, routing_config, runtime, tasks as tasks_mod
-from ._vendor.contract import CapacityDeferred, overlaps
+from ._vendor.contract import overlaps
 from .adapters import REGISTRY
 from .models.task import EXCLUSIVE, TERMINAL, Task
 from .paths import Layout
@@ -272,7 +272,11 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
           extra_paths: list[tuple[str, str]] = (), extra_agent: int = 0, extra_gpu: int = 0,
           extra_claims: list[tuple[str, str]] = (),
           decision: str | None = None, tasks: dict[str, Task] | None = None, role: str | None = None) -> str | None:
-    """None when the job may launch now, else the reason it may not. `running` are the job records that count as
+    """None when the job may launch now, else the reason it may not. Raises `CapacityDeferred` (never returns a
+    string for it) when the engine's measured capacity is what holds the job: `exc.reset_epoch` is the one datum
+    that bounds the hold, and a caller that persists a "capacity: ..." reason onto a record must carry that epoch
+    along with it, so whatever later asks whether the hold is still worth exempting from a stall can bound it
+    too, rather than reading a flattened string with no expiry. `running` are the job records that count as
     busy (callers choose: all open records when planning, only SUBMITTED/RUNNING when launching a PREPARED one);
     `extra_*` let the scheduler account for picks made earlier in the same plan -- `extra_claims` is `[(task_id,
     claim), ...]`, the same shape `extra_paths` already uses, so `scheduler.plan()` can never admit two claimants
@@ -331,10 +335,7 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
         return f"adapter {adapter_name} not registered"
     engine = getattr(ad, "engine", None)
     if engine:
-        try:
-            capacity.require(layout, engine)
-        except CapacityDeferred as exc:
-            return f"capacity: {exc}"
+        capacity.require(layout, engine)                 # CapacityDeferred propagates: see the docstring
     lim = limits(layout)
     gpu_busy = sum(1 for r in running if r.get("gpu")) + extra_gpu
     agent_busy = sum(1 for r in running if r.get("adapter") in MODEL_LANES) + extra_agent

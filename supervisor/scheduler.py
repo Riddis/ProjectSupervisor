@@ -211,9 +211,12 @@ def plan(layout: Layout, tasks: dict[str, Task] | None = None, unattended: bool 
             continue
         if name not in REGISTRY:
             continue                                   # adapter not built yet, or not registered in this process
-        reason = gate.check(layout, t, name, "delivery", running, extra_paths=chosen_paths,
-                            extra_agent=extra_agent, extra_gpu=extra_gpu, extra_claims=chosen_claims,
-                            decision="RUN", tasks=tasks)
+        try:
+            reason = gate.check(layout, t, name, "delivery", running, extra_paths=chosen_paths,
+                                extra_agent=extra_agent, extra_gpu=extra_gpu, extra_claims=chosen_claims,
+                                decision="RUN", tasks=tasks)
+        except CapacityDeferred:
+            continue                                      # skipped like any other capacity hold, below
         if reason:
             if reason.startswith("owned path error"):
                 tasks_mod.log(layout, "schedule_skip", "loop", task=t.id, reason=reason)
