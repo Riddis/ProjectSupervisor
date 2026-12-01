@@ -15,6 +15,12 @@ What is actually checked, and what is not:
     those are the supervisor's own scratch, the task store and the model cache, all of which legitimately change
     while an attempt runs, but not inside a same-named folder nested anywhere else in the tree; a `.venv` or `.git`,
     by contrast, is pruned wherever it sits, since either churns on its own the same way a tool cache does;
+  * for each of the task's own `test_roots` that carries its own `.venv` — the one route a declared command's
+    `cwd` opens into an interpreter the tree-wide scan above can never see, since `.venv` is pruned from it at
+    any depth — the digest of that interpreter's startup-executing surface alone (the interpreter binary, every
+    `*.pth` file in its site-packages, `sitecustomize.py`, `usercustomize.py`), before/after (snapshot/
+    _venv_startup_violations): tens of files, never the whole environment, and never asked of a test_roots entry
+    that carries no `.venv` at all;
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
     reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
     reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
@@ -295,10 +301,14 @@ def repo_manifest(root: Path, exclude: set[str] = EXCLUDED_DIRS, exclude_files: 
 
 
 def snapshot(layout: Layout, task: Task) -> dict:
-    """Pre-dispatch state: the sha256 manifest of the task's owned paths plus a working-tree manifest. A manifest
-    error (a link or a path escaping the root inside owned_paths) is recorded, not raised: it is a verification
-    failure, and raising here would kill the dispatch that is taking the snapshot."""
-    out: dict = {"owned": {}, "repo": repo_manifest(layout.root, exclude_files=excluded_files(layout))}
+    """Pre-dispatch state: the sha256 manifest of the task's owned paths plus a working-tree manifest, plus —
+    for each of the task's own `test_roots` that carries a `.venv` — the digest of that interpreter's
+    startup-executing surface (`_test_roots_venv_startup`), the one route a declared `cwd` opens that the
+    working-tree manifest can never see, since `.venv` is pruned from it at any depth. A manifest error (a link
+    or a path escaping the root inside owned_paths) is recorded, not raised: it is a verification failure, and
+    raising here would kill the dispatch that is taking the snapshot."""
+    out: dict = {"owned": {}, "repo": repo_manifest(layout.root, exclude_files=excluded_files(layout)),
+                "venv_startup": _test_roots_venv_startup(layout.root, task.test_roots)}
     if task.scoped_paths():                       # exclusive mode owns the tree: the repo manifest is its manifest
         try:
             out["owned"] = manifest(task.scoped_paths(), root=layout.root)
@@ -677,6 +687,86 @@ def _cwd_interpreter(cwd: Path) -> str:
     return str(venv_py) if venv_py.exists() else sys.executable
 
 
+def _venv_site_packages(venv_dir: Path) -> Path | None:
+    """The one `site-packages` folder inside `venv_dir`: `Lib/site-packages` on Windows, `lib/pythonX.Y/
+    site-packages` elsewhere — the version segment is read by globbing it rather than asked of an interpreter
+    this process does not itself run."""
+    win = venv_dir / "Lib" / "site-packages"
+    if win.is_dir():
+        return win
+    for p in sorted(venv_dir.glob("lib/python*/site-packages")):
+        if p.is_dir():
+            return p
+    return None
+
+
+def venv_startup_files(venv_dir: Path) -> list[Path]:
+    """The handful of files that run when the interpreter chosen for `venv_dir` (`_cwd_interpreter`) starts:
+    the interpreter binary itself, every `*.pth` file in its site-packages (each one is read, and can `import`,
+    at startup by Python's own `site` module), and the two startup-customisation modules `site` imports by name
+    if present, `sitecustomize.py` and `usercustomize.py`. Never the rest of the environment — an ordinary
+    installed dependency runs only when something imports it, not at interpreter startup, and is the honest
+    case this surface leaves alone."""
+    files = []
+    py = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if py.exists():
+        files.append(py)
+    site = _venv_site_packages(venv_dir)
+    if site is not None:
+        files.extend(sorted(site.glob("*.pth")))
+        for name in ("sitecustomize.py", "usercustomize.py"):
+            p = site / name
+            if p.exists():
+                files.append(p)
+    return files
+
+
+def venv_startup_manifest(venv_dir: Path) -> dict[str, str]:
+    """sha256 of every file `venv_startup_files` names, keyed by its path relative to `venv_dir` (POSIX) — tens
+    of entries at most, never the thousands a whole-environment hash would read."""
+    import hashlib
+    out: dict[str, str] = {}
+    for p in venv_startup_files(venv_dir):
+        key = p.relative_to(venv_dir).as_posix()
+        try:
+            out[key] = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            out[key] = ""
+    return out
+
+
+def _test_roots_venv_startup(root: Path, test_roots: list[str]) -> dict[str, dict[str, str]]:
+    """`{declared test_roots entry: venv_startup_manifest(entry/.venv)}` for every entry that carries its own
+    `.venv` — an entry with none costs nothing here and is unaffected by what this record compares, now or at
+    verification."""
+    out: dict[str, dict[str, str]] = {}
+    for r in test_roots or []:
+        try:
+            resolved = _resolve_root_relative(str(r), root).resolve()
+        except OSError:
+            continue
+        venv_dir = resolved / ".venv"
+        if venv_dir.is_dir():
+            out[str(r)] = venv_startup_manifest(venv_dir)
+    return out
+
+
+def _venv_startup_violations(before: dict, after: dict) -> list[str]:
+    """Every file under a declared test root's own `.venv` whose startup-executing surface differs between the
+    two `snapshot()` calls that bracket an attempt, named `"<test_roots entry>/.venv/<relative path>"` so the
+    detail points at the one file rather than at the whole environment. A test_roots entry present only in
+    `after` (a `.venv` built during the attempt where none existed before) is not compared here: there is no
+    baseline for it, and leaving an entry with no recorded `.venv` unaffected is the explicit honest case this
+    mechanism carries, not an oversight."""
+    out = []
+    for root, files_before in before.items():
+        files_after = after.get(root, {})
+        for name in sorted(set(files_before) | set(files_after)):
+            if files_before.get(name) != files_after.get(name):
+                out.append(f"{root}/.venv/{name}")
+    return out
+
+
 def _resolve_root_relative(p: str, root: Path) -> Path:
     path = Path(p)
     return path if path.is_absolute() else root / path
@@ -942,6 +1032,10 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
             return Outcome(False, f"post-delivery snapshot failed: {exc}")
         if after.get("error"):
             return Outcome(False, f"post-delivery snapshot failed: {after['error']}")
+        venv_violations = _venv_startup_violations(before.get("venv_startup") or {}, after.get("venv_startup") or {})
+        if venv_violations:
+            return Outcome(False, "a declared test root's own virtual environment startup surface changed "
+                           "during the attempt: " + ", ".join(venv_violations))
         skip = excluded_files(layout)
         own = own_transitions(layout)
         if scoped:
