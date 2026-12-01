@@ -32,6 +32,22 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   extra confirmation. Two new refusal codes (`RF-34`, `RF-35`); one existing table row (`RF-15`) corrected to
   what the code already did.
 
+- **Fixed: a queued command tagged as a job's own attempt, or an actor that is not the owner, could carry a
+  task through verification, review and approval to COMPLETE, or apply one of the six owner-only plan effects,
+  with no human at the keyboard.** A command whose own submitting route is tagged as a job's is now refused for
+  `task.deliver`, `task.verify`, `task.review` and `task.approve`, and for an `inbox.answer` carrying a typed
+  choice or targeting an approval-kind item — naming the kind and the submitting attempt, and opening the same
+  owner issue a failed job command already opens; the same four kinds run interactively, and a job's own
+  free-text answer to a plain question put to its own role, are unaffected. Independently, `task.approve`, an
+  inbox answer that resolves into an approval, and each of `apply_plan`/`cancel_plan`/`cancel_task`/`hold`/
+  `release_hold`/`diagnose_now` now require an owner actor and are refused before anything is written. **Neither
+  check is a boundary against a deliberate actor:** a session that clears its own job tag and claims an owner
+  identity satisfies both and still reaches a terminal status with nothing delivered — what the two checks raise
+  is the cost of the accidental path, not the deliberate one, and that residual is not closed here. Every
+  verification, review, delivery and approval record now also names the route it arrived by (`loop` or
+  `interactive`, never `job`) and its actor's identity class, and `supervisor task verify`/`review` grow their
+  own `--actor`, defaulting to `owner`, so the record no longer carries a bare role label.
+
 - **Fixed: a recognised acceptance word on an item that was never an approval no longer signs a delivery.**
   Whether an answered item could ever complete a task's approval was decided by looking up the answer's own
   first word before asking what kind of item it was, so a bare `OK`/`ACCEPT`/`YES`/`APPROVE`/`LGTM` on a plain
@@ -66,6 +82,23 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   store is not made tamper-proof by any of it — `state/tasks/`, `state/inbox/` and `state/issues/` stay
   writable by anything that can write a file, outside the repo-wide scan, and a file dropped straight into the
   owner's inbox is a later subject for detection, not something this closes.
+
+- **Fixed: a delivery that owns `config/routing.yaml` could widen what counts as proof it worked after the
+  work was dispatched, and a contract could declare a write scope that is never a deliverable or is invisible
+  to verification.** The allow-listed test commands, the three limits (`per_command_timeout_s`, `budget_s`,
+  `max_commands`), the environment base names and the declared-environment triple are now resolved once, at
+  dispatch, beside the attempt's own baseline manifest — both the loop's own inline read and the tracked verify
+  job's own later, separate read judge the delivery from that stored record, never from the live file, and a
+  missing or unreadable record falls back to the live configuration and says so in the outcome's own detail
+  rather than passing silently on the delivery's own terms; the record's own digest is carried on the
+  verification record and into the tracked job's input, so a reader can see which conditions a round was
+  actually judged by. Independently, a contract's `owned_paths`/`artifacts` entry under the secrets folder,
+  under version control, or under the store outside a decision record or a seed file at the store root is now
+  refused outright, at both the direct creation path and a seed import, naming the folder and the rule — no
+  contract here has ever declared one; declaring the configuration folder, the run folder, the whole root (`.`)
+  or a bare wildcard (`*`) stays legal but now warns exactly once, naming the entry, in both the creation path's
+  own warnings and the store-wide reader, and stays merely warned, never refused, on a plan's own create/patch
+  route too.
 
 ## 2.11.0 — 2026-12-01
 
