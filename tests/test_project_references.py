@@ -556,8 +556,8 @@ ALLOWED_TASK_IDS = {"T9-90", "T9-99", "T1-01", "T1-02", "T1-03", "T2-02"}
 # own throwaway fixture data (a decision or inbox/issue record the test creates, reads back and discards entirely
 # within itself, never a citation of a record this repository holds) -- `H-999`/`H-777`/`H-901`/`I-999`/`I-500`
 # (`tests/test_review_ui.py`, `test_hook_contracts.py`, `test_inbox.py`, `test_inbox_ui.py`, `test_render_safety.py`,
-# `test_plugin_inbox.py`, `test_issue_resolve.py`, `test_p2_1_cli_job_tag.py`) and `D-900`/`D-901`
-# (`test_g4_run_dir_artifacts.py`, `test_owner_decisions_and_contracts.py`, `test_r08_acceptance_survives_replay.py`,
+# `test_plugin_inbox.py`, `test_issue_resolve.py`, `test_cli_job_tag.py`) and `D-900`/`D-901`
+# (`test_run_dir_artifacts.py`, `test_owner_decisions_and_contracts.py`, `test_acceptance_survives_replay.py`,
 # `test_state_commits.py`, `test_migrations_plugin_config_sections.py`, `test_yaml_writers.py`).
 ALLOWED_INBOX_ISSUE_IDS = {"H-001", "H-002", "I-001", "I-002", "H-999", "H-777", "H-901", "I-999", "I-500"}
 # D-001 is the documented generic naming convention for a *new* project's own first decision record

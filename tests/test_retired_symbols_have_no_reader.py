@@ -20,8 +20,8 @@ SCAN_DIRS = ("supervisor", "docs", "tools", "examples", "plugins-catalog", "pack
 # directory, so nothing else under tests/ gets a free pass.
 ABSENCE_ASSERTIONS = {
     "test_diagnosis_plan.py",       # test_release_plan_and_new_task_fields_have_no_reader_left
-    "test_r07_import_contract.py",  # asserts "job_not_applied" not in r
-    "test_r11_typed_job.py",        # asserts "job_not_applied" not in r
+    "test_import_contract.py",      # asserts "job_not_applied" not in r
+    "test_typed_job.py",            # asserts "job_not_applied" not in r
     "test_retired_symbols_have_no_reader.py",         # this file
     "test_task_contract_matches_the_validator.py",    # asserts "new_task"/"wait_for" not in the doc
 }

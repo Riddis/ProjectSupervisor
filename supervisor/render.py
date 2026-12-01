@@ -300,7 +300,7 @@ def _core_inputs_fingerprint(layout: Layout) -> str:
 
     The task store's own share of this is `(id, rev, updated)` per task from `tasks_mod.load_all(layout)`, never
     a second `layout.tasks.glob()` — inside a turn that call is free (the turn's own snapshot), and a second real
-    scan here would be exactly the regression this project's own `test_r09_turn_snapshot.py` measures: one
+    scan here would be exactly the regression this project's own `test_turn_snapshot.py` measures: one
     task-directory scan per idle turn, not two. Deliberately excludes state/runtime/jobs/: no projection
     reads a job record, so an archive that grows with finished work must never make this walk — or the turn —
     cost more."""

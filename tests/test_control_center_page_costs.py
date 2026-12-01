@@ -2,7 +2,7 @@
 store and the whole job directory on every expensive page, continuously on the Overview's own 5s poll; the
 page-wide refresh never applies while that poll is in flight; the
 Agents "recent" list sorts by file name, not by when a job actually finished; a running job's transcript starts
-empty. Reuses the scale fixture from tests/test_r09_turn_snapshot.py (350 tasks, 1,400 job records, built by the
+empty. Reuses the scale fixture from tests/test_turn_snapshot.py (350 tasks, 1,400 job records, built by the
 test itself — no project data)."""
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from supervisor import jobs as jobs_mod
 from supervisor import store
 from supervisor.ui.app import create_app
 from supervisor.ui.sse import tail_file
-from tests.test_r09_turn_snapshot import _build_scale_fixture
+from tests.test_turn_snapshot import _build_scale_fixture
 
 WARM_BUDGET_S = 2.0          # four pages, warm cache; generous, matching this suite's own bound style
 

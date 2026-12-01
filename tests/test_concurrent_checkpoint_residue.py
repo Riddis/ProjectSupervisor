@@ -193,7 +193,7 @@ def test_an_attempt_that_edits_a_checkpoints_new_path_afterwards_still_fails(lay
     assert git(layout.root, "show", "HEAD:owned_b/new.txt").stdout == "b created this"
     assert (layout.root / "owned_b" / "new.txt").exists()
     assert (layout.root / "owned_b" / "new.txt").read_text(encoding="utf-8") == "a wrote this too"
-    from tests.test_m11a_residue_revert import note_texts
+    from tests.test_residue_revert import note_texts
     assert any("owned_b/new.txt" in n for n in note_texts(layout, "A"))
     assert any((i.get("residue_left") or []) and "owned_b/new.txt" in i["residue_left"]
                for i in inbox.open_items(layout, "owner"))
@@ -231,7 +231,7 @@ def test_residue_revert_leaves_a_path_matching_a_later_checkpoint_untouched(layo
 
     assert (root / "owned_b" / "edit.txt").read_text(encoding="utf-8") == "checkpoint content"
     assert not (run_dir / "undeclared" / "owned_b" / "edit.txt").exists()
-    from tests.test_m11a_residue_revert import events, note_texts
+    from tests.test_residue_revert import events, note_texts
     assert events(layout, "residue_reverted") == []
     assert not any("owned_b/edit.txt" in n for n in note_texts(layout, "T"))
     assert inbox.open_items(layout, "owner") == []
@@ -258,7 +258,7 @@ def test_a_reset_to_committed_content_is_reported_to_the_owner_not_treated_as_ex
     Supervisor(layout, sleep_s=0).record_outcome("A", "dgA", outcome_a, rec_a, substantive=False, worker_status="FAILED")
 
     assert (layout.root / "owned_b" / "edit.txt").read_text(encoding="utf-8") == "original"
-    from tests.test_m11a_residue_revert import events, note_texts
+    from tests.test_residue_revert import events, note_texts
     assert any("owned_b/edit.txt" in n for n in note_texts(layout, "A"))
     assert any((i.get("residue_left") or []) and "owned_b/edit.txt" in i["residue_left"]
                for i in inbox.open_items(layout, "owner"))
@@ -290,7 +290,7 @@ def test_a_git_failure_reading_head_is_treated_as_unaccountable_not_as_a_created
 
     assert (layout.root / "other" / "created_after_baseline.txt").exists()
     assert (layout.root / "other" / "created_after_baseline.txt").read_text(encoding="utf-8") == "a wrote this too"
-    from tests.test_m11a_residue_revert import note_texts
+    from tests.test_residue_revert import note_texts
     assert any("a path git cannot account for" in n and "created_after_baseline.txt" in n
               for n in note_texts(layout, "T")), note_texts(layout, "T")
     assert inbox.open_items(layout, "owner") != []
@@ -376,7 +376,7 @@ def test_residue_revert_does_not_match_a_stale_checkpoint_ledger_entry_for_a_dif
 
     Supervisor(layout, sleep_s=0)._revert_residue("T", residue, str(run_dir))
 
-    from tests.test_m11a_residue_revert import events, note_texts
+    from tests.test_residue_revert import events, note_texts
     assert events(layout, "residue_left_explained") == []
     assert any("owned_b/edit.txt" in n for n in note_texts(layout, "T"))
     assert any((i.get("residue_left") or []) and "owned_b/edit.txt" in i["residue_left"]

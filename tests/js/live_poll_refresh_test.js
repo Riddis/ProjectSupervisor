@@ -1,6 +1,6 @@
 "use strict";
 /* Proves the page-poll half of the refresh-while-busy regression against the real live.js source, under plain
-   node (shutil.which("node") gates the pytest wrapper, test_c1_c2_control_center.py) - no npm, no jsdom. Run
+   node (shutil.which("node") gates the pytest wrapper, test_control_center_page_costs.py) - no npm, no jsdom. Run
    directly from a source checkout:
    `node tests/js/live_poll_refresh_test.js` (exit 0 = pass). An optional first argument names live.js's own path
    instead - the pytest wrapper passes the installed package's own static/live.js.

@@ -34,7 +34,7 @@ from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 from tests.test_exception_route_and_checkpoints import diag_records, fake_claude  # noqa: F401
-from tests.test_f9_owner_hold_identity import _answer, _hold
+from tests.test_owner_hold_identity import _answer, _hold
 
 
 def _notes(layout, tid):

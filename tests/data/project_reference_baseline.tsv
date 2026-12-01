@@ -54,33 +54,33 @@ tests/test_execution_safeguards.py	98	N1
 tests/test_execution_safeguards.py	102	N1
 tests/test_execution_safeguards.py	103	N2
 tests/test_execution_safeguards.py	104	N2
-tests/test_f11_hold_on_automatic_paths.py	3	F9
-tests/test_f11_hold_on_automatic_paths.py	21	F3
-tests/test_f11_hold_on_automatic_paths.py	66	F9
-tests/test_f11_hold_on_automatic_paths.py	124	F3
-tests/test_f11_hold_on_automatic_paths.py	137	F3
-tests/test_f11_hold_on_automatic_paths.py	147	round 5's
-tests/test_f11_hold_on_automatic_paths.py	180	F9
-tests/test_f11_hold_on_automatic_paths.py	191	F9
-tests/test_f11_hold_on_automatic_paths.py	193	F9
-tests/test_f11_hold_on_automatic_paths.py	207	F6
-tests/test_f11_hold_on_automatic_paths.py	207	F9
-tests/test_f12_declined_requeue_accounting.py	1	F9
-tests/test_f13_non_owner_release.py	5	F11
-tests/test_f13_non_owner_release.py	10	F11
-tests/test_f13_non_owner_release.py	10	F9
-tests/test_f13_non_owner_release.py	49	F9
-tests/test_f13_non_owner_release.py	63	F11
-tests/test_f13_non_owner_release.py	64	F11
-tests/test_f9_owner_hold_identity.py	226	F9
-tests/test_f9_owner_hold_identity.py	337	F3
-tests/test_f9_owner_hold_identity.py	337	F6
+tests/test_hold_on_automatic_paths.py	3	F9
+tests/test_hold_on_automatic_paths.py	21	F3
+tests/test_hold_on_automatic_paths.py	66	F9
+tests/test_hold_on_automatic_paths.py	124	F3
+tests/test_hold_on_automatic_paths.py	137	F3
+tests/test_hold_on_automatic_paths.py	147	round 5's
+tests/test_hold_on_automatic_paths.py	180	F9
+tests/test_hold_on_automatic_paths.py	191	F9
+tests/test_hold_on_automatic_paths.py	193	F9
+tests/test_hold_on_automatic_paths.py	207	F6
+tests/test_hold_on_automatic_paths.py	207	F9
+tests/test_declined_requeue_accounting.py	1	F9
+tests/test_non_owner_release_clears_hold.py	5	F11
+tests/test_non_owner_release_clears_hold.py	10	F11
+tests/test_non_owner_release_clears_hold.py	10	F9
+tests/test_non_owner_release_clears_hold.py	49	F9
+tests/test_non_owner_release_clears_hold.py	63	F11
+tests/test_non_owner_release_clears_hold.py	64	F11
+tests/test_owner_hold_identity.py	226	F9
+tests/test_owner_hold_identity.py	337	F3
+tests/test_owner_hold_identity.py	337	F6
 tests/test_fallback_continuation.py	114	F2
 tests/test_fallback_continuation.py	120	F2
 tests/test_fallback_flagless_delivery.py	1	F2
 tests/test_file_naming.py	3	F9
-tests/test_g1_evidence_contract.py	62	F2
-tests/test_g1_evidence_contract.py	75	F2
+tests/test_evidence_contract.py	62	F2
+tests/test_evidence_contract.py	75	F2
 tests/test_gpu_lease_doctor.py	1	R4
 tests/test_gpu_lease_gate.py	205	F1
 tests/test_gpu_lease_gate.py	239	F19
@@ -106,9 +106,9 @@ tests/test_loop.py	402	F1
 tests/test_loop.py	425	F1
 tests/test_loop.py	447	F1
 tests/test_loop.py	478	F7
-tests/test_m11a_residue_revert.py	269	Round 5's
-tests/test_m11a_residue_revert.py	340	round 4's
-tests/test_m11a_residue_revert.py	357	Round 4's
+tests/test_residue_revert.py	269	Round 5's
+tests/test_residue_revert.py	340	round 4's
+tests/test_residue_revert.py	357	Round 4's
 tests/test_migrations_plugins.py	258	F1
 tests/test_migrations_plugins.py	312	R3
 tests/test_migrations_plugins.py	359	F3
@@ -123,167 +123,167 @@ tests/test_plans_apply.py	370	F9
 tests/test_plans_apply.py	400	F9
 tests/test_plans_apply.py	428	F4
 tests/test_plans_apply.py	459	F1
-tests/test_r05_approve_binds_to_shown_digest.py	106	F3
-tests/test_r26_settings_with_no_reader.py	182	R26
-tests/test_r26_settings_with_no_reader.py	182	R26-01
-tests/test_r26_settings_with_no_reader.py	203	R26
-tests/test_r26_settings_with_no_reader.py	203	R26-02
-tests/test_r28_project_references.py	4	docs/plan/LEDGER_WORK.md
-tests/test_r28_project_references.py	38	C-007
-tests/test_r28_project_references.py	38	P6-1
-tests/test_r28_project_references.py	38	P9-R6-6
-tests/test_r28_project_references.py	38	R-404
-tests/test_r28_project_references.py	38	R6
-tests/test_r28_project_references.py	38	§4.1
-tests/test_r28_project_references.py	38	§6.3
-tests/test_r28_project_references.py	39	§9.4
-tests/test_r28_project_references.py	40	0.1.0 R1
-tests/test_r28_project_references.py	40	0.1.0 round-2 review
-tests/test_r28_project_references.py	40	0.3.0's review
-tests/test_r28_project_references.py	40	R1
-tests/test_r28_project_references.py	40	review 0.1.0
-tests/test_r28_project_references.py	40	review of 0.2.0
-tests/test_r28_project_references.py	40	the framework review
-tests/test_r28_project_references.py	42	R-501
-tests/test_r28_project_references.py	44	F9
-tests/test_r28_project_references.py	52	2.8.0 step 14
-tests/test_r28_project_references.py	52	phase 3 step 2
-tests/test_r28_project_references.py	53	order of work
-tests/test_r28_project_references.py	61	2099-01-15 review finding`, `owner decision
-tests/test_r28_project_references.py	151	D-099
-tests/test_r28_project_references.py	152	D-131
-tests/test_r28_project_references.py	152	H-135
-tests/test_r28_project_references.py	171	P6-1
-tests/test_r28_project_references.py	171	P9-R6-6
-tests/test_r28_project_references.py	171	R6
-tests/test_r28_project_references.py	172	R-808a/b
-tests/test_r28_project_references.py	172	R-808d
-tests/test_r28_project_references.py	173	P9-R6-B
-tests/test_r28_project_references.py	173	R6
-tests/test_r28_project_references.py	174	C-007
-tests/test_r28_project_references.py	174	R-404
-tests/test_r28_project_references.py	175	C-007
-tests/test_r28_project_references.py	179	RF-16, added in 2.10.0
-tests/test_r28_project_references.py	187	C-007
-tests/test_r28_project_references.py	192	QK-06
-tests/test_r28_project_references.py	192	VX-06
-tests/test_r28_project_references.py	192	ZQ-05
-tests/test_r28_project_references.py	194	Q3-2
-tests/test_r28_project_references.py	194	S9-4
-tests/test_r28_project_references.py	194	V26-01
-tests/test_r28_project_references.py	202	Z0-9
-tests/test_r28_project_references.py	209	F5
-tests/test_r28_project_references.py	209	M11
-tests/test_r28_project_references.py	209	N6
-tests/test_r28_project_references.py	209	R4
-tests/test_r28_project_references.py	223	§4.1
-tests/test_r28_project_references.py	223	§6.3
-tests/test_r28_project_references.py	223	§9.4
-tests/test_r28_project_references.py	224	Section 8.5
-tests/test_r28_project_references.py	224	section 3.3
-tests/test_r28_project_references.py	224	section 8
-tests/test_r28_project_references.py	225	Sec. 2.5
-tests/test_r28_project_references.py	225	Sec2.5
-tests/test_r28_project_references.py	225	sec 8
-tests/test_r28_project_references.py	242	sec 30
-tests/test_r28_project_references.py	242	sec5
-tests/test_r28_project_references.py	250	section 3.3
-tests/test_r28_project_references.py	256	the design
-tests/test_r28_project_references.py	256	the ruling
-tests/test_r28_project_references.py	271	finding on 0.2.0
-tests/test_r28_project_references.py	271	review of 0.2.0
-tests/test_r28_project_references.py	272	0.1.0 R1
-tests/test_r28_project_references.py	272	0.1.0 review
-tests/test_r28_project_references.py	272	0.1.0 round 2
-tests/test_r28_project_references.py	272	0.3.0's review
-tests/test_r28_project_references.py	272	R1
-tests/test_r28_project_references.py	272	review 0.1.0
-tests/test_r28_project_references.py	273	0.2.0, a trial finding
-tests/test_r28_project_references.py	273	0.2.0, second round
-tests/test_r28_project_references.py	276	F6
-tests/test_r28_project_references.py	276	round 3 #1
-tests/test_r28_project_references.py	276	round-2 review
-tests/test_r28_project_references.py	276	round-3 F6
-tests/test_r28_project_references.py	277	probe p1
-tests/test_r28_project_references.py	277	the framework review
-tests/test_r28_project_references.py	283	2.9.0, the review
-tests/test_r28_project_references.py	300	the framework review
-tests/test_r28_project_references.py	302	second review round
-tests/test_r28_project_references.py	304	Round 5's
-tests/test_r28_project_references.py	304	round 4's
-tests/test_r28_project_references.py	320	0.1.0 G1
-tests/test_r28_project_references.py	320	G1, 0.1.0
-tests/test_r28_project_references.py	321	M11
-tests/test_r28_project_references.py	321	M11(a), first shape (2.5.0
-tests/test_r28_project_references.py	321	M11(b), 2.5.0
-tests/test_r28_project_references.py	322	N6
-tests/test_r28_project_references.py	330	F9
-tests/test_r28_project_references.py	330	F9, 2.10.0
-tests/test_r28_project_references.py	334	AB9, 2.10.0
-tests/test_r28_project_references.py	337	C-007
-tests/test_r28_project_references.py	337	R-404
-tests/test_r28_project_references.py	343	G6, 0.2.0
-tests/test_r28_project_references.py	345	G2 (from 1.11.0
-tests/test_r28_project_references.py	345	G5**... | 1.12.0
-tests/test_r28_project_references.py	370	RF-16, added in 2.10.0
-tests/test_r28_project_references.py	432	2.8.0 step 14
-tests/test_r28_project_references.py	432	2.9.0's step 12
-tests/test_r28_project_references.py	434	phase 3 step 2
-tests/test_r28_project_references.py	435	order of work
-tests/test_r28_project_references.py	463	rule\n(2099-03-10
-tests/test_r28_project_references.py	500	AFTER_PHASE9
-tests/test_r28_project_references.py	500	LEDGER_NOTES
-tests/test_r28_project_references.py	500	section 5
-tests/test_r28_project_references.py	508	ALLOWED_TASK_IDS
-tests/test_r28_project_references.py	508	GATE_NAMES
-tests/test_r28_project_references.py	554	D-131
-tests/test_r28_project_references.py	555	H-135
-tests/test_r28_project_references.py	599	F5
-tests/test_r28_project_references.py	599	R-16
-tests/test_r28_project_references.py	715	sections 1
-tests/test_r28_project_references.py	757	N6
-tests/test_r28_project_references.py	757	rule\n(2099-03-10
-tests/test_r28_project_references.py	872	section 3.3
-tests/test_r28_project_references.py	873	0.1.0 R1
-tests/test_r28_project_references.py	873	R1
-tests/test_r28_project_references.py	873	review 0.1.0
-tests/test_r28_project_references.py	885	F9
-tests/test_r28_project_references.py	885	M11
-tests/test_r28_project_references.py	885	Q3-2
-tests/test_r28_project_references.py	885	QK-06
-tests/test_r28_project_references.py	885	R4
-tests/test_r28_project_references.py	885	S9-4
-tests/test_r28_project_references.py	885	V26-01
-tests/test_r28_project_references.py	885	VX-06
-tests/test_r28_project_references.py	885	ZQ-05
-tests/test_r28_project_references.py	886	D-131
-tests/test_r28_project_references.py	886	H-135
-tests/test_r28_project_references.py	886	T10-01
-tests/test_r28_project_references.py	886	T21-4
-tests/test_r28_project_references.py	895	VX-06
-tests/test_r28_project_references.py	896	ZQ-05
-tests/test_r28_project_references.py	897	QK-06
-tests/test_r28_project_references.py	898	Q3-2
-tests/test_r28_project_references.py	899	S9-4
-tests/test_r28_project_references.py	900	V26-01
-tests/test_r28_project_references.py	901	M11
-tests/test_r28_project_references.py	902	F9
-tests/test_r28_project_references.py	903	R4
-tests/test_r28_project_references.py	904	T10-01
-tests/test_r28_project_references.py	905	T21-4
-tests/test_r28_project_references.py	906	H-135
-tests/test_r28_project_references.py	907	D-131
-tests/test_r28_project_references.py	908	AFTER_PHASE9
-tests/test_r28_project_references.py	908	section 5
-tests/test_r28_project_references.py	909	LEDGER_NOTES
-tests/test_r28_project_references.py	912	F9
-tests/test_r28_project_references.py	913	F12
-tests/test_r28_project_references.py	914	Example Harbor
-tests/test_r28_project_references.py	915	second review round
-tests/test_r28_project_references.py	916	Round 5's
-tests/test_r28_project_references.py	951	section 5
-tests/test_r28_project_references.py	980	G1, 2.4.0
-tests/test_r28_project_references.py	1057	The design
+tests/test_approve_binds_to_shown_digest.py	106	F3
+tests/test_settings_with_no_reader.py	182	R26
+tests/test_settings_with_no_reader.py	182	R26-01
+tests/test_settings_with_no_reader.py	203	R26
+tests/test_settings_with_no_reader.py	203	R26-02
+tests/test_project_references.py	4	docs/plan/LEDGER_WORK.md
+tests/test_project_references.py	38	C-007
+tests/test_project_references.py	38	P6-1
+tests/test_project_references.py	38	P9-R6-6
+tests/test_project_references.py	38	R-404
+tests/test_project_references.py	38	R6
+tests/test_project_references.py	38	§4.1
+tests/test_project_references.py	38	§6.3
+tests/test_project_references.py	39	§9.4
+tests/test_project_references.py	40	0.1.0 R1
+tests/test_project_references.py	40	0.1.0 round-2 review
+tests/test_project_references.py	40	0.3.0's review
+tests/test_project_references.py	40	R1
+tests/test_project_references.py	40	review 0.1.0
+tests/test_project_references.py	40	review of 0.2.0
+tests/test_project_references.py	40	the framework review
+tests/test_project_references.py	42	R-501
+tests/test_project_references.py	44	F9
+tests/test_project_references.py	52	2.8.0 step 14
+tests/test_project_references.py	52	phase 3 step 2
+tests/test_project_references.py	53	order of work
+tests/test_project_references.py	61	2099-01-15 review finding`, `owner decision
+tests/test_project_references.py	151	D-099
+tests/test_project_references.py	152	D-131
+tests/test_project_references.py	152	H-135
+tests/test_project_references.py	171	P6-1
+tests/test_project_references.py	171	P9-R6-6
+tests/test_project_references.py	171	R6
+tests/test_project_references.py	172	R-808a/b
+tests/test_project_references.py	172	R-808d
+tests/test_project_references.py	173	P9-R6-B
+tests/test_project_references.py	173	R6
+tests/test_project_references.py	174	C-007
+tests/test_project_references.py	174	R-404
+tests/test_project_references.py	175	C-007
+tests/test_project_references.py	179	RF-16, added in 2.10.0
+tests/test_project_references.py	187	C-007
+tests/test_project_references.py	192	QK-06
+tests/test_project_references.py	192	VX-06
+tests/test_project_references.py	192	ZQ-05
+tests/test_project_references.py	194	Q3-2
+tests/test_project_references.py	194	S9-4
+tests/test_project_references.py	194	V26-01
+tests/test_project_references.py	202	Z0-9
+tests/test_project_references.py	209	F5
+tests/test_project_references.py	209	M11
+tests/test_project_references.py	209	N6
+tests/test_project_references.py	209	R4
+tests/test_project_references.py	223	§4.1
+tests/test_project_references.py	223	§6.3
+tests/test_project_references.py	223	§9.4
+tests/test_project_references.py	224	Section 8.5
+tests/test_project_references.py	224	section 3.3
+tests/test_project_references.py	224	section 8
+tests/test_project_references.py	225	Sec. 2.5
+tests/test_project_references.py	225	Sec2.5
+tests/test_project_references.py	225	sec 8
+tests/test_project_references.py	242	sec 30
+tests/test_project_references.py	242	sec5
+tests/test_project_references.py	250	section 3.3
+tests/test_project_references.py	256	the design
+tests/test_project_references.py	256	the ruling
+tests/test_project_references.py	271	finding on 0.2.0
+tests/test_project_references.py	271	review of 0.2.0
+tests/test_project_references.py	272	0.1.0 R1
+tests/test_project_references.py	272	0.1.0 review
+tests/test_project_references.py	272	0.1.0 round 2
+tests/test_project_references.py	272	0.3.0's review
+tests/test_project_references.py	272	R1
+tests/test_project_references.py	272	review 0.1.0
+tests/test_project_references.py	273	0.2.0, a trial finding
+tests/test_project_references.py	273	0.2.0, second round
+tests/test_project_references.py	276	F6
+tests/test_project_references.py	276	round 3 #1
+tests/test_project_references.py	276	round-2 review
+tests/test_project_references.py	276	round-3 F6
+tests/test_project_references.py	277	probe p1
+tests/test_project_references.py	277	the framework review
+tests/test_project_references.py	283	2.9.0, the review
+tests/test_project_references.py	300	the framework review
+tests/test_project_references.py	302	second review round
+tests/test_project_references.py	304	Round 5's
+tests/test_project_references.py	304	round 4's
+tests/test_project_references.py	320	0.1.0 G1
+tests/test_project_references.py	320	G1, 0.1.0
+tests/test_project_references.py	321	M11
+tests/test_project_references.py	321	M11(a), first shape (2.5.0
+tests/test_project_references.py	321	M11(b), 2.5.0
+tests/test_project_references.py	322	N6
+tests/test_project_references.py	330	F9
+tests/test_project_references.py	330	F9, 2.10.0
+tests/test_project_references.py	334	AB9, 2.10.0
+tests/test_project_references.py	337	C-007
+tests/test_project_references.py	337	R-404
+tests/test_project_references.py	343	G6, 0.2.0
+tests/test_project_references.py	345	G2 (from 1.11.0
+tests/test_project_references.py	345	G5**... | 1.12.0
+tests/test_project_references.py	370	RF-16, added in 2.10.0
+tests/test_project_references.py	432	2.8.0 step 14
+tests/test_project_references.py	432	2.9.0's step 12
+tests/test_project_references.py	434	phase 3 step 2
+tests/test_project_references.py	435	order of work
+tests/test_project_references.py	463	rule\n(2099-03-10
+tests/test_project_references.py	500	AFTER_PHASE9
+tests/test_project_references.py	500	LEDGER_NOTES
+tests/test_project_references.py	500	section 5
+tests/test_project_references.py	508	ALLOWED_TASK_IDS
+tests/test_project_references.py	508	GATE_NAMES
+tests/test_project_references.py	554	D-131
+tests/test_project_references.py	555	H-135
+tests/test_project_references.py	599	F5
+tests/test_project_references.py	599	R-16
+tests/test_project_references.py	715	sections 1
+tests/test_project_references.py	757	N6
+tests/test_project_references.py	757	rule\n(2099-03-10
+tests/test_project_references.py	872	section 3.3
+tests/test_project_references.py	873	0.1.0 R1
+tests/test_project_references.py	873	R1
+tests/test_project_references.py	873	review 0.1.0
+tests/test_project_references.py	885	F9
+tests/test_project_references.py	885	M11
+tests/test_project_references.py	885	Q3-2
+tests/test_project_references.py	885	QK-06
+tests/test_project_references.py	885	R4
+tests/test_project_references.py	885	S9-4
+tests/test_project_references.py	885	V26-01
+tests/test_project_references.py	885	VX-06
+tests/test_project_references.py	885	ZQ-05
+tests/test_project_references.py	886	D-131
+tests/test_project_references.py	886	H-135
+tests/test_project_references.py	886	T10-01
+tests/test_project_references.py	886	T21-4
+tests/test_project_references.py	895	VX-06
+tests/test_project_references.py	896	ZQ-05
+tests/test_project_references.py	897	QK-06
+tests/test_project_references.py	898	Q3-2
+tests/test_project_references.py	899	S9-4
+tests/test_project_references.py	900	V26-01
+tests/test_project_references.py	901	M11
+tests/test_project_references.py	902	F9
+tests/test_project_references.py	903	R4
+tests/test_project_references.py	904	T10-01
+tests/test_project_references.py	905	T21-4
+tests/test_project_references.py	906	H-135
+tests/test_project_references.py	907	D-131
+tests/test_project_references.py	908	AFTER_PHASE9
+tests/test_project_references.py	908	section 5
+tests/test_project_references.py	909	LEDGER_NOTES
+tests/test_project_references.py	912	F9
+tests/test_project_references.py	913	F12
+tests/test_project_references.py	914	Example Harbor
+tests/test_project_references.py	915	second review round
+tests/test_project_references.py	916	Round 5's
+tests/test_project_references.py	951	section 5
+tests/test_project_references.py	980	G1, 2.4.0
+tests/test_project_references.py	1057	The design
 tests/test_review.py	144	second review round
 tests/test_review_packet_prior_round.py	84	first review round
 tests/test_rewrite_access.py	363	F9
