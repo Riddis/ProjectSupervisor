@@ -525,8 +525,10 @@ class ClaudeCliAdapter(ProcessAdapter):
         ask = run_dir / "followup_prompt.md"
         why = (f" The supervisor could not accept it: {error[:600]}." if error else "")
         ask.write_text(f"Your previous answer lacked a valid fenced JSON `{spec.get('result_kind', 'delivery')}` object "
-                       f"(schema_version 1).{why} Reply with ONLY the corrected JSON block describing what you actually "
-                       "completed — keep your verdict and findings, fix only what the error names.", encoding="utf-8")
+                       f"(schema_version 1).{why} No notification will ever arrive here — if you ended that turn "
+                       "waiting for one, none is coming. Reply with ONLY the corrected JSON block describing the "
+                       "state as it stands now — keep your verdict and findings, fix only what the error names.",
+                       encoding="utf-8")
         argv = self.command({**spec, "resume": session_id})
         tmp = run_dir / "followup_stdout.partial"
         try:
