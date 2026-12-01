@@ -123,15 +123,18 @@ JOB_CONTROL_ENV_VARS = ("SUPERVISOR_ATTEMPT", "SUPERVISOR_JOB", "SUPERVISOR_ATTE
                         "SUPERVISOR_ROOT", "SUPERVISOR_PROGRESS_FILE")
 
 
-def declared_test_env(layout: Layout | None = None) -> dict[str, str]:
+def declared_test_env(layout: Layout | None = None,
+                      base_names: tuple[str, ...] | list[str] | None = None) -> dict[str, str]:
     """The environment a declared command runs under: the same declared
     *base* allow-list a process job's own subprocess starts from (`envconfig.base_names`) — never this
     process's whole `os.environ`, which is how a vendor variable the project never named in `config/routing.yaml`
     used to reach a declared command just because the loop's own launching session happened to carry it — with
     every `SUPERVISOR_*` name dropped regardless of whether it is on the base (the loop's own identity markers
-    are never a declared command's business)."""
+    are never a declared command's business). `base_names`, when given (a dispatch-time conditions record,
+    `resolved_conditions`), is used instead of reading `config/routing.yaml` live, so a base widened or
+    narrowed after dispatch never reaches this attempt's own commands."""
     from . import envconfig
-    base = envconfig.base_names(layout)
+    base = base_names if base_names is not None else envconfig.base_names(layout)
     env = {k: os.environ[k] for k in base if k in os.environ and not k.startswith("SUPERVISOR_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     return env
@@ -447,6 +450,42 @@ def allowed_test_commands(layout: Layout) -> list[str]:
     if configured:
         return [str(c) for c in configured]
     return list(ALLOWED_TEST_COMMANDS)
+
+
+# The four values a dispatched attempt is promised it will be judged by: the allow-listed commands, the three
+# limits, the declared environment's own base names, and the pinned (interpreter, cwd, PATH) triple. A project
+# whose own contract legitimately owns config/routing.yaml can widen or narrow any of these while an attempt is
+# in flight; resolved_conditions() is what a dispatch freezes, once, so neither read point that judges the
+# attempt later decides from whatever the file holds by the time it is asked.
+CONDITIONS_KEYS = ("allowed_test_commands", "limits", "env_base_names", "declared_environment")
+
+
+def resolved_conditions(layout: Layout) -> dict:
+    """The current value of every key in CONDITIONS_KEYS, read live from config/routing.yaml — the one
+    function both the dispatch-time freeze (supervisor.loop, beside before_manifest.json) and this module's
+    own fallback call to judge a delivery with no recorded conditions."""
+    from . import envconfig
+    return {"allowed_test_commands": allowed_test_commands(layout), "limits": limits(layout),
+           "env_base_names": list(envconfig.base_names(layout)), "declared_environment": declared_environment(layout)}
+
+
+def conditions_digest(conditions: dict) -> str:
+    """sha256 of the resolved conditions (sorted keys) — recorded on verification.json so a reader can see
+    which conditions a delivery was actually judged by, without a second full copy of the dict on every record."""
+    import hashlib
+    import json
+    return hashlib.sha256(json.dumps(conditions, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def conditions_or_fallback(layout: Layout, conditions: dict | None) -> tuple[dict, str]:
+    """`conditions` as given, when it carries every key in CONDITIONS_KEYS (a dispatch-time record read from
+    disk), else resolved_conditions(layout) read live right now — with a note the caller folds into its own
+    Outcome.detail. A missing or unreadable conditions record must fall back and say so, never judge the
+    delivery silently on whatever the live file holds."""
+    if isinstance(conditions, dict) and all(k in conditions for k in CONDITIONS_KEYS):
+        return conditions, ""
+    return resolved_conditions(layout), ("no recorded conditions for this attempt (missing or unreadable); "
+                                         "verification fell back to the current configuration")
 
 
 # The post-command scan's own default, empty until a project names one in its own config/routing.yaml
@@ -907,15 +946,20 @@ def any_test_root_outside_project(root: Path, test_roots: list[str]) -> bool:
 
 def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | None = None, tag: str = "verify",
                        roots: tuple[str, ...] = (), timeout_s: int = TEST_TIMEOUT_S, budget_s: int = TEST_BUDGET_S,
-                       max_commands: int = MAX_TEST_COMMANDS, layout: Layout | None = None) -> tuple[bool, list[dict]]:
+                       max_commands: int = MAX_TEST_COMMANDS, layout: Layout | None = None,
+                       env_base_names: tuple[str, ...] | list[str] | None = None,
+                       current_allowed: list[str] | None = None) -> tuple[bool, list[dict]]:
     """Re-run each declared command; returns (all passed, observations). Bounded by `max_commands`, `timeout_s`
     per command and `budget_s` overall (each limit is a project's own `verification` setting, falling back to this
     module's constant). Each entry's own `cwd`, when given, must resolve inside `roots` (the task's own
     `test_roots`) or the project root itself;
     otherwise the command is refused and never run. The supervisor is single-threaded and the owner's PAUSE/STOP
-    cannot be applied while this runs. Every command runs under `declared_test_env(layout)` (the declared base,
-    never this process's own job-control variables) and its own observation names the interpreter, cwd
-    and PATH it ran with. A pytest command's own `--basetemp` scratch directory is removed once every
+    cannot be applied while this runs. Every command runs under `declared_test_env(layout, env_base_names)` (the
+    declared base, never this process's own job-control variables) and its own observation names the interpreter,
+    cwd and PATH it ran with. `env_base_names` and `current_allowed`, when given, come from a dispatch-time
+    conditions record rather than a live read of `config/routing.yaml`: `current_allowed` is folded into the
+    allow-list-miss message alongside `allowed` itself only when the two differ, so a refusal under a frozen
+    list also names what the live configuration would have let through. A pytest command's own `--basetemp` scratch directory is removed once every
     command has passed; a failing verification keeps each command's directory, named by its own
     `obs["basetemp"]`. A pytest or a unittest command that exits 0 but whose own summary reports no test run
     (`_pytest_ran_a_test`, `_unittest_ran_a_test`) is refused the same as one outside the allow-list. A `ruff
@@ -932,7 +976,7 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
     root = Path(root).resolve()
     ok, results = True, []
     scratch_dirs: list[Path] = []
-    env = declared_test_env(layout)
+    env = declared_test_env(layout, env_base_names)
     deadline = time.monotonic() + budget_s
     for entry in declared[:max_commands]:
         command = str((entry or {}).get("command", "")).strip() if isinstance(entry, dict) else ""
@@ -957,9 +1001,12 @@ def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | No
                                 "error": f"command carries the no-evidence flag {carried}, refused before the "
                                          "allow-list is even checked"})
             else:
+                widened = ("; the current configuration also allows: " + ", ".join(current_allowed)
+                          if current_allowed is not None and list(current_allowed) != list(allowed) else "")
                 results.append({"command": command, "exit_code": None,
-                                "error": "command not in verification.allowed_test_commands; allowed: "
-                                         + ", ".join(allowed) + " (config/routing.yaml verification.allowed_test_commands)"})
+                                "error": "command not in verification.allowed_test_commands; allowed at dispatch: "
+                                         + ", ".join(allowed) + widened
+                                         + " (config/routing.yaml verification.allowed_test_commands)"})
             ok = False
             continue
         cwd = root
@@ -1101,37 +1148,53 @@ def failure_reason(outcome: Outcome) -> str | None:
 
 
 def commands_outcome(ok: bool, results: list[dict], fixed: list[str], checks_declared: bool,
-                     environment: dict[str, str] | None = None) -> Outcome:
+                     environment: dict[str, str] | None = None, conditions_digest: str | None = None,
+                     fallback_note: str = "") -> Outcome:
     """The Outcome for a finished command run — shared by the inline path and the verify job (supervisor.verify_job).
     `environment` (declared_environment()), when given, is carried on the report as-is: the same pinned
     (interpreter, cwd, PATH) triple the worker's own brief states, so verification.json and the brief can be
-    compared directly instead of inferred to agree."""
-    report_extra = {"environment": environment} if environment is not None else {}
+    compared directly instead of inferred to agree. `conditions_digest`, when given, names which resolved
+    conditions (verify.resolved_conditions) this round judged the delivery by. `fallback_note`, when non-empty
+    (no recorded conditions for this attempt), is folded into the detail — never left for the report alone to
+    carry, so a reader of the verdict sees it without opening a second file."""
+    report_extra = {}
+    if environment is not None:
+        report_extra["environment"] = environment
+    if conditions_digest is not None:
+        report_extra["conditions_digest"] = conditions_digest
     if not ok:
         failed = [r for r in results if r.get("exit_code") != 0]
         fixed_set = {c.strip() for c in fixed}
         label = "required check failed: " if any(str(r.get("command", "")).strip() in fixed_set for r in failed) else "declared test failed: "
-        return Outcome(False, label
-                       + "; ".join(f"{r['command']} -> {r.get('exit_code') if r.get('exit_code') is not None else r.get('error')}"
-                                   for r in failed),
-                       report={"tests": results, **report_extra})
-    return Outcome(True, "artifacts present; " + ("required checks and " if checks_declared else "") + "declared tests passed",
-                   report={"tests": results, **report_extra})
+        detail = (label
+                 + "; ".join(f"{r['command']} -> {r.get('exit_code') if r.get('exit_code') is not None else r.get('error')}"
+                             for r in failed))
+    else:
+        detail = "artifacts present; " + ("required checks and " if checks_declared else "") + "declared tests passed"
+    if fallback_note:
+        detail = f"{detail} ({fallback_note})"
+    return Outcome(ok, detail, report={"tests": results, **report_extra})
 
 
 def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[dict] | None = None,
           before: dict | None = None, require_tests: bool = False, ignore: tuple[str, ...] = (),
-          checks: list[dict] | None = None, run_commands: bool = True) -> Outcome:
+          checks: list[dict] | None = None, run_commands: bool = True,
+          conditions: dict | None = None) -> Outcome:
     """Verify one delivery. `before` is a snapshot() taken before dispatch (present for every writing job); `ignore`
     names roots that other work was writing during the attempt (concurrent jobs), which this delivery is not
     answerable for; `checks` are the task contract's own executable checks, re-run before the worker's evidence.
+    `conditions` is the dispatch-time record (supervisor.loop's conditions.json, read beside before_manifest.json)
+    this delivery is promised it is judged by — the allow-list, the three limits, the environment base names and
+    the declared-environment triple; `conditions_or_fallback` reads live and says so in the Outcome's detail when
+    it is missing or unreadable, rather than judging silently on whatever config/routing.yaml holds right now.
     With `run_commands=False` the file checks run now and the commands are returned as `report["pending_commands"]`
     for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded) and its
     report also carries `command_write_before` (this call's own pre-command repo_manifest),
-    `command_write_ignore` (`ignore`, unchanged) and `command_write_started` (the moment that baseline was
-    taken) across, so that job's own post-command scan (supervisor.verify_job, scan_command_writes) judges the
-    identical baseline this call would have, and can re-ask which roots another job owns for the window that
-    opens here."""
+    `command_write_ignore` (`ignore`, unchanged), `command_write_started` (the moment that baseline was
+    taken) and `conditions` (the parameter as given, unresolved — None stays None, so the tracked job falls
+    back and says so on its own terms rather than inheriting this call's fallback) across, so that job's own
+    post-command scan (supervisor.verify_job, scan_command_writes) judges the identical baseline this call
+    would have, and can re-ask which roots another job owns for the window that opens here."""
     missing = [f for f in files if not (layout.root / f).exists()]
     if missing:
         return Outcome(False, "missing artifacts: " + ", ".join(missing))
@@ -1186,18 +1249,24 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
             # The tracked lane (supervisor.verify_job) runs these commands in a separate process, possibly long
             # after this call returns - its own post-command scan needs the same pre-command baseline and the
             # same `ignore` this call already has, carried here rather than re-snapshotted once the job starts
-            # (a second snapshot would race the first instead of bracketing the same window it does).
+            # (a second snapshot would race the first instead of bracketing the same window it does). `conditions`
+            # is carried exactly as given (None stays None) rather than resolved here, so a missing record falls
+            # back and says so independently in the tracked job's own process too.
             return Outcome(True, "artifacts present; commands pending",
                            report={"pending_commands": to_run, "fixed": fixed,
                                     "command_write_before": (after.get("repo") or {}) if before else None,
                                     "command_write_ignore": list(ignore),
-                                    "command_write_started": window_open})
-        lim = limits(layout)              # the inline path clamps the two time limits (G3): it holds state/.lock
-        ok, results = run_declared_tests(layout.root, to_run, allowed_test_commands(layout), tag=f"verify_{task.id}",
+                                    "command_write_started": window_open,
+                                    "conditions": conditions})
+        cond, fallback_note = conditions_or_fallback(layout, conditions)
+        lim = cond["limits"]              # the inline path clamps the two time limits (G3): it holds state/.lock
+        ok, results = run_declared_tests(layout.root, to_run, cond["allowed_test_commands"], tag=f"verify_{task.id}",
                                          roots=tuple(task.test_roots), timeout_s=min(lim["per_command_timeout_s"], TEST_TIMEOUT_S),
                                          budget_s=min(lim["budget_s"], TEST_BUDGET_S), max_commands=lim["max_commands"],
-                                         layout=layout)
-        outcome = commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
+                                         layout=layout, env_base_names=cond["env_base_names"],
+                                         current_allowed=allowed_test_commands(layout))
+        outcome = commands_outcome(ok, results, fixed, bool(checks), environment=cond["declared_environment"],
+                                   conditions_digest=conditions_digest(cond), fallback_note=fallback_note)
         if before:
             outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore,
                                           task_id=task.id, started=window_open)
