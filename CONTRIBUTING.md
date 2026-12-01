@@ -66,6 +66,20 @@ under that same combined licence (Apache License 2.0 with the Commons Clause) as
 a pull request is your agreement to that. Plugin packages keep their own authors' own licences; the catalog index
 records a package's licence, and never approves one.
 
+## Commit messages
+
+A commit's subject and body are held to the rule this repository already applies to every other file: no pointer
+into a record that lives only in the history of the project that commissions this framework's development -- a
+task id, a decision/inbox/issue id, a release or review document's path or bare name, a review-finding id
+(hyphenated or bare), a design-section citation, or any of the guard's other shapes
+(`tests/test_project_references.py`). The rule is restated here rather than cited to that file, on the same
+reasoning this repository applies to every other citation. Run it locally before committing with
+`git config core.hooksPath .githooks` (the same one-time, per-clone setting the pre-commit boundary check already
+uses, so one setting turns both hooks on); the same check also runs as a pull-request workflow step over every
+commit of the range, so a message that slips past a contributor's own clone is still caught before merge. Commits
+made from this point on carry the GitHub no-reply address for this repository's own history, not a personal one;
+earlier commits and tags are left exactly as they were.
+
 ## Where to start
 
 - `docs/FRAMEWORK_VS_PLUGIN.md` for the shorter version of the boundary.

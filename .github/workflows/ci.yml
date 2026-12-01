@@ -70,6 +70,24 @@ jobs:
       - name: ruff check --select F
         run: ruff check --select F .
 
+  commit_messages:
+    # Every commit of a pull request's range, held to the same rule tests/test_project_references.py already
+    # holds the rest of this repository to (CONTRIBUTING.md, "Commit messages"). A push to main has no range of
+    # its own commits to check this way, so this job runs on pull requests only.
+    name: commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: tools/commit_message_check.py --range (every commit of this pull request)
+        run: python tools/commit_message_check.py --range "${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
+
   suite:
     name: G3 suite (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
