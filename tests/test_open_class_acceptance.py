@@ -8,6 +8,8 @@ inbox item for it. One escalation per task, however many later rounds repeat the
 The second half is a plain function test of the later-round review instruction: the same instruction a
 delivery review's later rounds already carry must be available to a round that is not tied to one task's own
 delivery digest at all, for a release review's own rounds."""
+import yaml
+
 from supervisor import escalation, inbox as inbox_mod, jobs as jobs_mod, packets, tasks
 from tests.conftest import make_task
 from tests.test_escalation import FakeSupervisor
@@ -106,6 +108,29 @@ def test_a_task_with_no_reviewer_and_no_review_budget_is_unaffected(layout):
     outcome = escalation.record_failure(sup, "T", "verification", "problem three")
     assert outcome["action"] == "escalate"
     assert sup.diagnoses and sup.diagnoses[-1]["extra"]["diag_level"] == "manager"
+
+
+def test_an_unavailable_architect_lane_still_reaches_the_owner(layout):
+    """`diagnosis.dispatch` returns None not only when a question is already open for this task (that case
+    returns the existing record instead) but also when the architect lane itself cannot run it — disabled,
+    missing from the adapter registry, or out of capacity. The open-class route must not read that None as
+    nothing left to do: the owner still has to hear, the same way `diagnosis.ingest`'s own `architect` action
+    falls back to the owner when its next dispatch comes back empty."""
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text(yaml.safe_dump({"escalation": {"diagnosis": False}}))
+    make_task(layout, "T", reviewer=["code_review"])
+    tasks.set_status(layout, "T", "IN_PROGRESS")
+    sup = FakeSupervisor(layout)
+    _round(layout, "T", "d1", "F-A")
+    escalation.record_failure(sup, "T", "review", "round 1: finding F-A")
+    _round(layout, "T", "d2", "F-B")
+    escalation.record_failure(sup, "T", "review", "round 2: finding F-B, new ground")
+    _round(layout, "T", "d3", "F-C")
+    outcome = escalation.record_failure(sup, "T", "review", "round 3: finding F-C, new ground again")
+    assert outcome["action"] == "escalate"
+    assert not sup.diagnoses, "the architect lane is disabled; no diagnosis session can have been dispatched"
+    items = inbox_mod.open_items(layout, "owner")
+    assert items, "an unavailable architect lane must still reach the owner rather than go silent"
 
 
 def test_the_later_round_instruction_reaches_a_release_review_too():
