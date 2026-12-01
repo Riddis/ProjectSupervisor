@@ -1950,27 +1950,30 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
     if status in ("applying", "stuck") and not _history_carries_applying(doc):
         return _refuse_forged_resumption(layout, plan_id, doc)
 
-    # Re-validated and re-checked against its own approval on every entry, not only at promotion: a plan whose
-    # remaining operations no longer validate, or whose operations no longer match the digest the owner's
-    # approval was sought on, stops here rather than resuming on stale grounds. A Hold placed after promotion is
-    # not this: `_refuse_held_subject` already answers for RF-22 before promotion, a Hold is a pause the owner
-    # lifts rather than a defect in the plan, and `_effect_resume` below already re-reads the subject fresh and
-    # stalls visibly rather than releasing it (and never clears the Hold itself) -- so a Hold placed mid-plan is
-    # left to that effect, past the first entry, rather than re-validated into a terminal refusal here.
+    # Re-validated on every entry, not only at promotion: a plan whose remaining operations no longer validate
+    # stops here rather than resuming on stale grounds. A Hold placed after promotion is not that:
+    # `_refuse_held_subject` already answers for RF-22 before promotion, a Hold is a pause the owner lifts rather
+    # than a defect in the plan, and `_effect_resume` below already re-reads the subject fresh and stalls visibly
+    # rather than releasing it (and never clears the Hold itself) -- so a Hold placed mid-plan is left to that
+    # effect, past the first entry, rather than re-validated into a terminal refusal here.
     subject_id = (doc.get("subject") or {}).get("task")
     held = status != "awaiting_approval" and getattr(tasks_mod.load_all(layout).get(subject_id), "held", False)
+    report = PlanReport()
     if not held:
         report, refusals = _revalidate_remaining(layout, plan_id, doc)
         if refusals:
             return _fail_refused(layout, plan_id, refusals, report.as_dict())
-        approval = doc.get("approval")
-        if approval:
-            current_digest = operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
-            stale = operations_stale_refusal(approval.get("operations_digest"), current_digest)
-            if stale is not None:
-                return _fail_refused(layout, plan_id, [stale], report.as_dict())
-    else:
-        report = PlanReport()
+
+    # The approval's own binding is outside that skip, held or not. Whether the owner has paused the subject says
+    # nothing about whether these operations are still the ones the approval was given for, and a plan parked
+    # `applying` is re-entered on every sweep -- so leaving the comparison inside the skip would make holding the
+    # subject enough to walk a swapped document past its own approval.
+    approval = doc.get("approval")
+    if approval:
+        current_digest = operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
+        stale = operations_stale_refusal(approval.get("operations_digest"), current_digest)
+        if stale is not None:
+            return _fail_refused(layout, plan_id, [stale], report.as_dict())
 
     if status == "awaiting_approval":
         doc = _promote_to_applying(layout, plan_id, order, report.as_dict())
