@@ -1375,6 +1375,13 @@ def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "sys
                                  TaskStatus.FAILED.value) or blocked_by_review:
                 _record_history(doc, TaskStatus.IN_PROGRESS, actor, f"re-delivery {digest[:12]}")
         d["digest"] = digest
+        # The delivery-scoped guidance an owner REQUEUE left for "the next delivery" (inbox.add_guidance) names no
+        # digest of its own, since the delivery it is for does not exist yet. This is the first moment that
+        # delivery exists: stamp every such entry still unstamped with this digest, once, so packets.py can later
+        # show it in the review of exactly this delivery and never a later one.
+        for g in doc.get("guidance") or []:
+            if isinstance(g, dict) and (g.get("scope") or "delivery") == "delivery" and not g.get("digest"):
+                g["digest"] = digest
         if result is not None:
             doc["result"] = result
         if findings_response is not None:

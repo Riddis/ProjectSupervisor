@@ -106,6 +106,7 @@ def _ownership_block(layout: Layout, task: Task) -> str:
 
 GUIDANCE_HEADING = "## Guidance (read before starting; earlier attempts failed or were stopped)"
 REVIEW_GUIDANCE_HEADING = "## Owner guidance for this review"
+DELIVERY_GUIDANCE_HEADING = "## Owner guidance that scoped this delivery"
 
 
 def _guidance_items(task: Task, scope: str, digest: str | None = None) -> list[dict]:
@@ -154,13 +155,38 @@ def worker_prompt(task: Task, job: dict, prompt: str) -> str:
     return prompt if job.get("result_kind", "delivery") in NON_DELIVERY_KINDS else with_guidance(task, prompt)
 
 
+def _delivery_guidance_for_review(task: Task, digest: str) -> list[dict]:
+    """Delivery-scoped guidance that `tasks.record_delivery` has stamped with `digest`: the digest of the
+    delivery that guidance actually produced, stamped the moment that delivery was recorded (it carries no
+    digest at all before then, since the delivery did not exist yet). Scoped to exactly that one delivery's
+    review — a later delivery's own digest will not match, so its review never repeats text that already did its
+    job. Filtered on `digest` directly, not through `_guidance_items`'s own last-3-of-every-digest cap: an older
+    entry that still names this exact digest must never be the one a cap keyed on recency drops."""
+    return [g for g in (task.model_extra or {}).get("guidance") or []
+           if isinstance(g, dict) and str(g.get("text") or "").strip()
+           and (g.get("scope") or "delivery") == "delivery" and g.get("digest") == digest][-3:]
+
+
 def review_guidance_block(task: Task, digest: str) -> str:
-    items = _guidance_items(task, "review", digest)
-    if not items:
+    """The owner's own guidance for this review: a `review` REQUEUE of a spent retry budget, and the
+    `delivery`-scoped text that narrowed the task before the delivery now under review was produced. Both are
+    the owner's scope on the work, not a finding either reviewer raised, so neither is folded into the findings
+    vocabulary (`FINDING_CATEGORY_LIST`) below it — each gets its own heading and its own plain instruction."""
+    delivery_items = _delivery_guidance_for_review(task, digest)
+    review_items = _guidance_items(task, "review", digest)
+    if not delivery_items and not review_items:
         return ""
-    return (f"\n\n{REVIEW_GUIDANCE_HEADING}\nThe owner re-queued this review after its retry budget was spent and "
-            "added the instructions below. Apply them when judging the delivery against the contract.\n"
-            + _format_guidance(items))
+    out = ""
+    if delivery_items:
+        out += (f"\n\n{DELIVERY_GUIDANCE_HEADING}\nBefore the delivery under review was produced, the owner "
+               "narrowed this task's scope with the text below. It is the scope of this delivery, not a finding "
+               "either reviewer is raising; judge the delivery against the contract as the owner narrowed it.\n"
+               + _format_guidance(delivery_items))
+    if review_items:
+        out += (f"\n\n{REVIEW_GUIDANCE_HEADING}\nThe owner re-queued this review after its retry budget was spent "
+               "and added the instructions below. Apply them when judging the delivery against the contract.\n"
+               + _format_guidance(review_items))
+    return out
 
 
 def _tests_heading(task: Task) -> str:
