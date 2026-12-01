@@ -1888,6 +1888,31 @@ class Supervisor:
             tasks_mod.log(self.layout, "state_commit_error", "state_commit", error=str(exc)[:300])
             return None
 
+    def _withdraw_idle_alert_if_moved(self, state: dict, tasks: dict, path) -> dict:
+        """An open alert names a fixed set of tasks, each pinned to its (status, updated) at the moment raised.
+        The claim "nothing can happen for these" goes stale the instant any one of them changes — a status the
+        owner forced, a delivery that landed, a task that went terminal — whether or not the pipeline as a whole
+        is still idle; a diagnosis the pipeline itself already acted on is not something only the owner can see.
+        Closes the stale item (never one the owner already answered — that is not this alert's to touch),
+        logs why, and returns a cleared state so the next idle period starts its own clock rather than being
+        read as a continuation of one already settled."""
+        item_id, snapshot = state.get("item"), state.get("stuck")
+        if not item_id or not snapshot:
+            return state
+        moved = next((tid for tid, prior in snapshot.items()
+                     if (f"{tasks[tid].status.value}:{tasks[tid].updated}" if tid in tasks else "(gone)") != prior),
+                    None)
+        if moved is None:
+            return state
+        try:
+            inbox_mod.answer(self.layout, item_id, response="moved", by="loop",
+                             note=f"withdrawn: {moved} changed since this alert was raised")
+        except inbox_mod.InboxError:
+            pass                                       # already answered or reopened by the owner: not ours to touch
+        tasks_mod.log(self.layout, "idle_alert_closed", "loop", item=item_id, moved=moved)
+        atomic_json(path, {})
+        return {}
+
     def alert_if_idle(self, now: float | None = None) -> dict | None:
         """The whole pipeline stopped: nothing running or queued, nothing eligible, nothing waiting on the owner, yet
         work remains. One owner item per distinct stuck set (fingerprint), raised after twice the stall grace so the
@@ -1899,6 +1924,12 @@ class Supervisor:
         put it there, so this never fires while it holds, rather than raising with every task's reason wrongly
         computed as if the loop's decision were still RUN.
 
+        A record the launch gate itself is holding only for lack of measured capacity (`gate.check`'s own
+        "capacity: ..." reason) is not a stall either: it will resume by itself once the window resets, the same
+        way a timed `deferred_until` wait already does, so it still counts as in flight here — every other held
+        reason (a lease another project holds, a role turned off, a gate that will never reopen itself) does not,
+        and keeps raising this the way it always has.
+
         The reason named for each task is `why_not_runnable`'s own
         — a computed sentence from its own closed code set, the same one the Overview and the task page read,
         never a quoted note an agent wrote about something else. The item's own buttons are the choices that
@@ -1908,14 +1939,18 @@ class Supervisor:
         path = self.layout.runtime / "idle_alert.json"
         state = read_json(path) if path.exists() else {}
         tasks = tasks_mod.load_all(self.layout)
+        state = self._withdraw_idle_alert_if_moved(state, tasks, path)
         remaining = [t for t in tasks.values() if t.status not in TERMINAL]
         waiting = [t for t in remaining if not t.held]
         # A paused, draining or stopped loop is the owner's own call, exactly as a held task is: never raised
         # as "idle" while it holds, so no task is ever classified by why_not_runnable
         # while gate.check's own decision != RUN refusal would apply identically to every one of them.
         # A record the launch gate itself is holding (`held` set) is not in flight either -- if it were, nothing
-        # could ever tell the owner the whole pipeline stopped behind a gate that will never reopen itself.
-        open_jobs = [r for r in jobs_mod.open_records(self.layout) if not r.get("held")]
+        # could ever tell the owner the whole pipeline stopped behind a gate that will never reopen itself. A
+        # capacity hold is the one exception (see the docstring): it is excluded from that exclusion, so it still
+        # counts as in flight instead of making its own task look abandoned.
+        open_jobs = [r for r in jobs_mod.open_records(self.layout)
+                    if not r.get("held") or str(r.get("held")).startswith("capacity:")]
         idle = (not open_jobs and not tasks_mod.eligible(self.layout, tasks)
                 and not inbox_mod.open_items(self.layout, "owner") and waiting
                 and why_not_runnable_mod.decision_blocked(self.layout) is None)
@@ -1952,7 +1987,8 @@ class Supervisor:
                                     extra={"idle_fingerprint": fingerprint})
         except inbox_mod.InboxFull:
             return None
-        state.update(fingerprint=fingerprint, item=item["id"], raised=now_iso())
+        state.update(fingerprint=fingerprint, item=item["id"], raised=now_iso(),
+                     stuck={t.id: f"{t.status.value}:{t.updated}" for t in stuck})
         atomic_json(path, state)
         tasks_mod.log(self.layout, "pipeline_idle", "loop", item=item["id"], stuck=[t.id for t in stuck])
         return item
