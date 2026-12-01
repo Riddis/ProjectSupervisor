@@ -558,6 +558,46 @@ def test_operations_digest_mismatch_refuses_the_applier_and_creates_nothing(layo
     assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
 
 
+def test_a_held_subject_is_no_excuse_for_the_approval_digest(layout, monkeypatch):
+    """A Hold placed after promotion skips the subject's own staleness checks -- a pause the owner lifts is not a
+    defect in the plan -- but it is no excuse for the approval's own binding. A plan parked `applying` whose
+    operations were swapped while it sat there is still refused (RF-35) on the next entry, held or not, and the
+    swapped operation never runs: otherwise holding the subject would be enough to walk any document past the
+    digest its approval was given for."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["add_dependency"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "add_dependency", flaky)
+
+    first = plans.apply(layout, PLAN_ID)                       # parks `applying` with operations 1-4 pending
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0]
+    digest = plans.operations_digest(first["operations"], first["expected_rev"])
+    store.update(plans.path_for(layout, PLAN_ID),
+                 lambda d: {**d, "approval": {"item": "H-999", "operations_digest": digest}})
+
+    tasks_mod.hold(layout, "T1", actor="owner", note="owner wants to look first")
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "operations": [d["operations"][0], d["operations"][1],
+                            {**d["operations"][2], "fields": {"tests": ["t", "t2", "sneaked-in"]}},
+                            d["operations"][3], d["operations"][4]]})
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "refused"
+    assert any(r["code"] == "RF-35" for r in second["refusals"])
+    t1 = tasks_mod.load(layout, "T1")
+    assert "sneaked-in" not in t1.tests, "the swapped operation ran because the subject was held"
+    assert "T2" not in t1.depends_on, "a pending operation ran off a document the approval never covered"
+    assert t1.status == TaskStatus.BLOCKED
+
+
 def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monkeypatch):
     """The residual case: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
     everything else, and `log()` does its own file I/O on a lock that can time out. Each sits after its own status
