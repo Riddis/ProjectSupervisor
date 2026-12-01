@@ -8,23 +8,26 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 - **Fixed: a plan's own applier now re-checks what it is about to run, every time, and the owner's approval
   binds to the operations it approved, not only the plan's name.** A document found `applying` or `stuck` with
   no history entry showing the applier itself promoted it there is refused outright, before anything on it is
-  executed; a resumed plan's remaining operations (and its own re-derived authority class) are re-validated
-  against the current store on every entry, not only once at promotion, so a plan that has gone stale while
-  parked stops rather than finishing on stale grounds — a plan whose own prior effects already landed, by
-  contrast, still finishes past this check, since its own `done` journal and `expected_rev` already account for
-  them. Two `create_task` operations naming the same task id are now refused at proposal, before any item is
-  opened, since the class a duplicate would be approved under otherwise depends on which of the two the
+  executed; a resumed plan's remaining operations are re-validated against the current store on every entry,
+  not only once at promotion, so a plan that has gone stale while parked stops rather than finishing on stale
+  grounds — a plan whose own prior effects already landed, by contrast, still finishes past this check, since
+  its own `done` journal and `expected_rev` already account for them. (Re-deriving the plan's own authority
+  class on resumption, the way the done journal's operations are re-validated, is not part of this change and
+  is left open.) Two `create_task` operations naming the same task id are now refused at proposal, before any
+  item is opened, since the class a duplicate would be approved under otherwise depends on which of the two the
   applier happens to create. And the `apply_plan` choice the owner answers now carries the digest of the
   operations it approves: editing a plan's operations after the owner's item was opened is refused as a
-  staleness mismatch, both at the inbox (reusing the existing stale-choice refusal) and, for a direct
-  apply, by the applier's own equality check against the approval it recorded — either way nothing is created
-  and the item is reopened naming the mismatch. **Migration:** an `apply_plan` item still open from before this
-  release carries no such digest and is stale by construction; rather than require `supervisor migrate` before
-  the loop may start, it is handled forward-only — the first time it is answered, the plan's current operations
-  are re-read, the digest is stamped onto the plan and the item, and the answer is refused once so the owner
-  re-confirms under the new rule; `supervisor migrate` also stamps any such item still open the same way,
-  idempotently, so running it ahead of the next answer skips that one extra confirmation. Two new refusal codes
-  (`RF-34`, `RF-35`); one existing table row (`RF-15`) corrected to what the code already did.
+  staleness mismatch — at the inbox, reusing the existing stale-choice refusal, which reopens the item naming
+  the mismatch; for a direct apply, which has no owner item to reopen, by the applier's own equality check
+  against the approval it recorded, leaving the refusal on the plan's own record and in the log. Either route,
+  nothing is created. **Migration:** an `apply_plan` item still open from before this release carries no such
+  digest and is stale by construction; rather than require `supervisor migrate` before the loop may start, it
+  is handled forward-only — the first time it is answered, the plan's current operations are re-read, the
+  digest is stamped onto the plan, and the answer is refused once so the owner re-confirms under the new rule;
+  `supervisor migrate` stamps the same still-open plan the same way, idempotently, and — while the item it was
+  opened on is still open — the item's own effect too, so running it ahead of the next answer skips that one
+  extra confirmation. Two new refusal codes (`RF-34`, `RF-35`); one existing table row (`RF-15`) corrected to
+  what the code already did.
 
 - **Fixed: a recognised acceptance word on an item that was never an approval no longer signs a delivery.**
   Whether an answered item could ever complete a task's approval was decided by looking up the answer's own
