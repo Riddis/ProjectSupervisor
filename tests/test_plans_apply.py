@@ -455,6 +455,109 @@ def test_a_stored_order_the_applier_disagrees_with_stops_the_plan(layout, monkey
     assert _release_entries(layout) == []
 
 
+# ------------------------------------------------------------------ the applier re-checks a resumed plan's own
+# history, its remaining operations and the digest its approval was sought on, every entry
+
+def test_resuming_an_applying_plan_with_no_applier_written_history_is_refused_and_nothing_runs(layout):
+    """A document found `applying` with no history entry showing `_promote_to_applying` ever wrote it — the
+    shape a document dropped straight into state/plans/ would carry — is refused on that alone, before
+    validate() is ever asked about its operations: nothing is created, the subject's own contract is untouched,
+    and one owner item names the file."""
+    doc = _setup(layout)
+    order = plans._execution_order(doc["operations"])
+    forged = dict(doc)
+    forged.update(status="applying", done=[], order=order, resume_count=0, report={}, revisions=[],
+                  history=[{"at": store.now_iso(), "by": "owner", "from": None, "to": "awaiting_approval"}])
+    store.write_new(plans.path_for(layout, PLAN_ID), forged)
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-forged"
+    assert not (layout.tasks / "T2.yaml").exists(), "create_task ran off a forged document"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+    assert plans.path_for(layout, PLAN_ID).name in (items[0].get("detail") or items[0]["summary"])
+
+
+def test_remaining_operations_refused_on_resume_when_the_subject_moved_underneath_it(layout, monkeypatch):
+    """Re-validation runs on every entry, not only at promotion: an external change to the subject during the
+    applying window is RF-19 on the next resumption, exactly as it would be at the first entry — while this same
+    plan's own earlier effect (op 0, already in `done`) is never read back as drift nobody asked about."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["add_dependency"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "add_dependency", flaky)
+
+    first = plans.apply(layout, PLAN_ID)
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0]
+
+    tasks_mod.add_note(layout, "T1", "an unrelated external change", actor="owner")  # moves T1's rev outside the plan
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "refused"
+    assert any(r["code"] == "RF-19" for r in second["refusals"])
+    assert tasks_mod.load(layout, "T2").id == "T2"                 # the completed create_task stays applied
+    assert "T2" not in tasks_mod.load(layout, "T1").depends_on, "add_dependency ran off a stale revalidation"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
+def test_a_legitimately_resumed_plan_with_a_done_journal_still_finishes_past_revalidation(layout, monkeypatch):
+    """Re-validation does not defeat itself: this plan's own earlier effects (already in `done`) advance its own
+    `expected_rev` as they land, so resuming past them re-validates clean and the plan still finishes."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["resume"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "resume", flaky)
+
+    first = plans.apply(layout, PLAN_ID)
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0, 1, 2, 3]
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "applied"
+    assert sorted(second["done"]) == [0, 1, 2, 3, 4]
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.READY
+
+
+def test_operations_digest_mismatch_refuses_the_applier_and_creates_nothing(layout):
+    """The equality check in the applier: a plan whose operations no longer hash to the digest its approval
+    recorded is refused (RF-35) before anything is created, whatever route reaches `apply()` — this is the
+    direct route (ruling 3d); `test_inbox_choices.py` owns the inbox-mediated one."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    proposed = plans.load_plan(layout, PLAN_ID)
+    digest = plans.operations_digest(proposed["operations"], proposed["expected_rev"])
+    store.update(plans.path_for(layout, PLAN_ID),
+                lambda d: {**d, "approval": {"item": "H-999", "operations_digest": digest}})
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "operations": [d["operations"][0], d["operations"][1],
+                            {**d["operations"][2], "fields": {"tests": ["t", "t2", "sneaked-in"]}},
+                            d["operations"][3], d["operations"][4]]})
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "refused"
+    assert any(r["code"] == "RF-35" for r in result["refusals"])
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
 def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monkeypatch):
     """The residual case: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
     everything else, and `log()` does its own file I/O on a lock that can time out. Each sits after its own status

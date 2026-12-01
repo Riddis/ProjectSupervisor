@@ -973,6 +973,43 @@ def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_str
     assert SECRET not in text, "a list-shaped reason reached the owner's inbox item"
 
 
+# ------------------------------------------------------------------ RF-34: two creates, one id
+
+def test_rf34_two_create_task_operations_naming_the_same_id(layout):
+    """authority() keys a create_task's class by its own id (created_class), so two creates naming the same id
+    would let the second op's class quietly stand in for the first's -- refused at propose(), before any item
+    names either one."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[
+        {"op": "create_task", "task": {"id": "T9", "title": "free one", "objective": "o",
+                                        "owner_role": "engineer", "cost_category": "deterministic"}},
+        {"op": "create_task", "task": {"id": "T9", "title": "paid one", "objective": "o",
+                                        "owner_role": "engineer", "cost_category": "paid",
+                                        "owned_paths": ["."]}},
+    ])
+    _, refusals = plans.validate(doc, layout)
+    assert_only(refusals, "RF-34")
+
+
+def test_rf34_is_refused_at_propose_before_any_item_opens(layout):
+    from tests.conftest import make_task
+    from supervisor import inbox
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[
+        {"op": "create_task", "task": {"id": "T9", "title": "a", "objective": "o", "owner_role": "engineer",
+                                        "cost_category": "deterministic"}},
+        {"op": "create_task", "task": {"id": "T9", "title": "b", "objective": "o", "owner_role": "engineer",
+                                        "cost_category": "deterministic"}},
+    ])
+    doc["id"] = "T1.dup"
+    result = plans.propose(layout, doc)
+    assert result["status"] == "refused"
+    assert any(r["code"] == "RF-34" for r in result["refusals"])
+    assert inbox.all_items(layout) == []
+    assert not (layout.tasks / "T9.yaml").exists()
+
+
 # ------------------------------------------------------------------ the refusal-code table: every code this
 # repository can produce is documented, and the two tables agree
 
