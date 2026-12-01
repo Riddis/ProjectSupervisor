@@ -151,7 +151,15 @@ def _approve(layout, payload, actor):
     """Idempotent by command id, and a replay always finishes the transition: a crash between the durable
     approval write and advance() must not strand the task WAITING_FOR_HUMAN forever with evidence that already
     says it is done — deduping the record is not enough on its own, so advance() runs whether or not this call
-    wrote anything."""
+    wrote anything.
+
+    The identity rule: an approval is the owner's signature on a delivery, so `actor` must be an owner identity
+    (`gates.ack`'s own reason, generalised). Refused before anything is written -- the task stays
+    WAITING_FOR_HUMAN, and this command's own failure, recorded by the caller, names the actor that was refused."""
+    if not gates_mod.is_owner_actor(actor):
+        raise tasks_mod.TaskError(f"{payload['task_id']}: the identity rule refuses task.approve from actor "
+                                  f"{actor!r}, which is not an owner; the owner approves from the approval item, "
+                                  f"or with --actor owner")
     cid = payload.get("_id")
     t = tasks_mod.load(layout, payload["task_id"])
     already = bool(cid) and any(a.command_id == cid for a in t.delivery.approvals)
@@ -161,7 +169,7 @@ def _approve(layout, payload, actor):
             raise tasks_mod.TaskError(f"{payload['task_id']}: the delivery changed since this approval was shown "
                                       f"(shown {digest[:12]}, now {(t.delivery.digest or 'none')[:12]}); reload and review it again")
         tasks_mod.record_approval(layout, payload["task_id"], digest, payload.get("response", "ACCEPT"), actor,
-                                  payload.get("note", ""), command_id=cid)
+                                  payload.get("note", ""), command_id=cid, route="interactive")
     t = tasks_mod.advance(layout, payload["task_id"])
     return ({"skipped": "already applied"} if already else {}) | {"status": t.status.value}
 
@@ -302,7 +310,8 @@ def _deliver(layout, payload, actor):
     if cid and t.delivery and t.delivery.digest == payload["digest"]:
         return {"skipped": "already delivered", "status": t.status.value}
     t = tasks_mod.record_delivery(layout, payload["task_id"], payload["digest"], actor=actor, result=payload.get("result"),
-                                  paths=payload.get("paths") or [], findings_response=payload.get("findings_response"))
+                                  paths=payload.get("paths") or [], findings_response=payload.get("findings_response"),
+                                  route="interactive")
     return {"status": t.status.value}
 
 
@@ -314,7 +323,7 @@ def _verify(layout, payload, actor):
     already = bool(v and v.digest == payload["digest"] and v.ok == bool(payload.get("ok", True)))
     if not already:
         tasks_mod.record_verification(layout, payload["task_id"], payload["digest"], bool(payload.get("ok", True)),
-                                      payload.get("report"), payload.get("detail", ""), actor=actor)
+                                      payload.get("report"), payload.get("detail", ""), actor=actor, route="interactive")
     t = tasks_mod.advance(layout, payload["task_id"])
     return ({"skipped": "already verified"} if already else {}) | {"status": t.status.value}
 
@@ -332,7 +341,8 @@ def _review(layout, payload, actor):
         # this applies.
         provenance = {"report_sha256": payload["report_sha256"]} if "report_sha256" in payload else {}
         tasks_mod.record_review(layout, payload["task_id"], payload["digest"], payload["role"], payload["verdict"],
-                                payload.get("vendor"), payload.get("report"), **provenance)
+                                payload.get("vendor"), payload.get("report"), actor=actor, route="interactive",
+                                **provenance)
     t = tasks_mod.advance(layout, payload["task_id"])
     return ({"skipped": "already reviewed"} if already else {}) | {"status": t.status.value}
 
@@ -595,6 +605,48 @@ def _system_shutdown_cancel(layout, payload, actor):
     return shutdown_mod.cancel(layout, actor)
 
 
+# The route rule (decision 2a of the project's own authority ruling on who may do what, restated here in neutral
+# terms): none of these kinds, and no `inbox.answer` carrying a typed choice or answering an approval-kind item,
+# has any legitimate traffic from a job's own command -- the loop records delivery, verification and review
+# through `tasks` directly, never by queuing one of these, and the only submitters anywhere in the tree are a
+# human's CLI invocation or the Control Center's interactive `act()`. This refuses the accidental route: a job
+# session that inherited `SUPERVISOR_ATTEMPT` the ordinary way. A session that deliberately blanks the variable
+# is tagged interactive before this ever runs, by `_submitted_by`'s own documented escape, and survives it --
+# which is the point: this is a refusal on a route with no legitimate traffic, not a boundary against a
+# deliberate actor.
+JOB_ROUTE_REFUSED_KINDS = frozenset({"task.verify", "task.review", "task.deliver", "task.approve"})
+
+
+class RouteRefusal(ValueError):
+    pass
+
+
+def _route_rule_refusal(layout: Layout, kind: str, payload: dict, submitted_by: dict) -> str | None:
+    """None when this command's own route is allowed; otherwise a message naming the rule, the route it saw and
+    where the owner does the thing instead."""
+    if (submitted_by or {}).get("kind") != "job":
+        return None
+    job_id = submitted_by.get("id")
+    if kind in JOB_ROUTE_REFUSED_KINDS:
+        return (f"the route rule refuses {kind!r} from a job's own command (submitting attempt {job_id}); "
+                f"the owner runs it interactively instead -- by hand on the CLI, or from the Control Center")
+    if kind == "inbox.answer":
+        if payload.get("choice"):
+            return (f"the route rule refuses a typed choice answered from a job's own command (submitting "
+                    f"attempt {job_id}); the owner answers it interactively instead")
+        item_id = payload.get("item_id")
+        item = None
+        if item_id:
+            try:
+                item = inbox_mod.load(layout, item_id)
+            except inbox_mod.InboxError:
+                item = None
+        if item is not None and item.get("kind") == inbox_mod.APPROVAL_KIND:
+            return (f"the route rule refuses an answer to an approval item from a job's own command (submitting "
+                    f"attempt {job_id}); the owner answers it interactively instead")
+    return None
+
+
 def _open_job_command_issue(layout: Layout, cmd: dict) -> None:
     """A failed command with no interactive submitter: the job that queued it has already finished and
     moved on to its own result, so nothing short of an owner item names the command and its error. Deduped like
@@ -661,6 +713,10 @@ def apply_all(layout: Layout, actor_override: str | None = None) -> list[dict]:
             try:
                 if fn is None:
                     raise KeyError(f"unknown command {cmd.get('kind')!r}")
+                refusal = _route_rule_refusal(layout, cmd.get("kind"), cmd.get("payload") or {},
+                                              cmd.get("submitted_by") or {})
+                if refusal is not None:
+                    raise RouteRefusal(refusal)
                 result = fn(layout, payload, actor_override or cmd.get("actor", "cli"))
                 cmd.update({"applied": now_iso(), "ok": True, "result": result})
             except Exception as exc:  # noqa: BLE001 - a bad command must not kill the loop

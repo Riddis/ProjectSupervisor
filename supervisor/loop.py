@@ -2036,7 +2036,10 @@ class Supervisor:
                 continue
             answered = [i for i in items if i.get("status") == "answered"]
             if answered:
-                inbox_mod.apply_approval(self.layout, answered[-1], by="loop")
+                # Self-heal re-applies the item's own already-durable answer (a crash between the two writes),
+                # never a new one: the identity rule must see who actually answered it, not this re-driver.
+                healed_by = (answered[-1].get("answer") or {}).get("by") or "loop"
+                inbox_mod.apply_approval(self.layout, answered[-1], by=healed_by)
                 continue
             reviews = ", ".join(f"{r.role} {r.verdict.value}" for r in task.delivery.reviews
                                 if r.digest == digest and not r.superseded) or "none required"

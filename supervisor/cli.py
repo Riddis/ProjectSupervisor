@@ -365,14 +365,18 @@ def task_deliver(task_id: str, digest: str, result: str = "", paths: str = "", a
 
 
 @task_app.command("verify")
-def task_verify(task_id: str, digest: str, ok: bool = True, report: str = "", detail: str = ""):
+def task_verify(task_id: str, digest: str, ok: bool = True, report: str = "", detail: str = "", actor: str = "owner"):
+    """`--actor` names who ran this by hand (default `owner`: the verb that writes an authority record names who
+    wrote it); a job's own command never reaches this -- see the route rule in commands.py."""
     _echo_cmd(commands_mod.submit_or_apply(_layout(), "task.verify", {"task_id": task_id, "digest": digest, "ok": ok,
-                                                                   "report": report or None, "detail": detail}, "verify",
+                                                                   "report": report or None, "detail": detail}, actor,
                                            job_id=_job_id()), task_id)
 
 
 @task_app.command("review")
-def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str = "", report: str = ""):
+def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str = "", report: str = "",
+                actor: str = "owner"):
+    """`--actor` names who ran this by hand (default `owner`, for the same reason `task verify` takes one)."""
     from . import tasks as tasks_mod
     layout = _layout()
     sha = tasks_mod.report_file_sha256(layout, report) if report else None     # the report as submitted, not as applied
@@ -382,7 +386,7 @@ def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str 
     _echo_cmd(commands_mod.submit_or_apply(layout, "task.review", {"task_id": task_id, "digest": digest, "role": role,
                                                                    "verdict": verdict, "vendor": vendor or None,
                                                                    "report": report or None, "report_sha256": sha},
-                                           "review", job_id=_job_id()), task_id)
+                                           actor, job_id=_job_id()), task_id)
 
 
 @task_app.command("approve")

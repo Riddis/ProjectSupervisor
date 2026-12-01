@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import gates as gates_mod
 from . import store, tasks as tasks_mod
 from .locks import FileLock
 from .paths import Layout
@@ -337,11 +338,22 @@ def approval_target(layout: Layout, item: dict) -> str | None:
 def apply_approval(layout: Layout, item: dict, by: str = "owner", command_id: str | None = None) -> dict | None:
     """Turn an answered approval item into a digest-bound ApprovalRecord and re-run tasks.advance(). Idempotent:
     an approval already recorded for this item (by == item id) is not written twice. Returns the task's new status
-    as {"status": ...} or None when the item is not an approval / was already applied / is stale."""
+    as {"status": ...} or None when the item is not an approval / was already applied / is stale.
+
+    The identity rule: an approval is the owner's signature on a delivery (`gates.ack`'s own reason, generalised
+    to this, the same kind of signature), so `by` -- the actor who actually answered the item, not the item id
+    `record_approval` stores under that name -- must be an owner identity. A non-owner answer is refused here,
+    before anything is written: the task stays WAITING_FOR_HUMAN, and one `approval_refused` log line names the
+    actor that was refused."""
     if item.get("status") != "answered":
         return None
     digest = approval_target(layout, item)
     if not digest:
+        return None
+    if not gates_mod.is_owner_actor(by):
+        tasks_mod.log(layout, "approval_refused", by, item=item["id"], task=item.get("task_id"), digest=digest,
+                      error=f"the identity rule refuses an approval signature from actor {by!r}, which is not "
+                            f"an owner; the owner approves this delivery directly, from the approval item")
         return None
     answer = item.get("answer") or {}
     token = str(answer.get("response") or "").split(None, 1)[0].upper()
@@ -357,7 +369,8 @@ def apply_approval(layout: Layout, item: dict, by: str = "owner", command_id: st
         if any(a.by == item["id"] and a.digest == digest for a in task.delivery.approvals):
             return {"status": task.status.value, "skipped": "already applied"}
         tasks_mod.record_approval(layout, task_id, digest, response, by=item["id"], note=note or "",
-                                  command_id=command_id or answer.get("command_id"))
+                                  command_id=command_id or answer.get("command_id"), route="interactive",
+                                  actor_class="owner")
         task = tasks_mod.advance(layout, task_id, actor="advance")
     except tasks_mod.TaskError as exc:                   # digest superseded by a newer delivery, or no such task
         tasks_mod.log(layout, "approval_stale", by, item=item["id"], task=task_id, digest=digest, error=str(exc)[:200])
@@ -665,9 +678,17 @@ def _apply_owner_effect(layout: Layout, op: dict, by: str, item: dict) -> dict:
     """The six owner-only effects `_OWNER_EFFECT_REQUIRED` lets `_validate_choice` offer: `apply_plan`/
     `cancel_plan` call the plan applier directly (the same one a plan-tier choice's own operations go through —
     one applier for both), `cancel_task`/`hold`/`release_hold` call the one existing function each already is,
-    and `diagnose_now` is `_apply_diagnose_now` above."""
+    and `diagnose_now` is `_apply_diagnose_now` above.
+
+    The identity rule: every one of these six is an owner-only effect by name, so `by` must be an owner
+    identity -- checked here, once, for all six, rather than six times at each effect's own writer. Raising
+    (rather than returning) hands this straight to `apply_choice`'s own `except`, which records the failure on
+    `choice_applied` and reopens the item for the owner -- the same outcome any other effect failure leaves."""
     from . import plans as plans_mod
     name = op.get("op")
+    if not gates_mod.is_owner_actor(by):
+        raise InboxError(f"the identity rule refuses {name!r} from actor {by!r}, which is not an owner; the "
+                         f"owner applies it directly, from the owner-only choice")
     note = f"{item['id']}: owner choice"
     if name == "apply_plan":
         return plans_mod.apply(layout, op["plan"])

@@ -1363,16 +1363,26 @@ def volatile_state(rel: str) -> bool:
 
 
 def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "system", result: str | None = None,
-                    paths: Iterable[str] = (), findings_response: list[dict] | None = None) -> Task:
+                    paths: Iterable[str] = (), findings_response: list[dict] | None = None,
+                    route: str = "loop") -> Task:
     """A new artifact digest: earlier verification/reviews/approvals are superseded (kept in history). A task that was
     waiting on review/approval of the old digest returns to IN_PROGRESS.
 
     `findings_response`: the producer's own optional, per-finding reply
     to the previous round's own findings, kept the same way `result` already is — set when given, left as the
-    last delivery's own value otherwise, so a producer that forgot to repeat it does not lose the one it gave."""
+    last delivery's own value otherwise, so a producer that forgot to repeat it does not lose the one it gave.
+
+    `route`: who is recording this delivery, named for the reader rather than left for the record to imply --
+    the running loop's own ingestion of a finished job ("loop", the default and today's only legitimate path) or
+    a queued `task.deliver` command applied outside any job's own attempt ("interactive"; never "job" -- that
+    route is refused before a command reaches this call, see commands.py's route rule). `actor_class` is derived
+    here, every time, from `gates.is_owner_actor(actor)` -- the framework's one identity rule, not a second copy
+    of it."""
     def fn(doc):
         d = doc.setdefault("delivery", {}) or {}
         doc["delivery"] = d
+        d["route"] = route
+        d["actor_class"] = "owner" if gates_mod.is_owner_actor(actor) else "other"
         if d.get("digest") and d.get("digest") != digest:
             for r in d.get("reviews") or []:
                 r["superseded"] = True
@@ -1423,11 +1433,14 @@ def _require_digest(doc: dict, task_id: str, digest: str, what: str):
 
 
 def record_verification(layout: Layout, task_id: str, digest: str, ok: bool, report: str | None = None,
-                        detail: str = "", actor: str = "verify") -> Task:
+                        detail: str = "", actor: str = "verify", route: str = "loop") -> Task:
+    """`route`/`actor_class`: see `record_delivery`."""
+    actor_class = "owner" if gates_mod.is_owner_actor(actor) else "other"
+
     def fn(doc):
         d = _require_digest(doc, task_id, digest, "verification")
         d["verification"] = VerificationRecord(digest=digest, ok=ok, at=store.now_iso(), report=report,
-                                               detail=detail).model_dump()
+                                               detail=detail, route=route, actor_class=actor_class).model_dump()
     t = _update(layout, task_id, fn)
     log(layout, "verification", actor, task=task_id, ok=ok, digest=digest)
     return t
@@ -1503,7 +1516,7 @@ HASH_AT_RECORD = object()        # record_review(report_sha256=...) default: no 
 
 def record_review(layout: Layout, task_id: str, digest: str, role: str, verdict: str, vendor: str | None = None,
                   report: str | None = None, actor: str = "review", report_sha256=HASH_AT_RECORD,
-                  findings: list[dict] | None = None) -> Task:
+                  findings: list[dict] | None = None, route: str = "loop") -> Task:
     """`report_sha256`: the hash of the report as the reviewer produced it, when the caller holds those bytes (the
     loop's snapshot of the job's result, a CLI review hashed at submission). An explicit None means the caller had no
     verifiable bytes: it is kept as None (the report is never shown as the reviewer's) and the file is NOT hashed
@@ -1512,28 +1525,39 @@ def record_review(layout: Layout, task_id: str, digest: str, role: str, verdict:
 
     `findings`: the reviewer's own findings, already carrying `id` (contract.review_result's fallback),
     kept on the ReviewRecord itself so a later review pass can read this pass's findings from the task
-    document alone, never from a run directory."""
+    document alone, never from a run directory.
+
+    `route`/`actor_class`: see `record_delivery`."""
     verdict_e = ReviewVerdict(verdict)              # strict: ACCEPT/REVISE/REJECT/BLOCKED only
     sha = report_file_sha256(layout, report) if report_sha256 is HASH_AT_RECORD else report_sha256
+    actor_class = "owner" if gates_mod.is_owner_actor(actor) else "other"
 
     def fn(doc):
         d = _require_digest(doc, task_id, digest, "review")
         d.setdefault("reviews", []).append(ReviewRecord(digest=digest, role=role, verdict=verdict_e, at=store.now_iso(),
                                                         vendor=vendor, report=report, report_sha256=sha,
-                                                        findings=findings or []).model_dump(mode="json"))
+                                                        findings=findings or [], route=route,
+                                                        actor_class=actor_class).model_dump(mode="json"))
     t = _update(layout, task_id, fn)
     log(layout, "review", actor, task=task_id, role=role, verdict=verdict_e.value, digest=digest)
     return t
 
 
 def record_approval(layout: Layout, task_id: str, digest: str, response: str, by: str = "owner", note: str = "",
-                    command_id: str | None = None) -> Task:
+                    command_id: str | None = None, route: str = "loop", actor_class: str | None = None) -> Task:
+    """`route`: see `record_delivery`. `actor_class`: "owner"/"other", defaulted from `gates.is_owner_actor(by)`
+    -- except for the inbox route, where `by` on this record names the inbox item rather than the actor who
+    answered it (`ApprovalRecord.by`'s own, pre-existing shape); `inbox.apply_approval` passes the actor's class
+    explicitly there, computed from the actor who actually answered."""
     response_e = ApprovalResponse(response)
+    if actor_class is None:
+        actor_class = "owner" if gates_mod.is_owner_actor(by) else "other"
 
     def fn(doc):
         d = _require_digest(doc, task_id, digest, "approval")
         d.setdefault("approvals", []).append(ApprovalRecord(digest=digest, by=by, response=response_e, at=store.now_iso(),
-                                                            note=note, command_id=command_id).model_dump(mode="json"))
+                                                            note=note, command_id=command_id, route=route,
+                                                            actor_class=actor_class).model_dump(mode="json"))
     t = _update(layout, task_id, fn)
     log(layout, "approval", by, task=task_id, response=response_e.value, digest=digest)
     return t
