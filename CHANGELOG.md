@@ -5,6 +5,13 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## 2.11.0 — 2026-12-01
 
+**No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
+is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
+nothing extra. One entry below carries its own **Migration** note, and it is not a step `supervisor migrate`
+runs or could run — it asks a project whose own declared command writes a report or coverage file outside
+`runs/` to name that path in `verification.permitted_command_writes`; most projects need no change. A second
+entry's own note states explicitly that it needs none.
+
 - **Fixed: a declared command's own writes, re-run by verification, were never compared with anything.** The
   previous release's own stated limit was that the undeclared-write scan runs *before* the declared commands do,
   so whatever one of them writes while it is re-run — including a write that a legitimate option redirects onto
@@ -64,6 +71,59 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   honest verification re-run, so no delivery accepted before this release is refused by it; the refusal reaches
   only an attempt that rewrites one of these four files before the declared commands using that interpreter
   run.
+
+- **Fixed: the project-reference guard (the check this repository runs on its own tree, never on a consuming
+  project) missed several identifier shapes and exempted its own file and a bare finding code from the scan.**
+  A two-letter finding family, an identifier above ninety-nine, a document name with no file suffix, a
+  workstation path or a personal address anywhere outside `tests/`, and a bare (unhyphenated) finding code are
+  all held now; the guard's own file is scanned like every other and names nothing of this project's own
+  history in its sample text. Every citation the widened guard newly caught in `supervisor/`, `packages/`,
+  `tests/`, the workflow files, the templates and the docs was restated as the plain-English rule it already
+  stood for, and the 36 test files the guard's widened naming rule also catches were renamed to match.
+
+- **Added: a commit's subject and body are held to the same guard.** A local `commit-msg` hook and a
+  pull-request workflow step both refuse a commit message naming a task id, a decision/inbox id, a finding
+  code, a release or review document, or a personal address, by calling the one checker the rest of the
+  repository already uses; history is not rewritten. `CONTRIBUTING.md` states the rule and the one-time
+  `git config core.hooksPath .githooks` that turns both hooks on.
+
+- **Fixed: a review budget spent on genuinely new ground every round kept sending the same task back for
+  another round that could just as easily raise a third blocker.** A budget whose last two rounds each raised a
+  blocking finding no earlier round had raised now escalates once, to the architect role, with a scope question
+  naming the unseen ids, rather than opening another owner item; a budget spent on a repeating defect keeps the
+  existing straight-to-owner route, and an architect lane that cannot run the question still reaches the owner
+  rather than going silent.
+
+- **Fixed: the owner's own scope guidance on a delivery could vanish from the next review or the next brief
+  while the other still showed it.** A review of the delivery that guidance scoped, and of every later delivery
+  produced while it is still live, now carries it under its own heading; it drops out of both the review and the
+  brief together only once a newer owner entry supersedes it, and a diagnosis-authored entry of the same shape
+  is never shown as the owner's.
+
+- **Fixed: a capacity-deferred dispatch read as an idle loop, and an open idle alert never withdrew on its
+  own.** A job the launch gate holds for a named capacity reset no longer counts as abandoned; an open idle
+  alert now closes itself, with its own logged event, the moment any task it named moves, instead of sitting
+  open and suppressing every later alert.
+
+- **Fixed: three small failure-logic gaps.** A worker whose turn ended waiting for a notification this
+  environment never sends now gets told so plainly in its one follow-up, instead of a bare schema complaint; a
+  shutdown cancel now reports success only when a shutdown is actually still pending, instead of trusting a flag
+  that can outlive the window it named; the plugins-folder migration's rename now retries briefly on a transient
+  Windows refusal instead of failing outright.
+
+- **Added: the lint job is now a required CI context.** `all gates` depends on it and fails if it fails, and the
+  base branch's own protection now names `all gates` among its required contexts. **Fixed:** the linter is
+  pinned to an exact version instead of a floor; the two locally-ignored working folders (`.worktrees/`,
+  `.scratch/`) are now in the tracked `.gitignore`, not only the local, per-clone exclude file; an owner's
+  over-long note in a revision brief is now wrapped across several marked lines instead of being cut; a task
+  whose declared root resolves outside the project is now told so in its own brief, naming the shell envelope
+  (one command per call, no chaining, no heredoc, no shell wrapper) its declared commands run under; five
+  documentation paragraphs that had drifted from the code they described are corrected, and the shipped
+  quick-start template opens with the packet-is-the-brief rule instead of sending every session to read two
+  projections whole first.
+
+- **Repository: the fourth plugin package's GitHub release is titled**, matching the other three; the two
+  remaining merged-and-closed branches are cleaned up where their tip is confirmed contained in `main`.
 
 ## 2.10.0 — 2026-11-29
 
