@@ -152,13 +152,13 @@ def test_capabilities_matches_the_declared_lane_instead_of_warning_it_is_unknown
     from supervisor import capabilities, tasks
     assert capabilities.for_lane(lay, "reference_lane") == {"durable": False, "network": False,
                                                               "max_duration_min": 10}
-    _doc, errors, warnings = tasks.check_new(lay, {"id": "R1", "phase": 0, "title": "R1", "objective": "o",
+    _doc, errors, warnings = tasks.check_new(lay, {"id": "within", "phase": 0, "title": "within", "objective": "o",
                                                     "owner_role": "engineer", "artifacts": ["x"],
                                                     "cost_category": "deterministic",
                                                     "job": {"adapter": "reference_lane", "output": "x"},
                                                     "needs": {"duration_min": 5}}, actor="owner")
     assert errors == [] and not any("needs_lane_unknown" in w for w in warnings)
-    _doc2, refused, _w2 = tasks.check_new(lay, {"id": "R2", "phase": 0, "title": "R2", "objective": "o",
+    _doc2, refused, _w2 = tasks.check_new(lay, {"id": "over", "phase": 0, "title": "over", "objective": "o",
                                                 "owner_role": "engineer", "artifacts": ["x"],
                                                 "cost_category": "deterministic",
                                                 "job": {"adapter": "reference_lane", "output": "x"},

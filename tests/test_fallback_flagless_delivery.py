@@ -1,4 +1,4 @@
-"""An earlier review's finding F2: a `fallback:` block written without `flag: same_vendor` must still
+"""A `fallback:` block written without `flag: same_vendor` must still
 keep its model/effort on a role-owned DELIVERY, exactly as it already does on a review (`review.dispatch()`,
 `review.py:127-134`) and on a login reroute (`_lane_login_failed()` -> `reroute()`, `loop.py:515-526`) - both
 apply the fallback's overrides whatever the flag says and use the flag only for the note and the `same_vendor`

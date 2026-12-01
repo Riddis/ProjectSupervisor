@@ -121,10 +121,10 @@ def test_the_job_record_and_the_delivery_brief_state_the_contract_rev_they_were_
     assert rec.get("contract_rev") == 2
 
 
-# ------------------------------------------------------------------ revision round: every stored writer of a
-# CONTRACT_FIELDS value reaches the one bump site (F1), the diff ignores an absent key vs its own default (F2),
-# a judged-field change supersedes a live approval exactly as it does a review (F3), and a review a contract
-# change superseded still reaches the next review packet (F4)
+# ------------------------------------------------------------------ every stored writer of a
+# CONTRACT_FIELDS value reaches the one bump site, the diff ignores an absent key vs its own default,
+# a judged-field change supersedes a live approval exactly as it does a review, and a review a contract
+# change superseded still reaches the next review packet
 
 def test_apply_jobs_cost_category_write_moves_contract_rev(layout):
     """`commands.apply_job` writes `cost_category` (a CONTRACT_FIELDS member) through `tasks._update`, never
@@ -159,7 +159,7 @@ def test_a_plans_set_job_effect_never_moves_contract_rev(layout):
 
 
 def test_patch_resending_an_absent_fields_own_default_moves_neither(layout):
-    """F2: `make_task` never sets `checks`, so the stored document carries no `checks` key at all. Patching it
+    """`make_task` never sets `checks`, so the stored document carries no `checks` key at all. Patching it
     to the schema's own default (`[]`) resends the value already in force — comparing raw `doc.get("checks")`
     (`None`) against the sent `[]` would misread this as a change and wrongly bump/supersede."""
     from supervisor import store
@@ -183,7 +183,7 @@ def test_patch_resending_an_absent_fields_own_default_moves_neither(layout):
 
 
 def test_a_judged_field_change_also_supersedes_a_live_approval(layout):
-    """F3: `record_delivery` already supersedes reviews AND approvals on a new digest; a judged-field contract
+    """`record_delivery` already supersedes reviews AND approvals on a new digest; a judged-field contract
     change must do the same, or a human_approval task's owner ACCEPT, given under a looser contract, keeps
     counting after the bar tightens — the exact gap this task exists to close, for the approval lane too."""
     make_task(layout, "A", reviewer=["chief_architect"], tests=[], owned_paths=["."], human="required")
@@ -224,7 +224,7 @@ def test_an_approval_stands_when_only_actions_changes(layout):
 
 
 def test_a_contract_superseded_review_still_appears_in_the_next_review_packet(layout):
-    """F4: `_prior_rounds` groups by digest and excludes the digest now under review, so a review superseded by
+    """`_prior_rounds` groups by digest and excludes the digest now under review, so a review superseded by
     a contract change (same digest, no new delivery) would otherwise vanish from the re-dispatched packet,
     rendered as `## Round 1` as if no one had reviewed this digest before. The superseded record must carry
     enough (`superseded_contract_rev`, `superseded_fields`) for the next packet to say what changed and still

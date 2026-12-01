@@ -1,5 +1,5 @@
-"""`supervisor doctor`'s check of resources.gpu.lease (R4: "a doctor check for the lease file: present, writable,
-who holds it, whether any entry is stale")."""
+"""`supervisor doctor`'s check of resources.gpu.lease: a doctor check for the lease file -- present, writable,
+who holds it, whether any entry is stale."""
 from __future__ import annotations
 
 import json

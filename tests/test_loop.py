@@ -399,7 +399,7 @@ def test_a_task_depending_on_an_unreadable_one_is_not_dispatched(layout):
 
 
 def test_unreadable_task_file_with_a_prepared_job_record_holds_rather_than_blocks(layout):
-    """F1: `_ensure_in_progress`'s `TaskError` must not reach `launch()`'s caller. A task already holding a
+    """`_ensure_in_progress`'s `TaskError` must not reach `launch()`'s caller. A task already holding a
     PREPARED record whose file then turns unreadable must have that record held, not raise on every later turn -
     one deduped owner item names the file, and a healthy task beside it still dispatches and completes."""
     ptask(layout, "A"); ptask(layout, "B")
@@ -422,7 +422,7 @@ def test_unreadable_task_file_with_a_prepared_job_record_holds_rather_than_block
 
 
 def test_result_for_a_task_whose_file_turned_unreadable_while_its_job_ran_closes_the_record(layout):
-    """F1: the same `TaskError` reaches `ingest()` through its own call to `_ensure_in_progress`. A result
+    """The same `TaskError` reaches `ingest()` through its own call to `_ensure_in_progress`. A result
     arriving for a task whose file became unreadable while the job ran must close that record with the result,
     not raise - the turn goes on and a healthy task beside it still completes."""
     make_task(layout, "A")
@@ -444,7 +444,7 @@ def test_result_for_a_task_whose_file_turned_unreadable_while_its_job_ran_closes
 
 def test_diagnosis_result_for_a_task_whose_file_turned_unreadable_closes_the_record(layout):
     """`launch()` and `ingest()` both skip `_ensure_in_progress()` for a
-    diagnosis-kind record, so F1's two catches never run for it; `diagnosis.ingest()` then loaded the task
+    diagnosis-kind record, so the `TaskError` catches above never run for it; `diagnosis.ingest()` then loaded the task
     itself with no guard. A diagnosis job that corrupts its own task file before returning its result must
     still close the record with that result, not raise past once() - the turn goes on and a healthy task
     beside it still completes."""
@@ -475,7 +475,7 @@ def test_diagnosis_result_for_a_task_whose_file_turned_unreadable_closes_the_rec
 
 
 def test_prepared_diagnosis_record_then_the_task_file_breaks_before_launch_does_not_block(layout):
-    """F7: a diagnosis record dispatched under PAUSE (PREPARED), the task file then made unreadable, the loop
+    """A diagnosis record dispatched under PAUSE (PREPARED), the task file then made unreadable, the loop
     resumed. `launch()`'s own gate already tolerates an unreadable task (the record still launches), so the
     result reaches `ingest()` the same way as the sibling case above; the turn must not raise, the record
     must not be left SUBMITTED to be re-ingested forever, and a healthy task beside it still completes."""

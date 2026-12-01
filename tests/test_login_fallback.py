@@ -148,11 +148,11 @@ def test_a_diagnosis_job_whose_lane_reports_login_required_reroutes_with_its_own
 
 
 def test_a_flagless_login_reroute_keeps_the_fallback_s_keys_and_records_same_vendor_false(layout):
-    """An earlier review's finding F2, the revision round: `_lane_login_failed()`'s reroute wrote
+    """`_lane_login_failed()`'s reroute wrote
     `extra = {"same_vendor": True} if same_vendor else None`, so a flag-less fallback block's reroute recorded no
-    `same_vendor` key at all - absent, not False - unlike dispatch_delivery()/review.dispatch() (that same
-    finding's own finding 1). An absent key is indistinguishable from an ordinary, non-fallback dispatch, which
-    is exactly the leg of finding 1 the reroute feeds: fallback_overrides()'s "ran on a fallback lane" predicate
+    `same_vendor` key at all - absent, not False - unlike dispatch_delivery()/review.dispatch() (the same bug's
+    other two sites). An absent key is indistinguishable from an ordinary, non-fallback dispatch, which
+    is exactly the leg this reroute feeds: fallback_overrides()'s "ran on a fallback lane" predicate
     (`"same_vendor" in rec`) needs the key present and False here, same as the other two callers."""
     write_routing(layout, {"adapter": "claude_cli", "model": "fable", "effort": "high"})      # no `flag` key
     own_task(layout, "F")
@@ -188,7 +188,7 @@ def test_a_login_failure_on_a_diagnosis_lane_reroutes_without_raising_when_the_t
     and logs lane_rerouted, then writes a task note on the same task before it rebuilds a successor - an
     unguarded tasks_mod.add_note() call on a task file that turned unreadable in that same window raised the
     raw parser error straight out of once() (one loop error charged per occurrence), one line before
-    diagnosis.rebuild()'s own guard (F7) was ever reached. The note must not raise past this turn; the record
+    diagnosis.rebuild()'s own guard was ever reached. The note must not raise past this turn; the record
     still closes, with no successor since the broken file cannot be read to rebuild one."""
     write_routing(layout, {"adapter": "claude_cli", "model": "fable", "effort": "high", "flag": "same_vendor"})
     own_task(layout, "E")

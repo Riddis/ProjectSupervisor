@@ -671,8 +671,11 @@ TRACKED_STEMS = {Path(name).stem.upper() for name in TRACKED_BASENAMES}
 # instead of removed a failure here rather than something only a reviewer might notice.
 BASELINE_PATH = REPO_ROOT / "tests" / "data" / "project_reference_baseline.tsv"
 # The exact row count this release found and enumerated (counted once each `BASELINE`'s own set collapses a key
-# the file lists more than once); the baseline file may now only shrink past it.
-BASELINE_MAX_ROWS = 455
+# the file lists more than once); the baseline file may now only shrink past it. Shrunk from 455 across two later
+# changes: 328 once `supervisor/` and `packages/` restated their own citations inline, 174 once `tests/` did the
+# same -- this guard's own illustrative file and a small, named set of package-area non-citations are all that
+# remain.
+BASELINE_MAX_ROWS = 174
 
 
 def _load_baseline() -> set[tuple[str, int, str]]:

@@ -360,7 +360,7 @@ def test_a_temporary_file_that_cannot_be_removed_is_named_in_the_refusal(tmp_pat
 
 
 def test_a_temporary_file_that_cannot_be_created_is_a_clean_refusal(tmp_path, monkeypatch):
-    """an earlier review (round 4, under F9): a folder whose inherited entries refuse the private temporary file made the
+    """an earlier review: a folder whose inherited entries refuse the private temporary file made the
     rewrite fail with a bare PermissionError. Nothing was created or replaced; it is a CannotKeep like the others."""
     p = tmp_path / "doc.yaml"
     p.write_bytes(b"a: 1\n")

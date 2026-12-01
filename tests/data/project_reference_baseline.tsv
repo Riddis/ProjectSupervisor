@@ -16,118 +16,6 @@ supervisor/ui/templates/partials/icons.html	23	M12
 supervisor/ui/templates/partials/icons.html	25	M12
 supervisor/ui/templates/partials/icons.html	26	M12
 supervisor/ui/templates/partials/icons.html	26	M6
-tests/test_api_contract.py	375	R2
-tests/test_api_contract.py	375	R2-2
-tests/test_boundary_project_info.py	150	N5
-tests/test_boundary_project_info.py	334	N5
-tests/test_boundary_project_info.py	347	N5
-tests/test_ci_workflow_aggregator.py	59	M7
-tests/test_ci_workflow_aggregator.py	85	M7
-tests/test_claude_cli.py	82	R2
-tests/test_claude_cli.py	85	R2
-tests/test_claude_cli.py	87	R2
-tests/test_continuation_diagnosis_route.py	119	R4
-tests/test_continuation_diagnosis_route.py	125	R4
-tests/test_continuation_diagnosis_route.py	197	R4
-tests/test_continuation_diagnosis_route.py	259	F4
-tests/test_continuation_diagnosis_route.py	259	F7
-tests/test_continuation_diagnosis_route.py	315	F7
-tests/test_continuation_diagnosis_route.py	318	F7
-tests/test_continuation_diagnosis_route.py	328	F2
-tests/test_continuation_diagnosis_route.py	328	R4
-tests/test_continuation_diagnosis_route.py	329	F4
-tests/test_continuation_diagnosis_route.py	337	F4
-tests/test_continuation_diagnosis_route.py	357	F2
-tests/test_continuation_diagnosis_route.py	389	F2
-tests/test_continuation_diagnosis_route.py	411	F2
-tests/test_continuation_diagnosis_route.py	439	F2
-tests/test_continuation_diagnosis_route.py	460	F3
-tests/test_continuation_diagnosis_route.py	542	F6
-tests/test_contract_rev.py	125	F1
-tests/test_contract_rev.py	125	F2
-tests/test_contract_rev.py	126	F3
-tests/test_contract_rev.py	127	F4
-tests/test_contract_rev.py	162	F2
-tests/test_contract_rev.py	186	F3
-tests/test_contract_rev.py	227	F4
-tests/test_execution_safeguards.py	98	N1
-tests/test_execution_safeguards.py	102	N1
-tests/test_execution_safeguards.py	103	N2
-tests/test_execution_safeguards.py	104	N2
-tests/test_hold_on_automatic_paths.py	3	F9
-tests/test_hold_on_automatic_paths.py	21	F3
-tests/test_hold_on_automatic_paths.py	66	F9
-tests/test_hold_on_automatic_paths.py	124	F3
-tests/test_hold_on_automatic_paths.py	137	F3
-tests/test_hold_on_automatic_paths.py	147	round 5's
-tests/test_hold_on_automatic_paths.py	180	F9
-tests/test_hold_on_automatic_paths.py	191	F9
-tests/test_hold_on_automatic_paths.py	193	F9
-tests/test_hold_on_automatic_paths.py	207	F6
-tests/test_hold_on_automatic_paths.py	207	F9
-tests/test_declined_requeue_accounting.py	1	F9
-tests/test_non_owner_release_clears_hold.py	5	F11
-tests/test_non_owner_release_clears_hold.py	10	F11
-tests/test_non_owner_release_clears_hold.py	10	F9
-tests/test_non_owner_release_clears_hold.py	49	F9
-tests/test_non_owner_release_clears_hold.py	63	F11
-tests/test_non_owner_release_clears_hold.py	64	F11
-tests/test_owner_hold_identity.py	226	F9
-tests/test_owner_hold_identity.py	337	F3
-tests/test_owner_hold_identity.py	337	F6
-tests/test_fallback_continuation.py	114	F2
-tests/test_fallback_continuation.py	120	F2
-tests/test_fallback_flagless_delivery.py	1	F2
-tests/test_file_naming.py	3	F9
-tests/test_evidence_contract.py	62	F2
-tests/test_evidence_contract.py	75	F2
-tests/test_gpu_lease_doctor.py	1	R4
-tests/test_gpu_lease_gate.py	205	F1
-tests/test_gpu_lease_gate.py	239	F19
-tests/test_gpu_lease_gate.py	328	F2
-tests/test_hook_contracts.py	155	R1
-tests/test_hook_contracts.py	161	R2
-tests/test_inbox.py	160	F2
-tests/test_inbox.py	183	F2
-tests/test_inbox.py	203	F2
-tests/test_inbox.py	229	F2
-tests/test_leases.py	2	R4
-tests/test_leases.py	109	F8
-tests/test_leases.py	143	F2
-tests/test_leases.py	163	F8
-tests/test_leases.py	179	F2
-tests/test_leases.py	179	F20
-tests/test_leases.py	220	F19
-tests/test_leases.py	223	F19
-tests/test_leases.py	251	F19
-tests/test_login_fallback.py	151	F2
-tests/test_login_fallback.py	191	F7
-tests/test_loop.py	402	F1
-tests/test_loop.py	425	F1
-tests/test_loop.py	447	F1
-tests/test_loop.py	478	F7
-tests/test_residue_revert.py	269	Round 5's
-tests/test_residue_revert.py	340	round 4's
-tests/test_residue_revert.py	357	Round 4's
-tests/test_migrations_plugins.py	258	F1
-tests/test_migrations_plugins.py	312	R3
-tests/test_migrations_plugins.py	359	F3
-tests/test_owner_decisions_and_contracts.py	236	round 2's
-tests/test_plans.py	118	R0
-tests/test_plans.py	595	R0
-tests/test_plans_apply.py	261	F1
-tests/test_plans_apply.py	298	F2
-tests/test_plans_apply.py	325	F3
-tests/test_plans_apply.py	355	F9
-tests/test_plans_apply.py	370	F9
-tests/test_plans_apply.py	400	F9
-tests/test_plans_apply.py	428	F4
-tests/test_plans_apply.py	459	F1
-tests/test_approve_binds_to_shown_digest.py	106	F3
-tests/test_settings_with_no_reader.py	182	R26
-tests/test_settings_with_no_reader.py	182	R26-01
-tests/test_settings_with_no_reader.py	203	R26
-tests/test_settings_with_no_reader.py	203	R26-02
 tests/test_project_references.py	4	docs/plan/LEDGER_WORK.md
 tests/test_project_references.py	38	C-007
 tests/test_project_references.py	38	P6-1
@@ -240,89 +128,47 @@ tests/test_project_references.py	554	D-131
 tests/test_project_references.py	555	H-135
 tests/test_project_references.py	599	F5
 tests/test_project_references.py	599	R-16
-tests/test_project_references.py	715	sections 1
-tests/test_project_references.py	757	N6
-tests/test_project_references.py	757	rule\n(2099-03-10
-tests/test_project_references.py	872	section 3.3
-tests/test_project_references.py	873	0.1.0 R1
-tests/test_project_references.py	873	R1
-tests/test_project_references.py	873	review 0.1.0
-tests/test_project_references.py	885	F9
-tests/test_project_references.py	885	M11
-tests/test_project_references.py	885	Q3-2
-tests/test_project_references.py	885	QK-06
-tests/test_project_references.py	885	R4
-tests/test_project_references.py	885	S9-4
-tests/test_project_references.py	885	V26-01
-tests/test_project_references.py	885	VX-06
-tests/test_project_references.py	885	ZQ-05
-tests/test_project_references.py	886	D-131
-tests/test_project_references.py	886	H-135
-tests/test_project_references.py	886	T10-01
-tests/test_project_references.py	886	T21-4
-tests/test_project_references.py	895	VX-06
-tests/test_project_references.py	896	ZQ-05
-tests/test_project_references.py	897	QK-06
-tests/test_project_references.py	898	Q3-2
-tests/test_project_references.py	899	S9-4
-tests/test_project_references.py	900	V26-01
-tests/test_project_references.py	901	M11
-tests/test_project_references.py	902	F9
-tests/test_project_references.py	903	R4
-tests/test_project_references.py	904	T10-01
-tests/test_project_references.py	905	T21-4
-tests/test_project_references.py	906	H-135
-tests/test_project_references.py	907	D-131
-tests/test_project_references.py	908	AFTER_PHASE9
-tests/test_project_references.py	908	section 5
-tests/test_project_references.py	909	LEDGER_NOTES
-tests/test_project_references.py	912	F9
-tests/test_project_references.py	913	F12
-tests/test_project_references.py	914	Example Harbor
-tests/test_project_references.py	915	second review round
-tests/test_project_references.py	916	Round 5's
-tests/test_project_references.py	951	section 5
-tests/test_project_references.py	980	G1, 2.4.0
-tests/test_project_references.py	1057	The design
-tests/test_review.py	144	second review round
-tests/test_review_packet_prior_round.py	84	first review round
-tests/test_rewrite_access.py	363	F9
-tests/test_scheduler_routing.py	35	R1
-tests/test_scheduler_routing.py	36	R1
-tests/test_scheduler_routing.py	37	R1
-tests/test_scheduler_routing.py	42	R2
-tests/test_scheduler_routing.py	43	R2
-tests/test_scheduler_routing.py	44	R2
-tests/test_scheduler_routing.py	51	R2b
-tests/test_scheduler_routing.py	53	R2b
-tests/test_scheduler_routing.py	54	R2b
-tests/test_scheduler_routing.py	56	R2b
-tests/test_scheduler_routing.py	57	R2b
-tests/test_scheduler_routing.py	62	R3
-tests/test_scheduler_routing.py	63	R3
-tests/test_scheduler_routing.py	68	R4
-tests/test_scheduler_routing.py	69	R4
-tests/test_scheduler_routing.py	70	R4
-tests/test_scheduler_routing.py	72	R4
-tests/test_scheduler_routing.py	73	R4
-tests/test_scheduler_routing.py	74	R4
-tests/test_scheduler_routing.py	79	R5
-tests/test_scheduler_routing.py	80	R5
-tests/test_scheduler_routing.py	81	R5
-tests/test_scheduler_routing.py	170	R6
-tests/test_scheduler_routing.py	171	R6
-tests/test_scheduler_routing.py	224	R9
-tests/test_scheduler_routing.py	225	R9
-tests/test_scheduler_routing.py	228	R9
-tests/test_scheduler_routing.py	240	R10
-tests/test_scheduler_routing.py	241	R10
-tests/test_scheduler_routing.py	242	R10
-tests/test_scheduler_routing.py	243	R10
-tests/test_scheduler_routing.py	244	R10
-tests/test_scheduler_routing.py	248	R10
-tests/test_scheduler_routing.py	255	R11
-tests/test_scheduler_routing.py	257	R11
-tests/test_state_commit_directory_and_pending_exclusion.py	3	R1
-tests/test_state_commit_directory_and_pending_exclusion.py	8	R2
-tests/test_writers_switch.py	155	second review round
-tests/test_writers_switch.py	299	round 1's
+tests/test_project_references.py	718	sections 1
+tests/test_project_references.py	760	N6
+tests/test_project_references.py	760	rule\n(2099-03-10
+tests/test_project_references.py	875	section 3.3
+tests/test_project_references.py	876	0.1.0 R1
+tests/test_project_references.py	876	R1
+tests/test_project_references.py	876	review 0.1.0
+tests/test_project_references.py	888	F9
+tests/test_project_references.py	888	M11
+tests/test_project_references.py	888	Q3-2
+tests/test_project_references.py	888	QK-06
+tests/test_project_references.py	888	R4
+tests/test_project_references.py	888	S9-4
+tests/test_project_references.py	888	V26-01
+tests/test_project_references.py	888	VX-06
+tests/test_project_references.py	888	ZQ-05
+tests/test_project_references.py	889	D-131
+tests/test_project_references.py	889	H-135
+tests/test_project_references.py	889	T10-01
+tests/test_project_references.py	889	T21-4
+tests/test_project_references.py	898	VX-06
+tests/test_project_references.py	899	ZQ-05
+tests/test_project_references.py	900	QK-06
+tests/test_project_references.py	901	Q3-2
+tests/test_project_references.py	902	S9-4
+tests/test_project_references.py	903	V26-01
+tests/test_project_references.py	904	M11
+tests/test_project_references.py	905	F9
+tests/test_project_references.py	906	R4
+tests/test_project_references.py	907	T10-01
+tests/test_project_references.py	908	T21-4
+tests/test_project_references.py	909	H-135
+tests/test_project_references.py	910	D-131
+tests/test_project_references.py	911	AFTER_PHASE9
+tests/test_project_references.py	911	section 5
+tests/test_project_references.py	912	LEDGER_NOTES
+tests/test_project_references.py	915	F9
+tests/test_project_references.py	916	F12
+tests/test_project_references.py	917	Example Harbor
+tests/test_project_references.py	918	second review round
+tests/test_project_references.py	919	Round 5's
+tests/test_project_references.py	954	section 5
+tests/test_project_references.py	983	G1, 2.4.0
+tests/test_project_references.py	1060	The design

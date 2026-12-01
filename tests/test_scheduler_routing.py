@@ -32,53 +32,53 @@ def test_role_adapter_wins_over_cost_category(layout):
     """The default `cost_category: claude` must not pull an engineer configured for Codex back onto Claude."""
     assert "codex_cli" in REGISTRY
     write_routing(layout, {"roles": {"engineer": {"adapter": "codex_cli", "active": True}}})
-    make_task(layout, "R1")                                   # owner_role engineer, cost_category claude
-    assert scheduler.adapter_name(tasks.load(layout, "R1"), layout) == "codex_cli"
-    assert picks(layout)["R1"] == "codex_cli"
+    make_task(layout, "r1")                                   # owner_role engineer, cost_category claude
+    assert scheduler.adapter_name(tasks.load(layout, "r1"), layout) == "codex_cli"
+    assert picks(layout)["r1"] == "codex_cli"
 
 
 def test_job_adapter_still_overrides_the_role_lane(layout):
     write_routing(layout, {"roles": {"engineer": {"adapter": "codex_cli", "active": True}}})
-    make_task(layout, "R2")
-    tasks._update(layout, "R2", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
-    assert scheduler.adapter_name(tasks.load(layout, "R2"), layout) == "python"
+    make_task(layout, "r2")
+    tasks._update(layout, "r2", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
+    assert scheduler.adapter_name(tasks.load(layout, "r2"), layout) == "python"
 
 
 def test_non_model_cost_lane_is_kept_whoever_owns_the_task(layout):
     """A deterministic/local/human task owned by an agent role is not agent work: its cost lane stands."""
     write_routing(layout, {"roles": {"engineer": {"adapter": "codex_cli", "active": True}},
                            "cost_lanes": {"local": "python"}})
-    make_task(layout, "R2b")
+    make_task(layout, "r2b")
     for category, lane in (("deterministic", "python"), ("local", "python"), ("human", "human")):
-        tasks._update(layout, "R2b", lambda d: d.update(cost_category=category))
-        assert scheduler.adapter_name(tasks.load(layout, "R2b"), layout) == lane
+        tasks._update(layout, "r2b", lambda d: d.update(cost_category=category))
+        assert scheduler.adapter_name(tasks.load(layout, "r2b"), layout) == lane
     for category in ("claude", "mixed", "paid"):
-        tasks._update(layout, "R2b", lambda d: d.update(cost_category=category))
-        assert scheduler.adapter_name(tasks.load(layout, "R2b"), layout) == "codex_cli"
+        tasks._update(layout, "r2b", lambda d: d.update(cost_category=category))
+        assert scheduler.adapter_name(tasks.load(layout, "r2b"), layout) == "codex_cli"
 
 
 def test_unconfigured_role_falls_back_to_cost_lane(layout):
     write_routing(layout, {"roles": {"senior_pm": {"adapter": "codex_cli", "active": True}}})
-    make_task(layout, "R3")                                   # engineer is not in roles
-    assert scheduler.adapter_name(tasks.load(layout, "R3"), layout) == "claude_cli"
+    make_task(layout, "r3")                                   # engineer is not in roles
+    assert scheduler.adapter_name(tasks.load(layout, "r3"), layout) == "claude_cli"
 
 
 def test_inactive_role_is_parked_not_dispatched_on_another_lane(layout):
     write_routing(layout, {"roles": {"engineer": {"adapter": "codex_cli", "active": False}}})
-    make_task(layout, "R4")
-    assert "R4" not in picks(layout)
-    reasons = skip_reasons(layout, "R4")
+    make_task(layout, "r4")
+    assert "r4" not in picks(layout)
+    reasons = skip_reasons(layout, "r4")
     assert reasons and "inactive" in reasons[0] and "engineer" in reasons[0]
-    assert "R4" not in picks(layout)                          # still parked on the next tick
-    assert len(skip_reasons(layout, "R4")) == 1               # ...and the reason is logged once, not every tick
-    assert tasks.load(layout, "R4").status == "NOT_STARTED"   # parked, not failed or consumed
+    assert "r4" not in picks(layout)                          # still parked on the next tick
+    assert len(skip_reasons(layout, "r4")) == 1               # ...and the reason is logged once, not every tick
+    assert tasks.load(layout, "r4").status == "NOT_STARTED"   # parked, not failed or consumed
 
 
 def test_inactive_role_with_explicit_job_adapter_is_still_parked(layout):
     write_routing(layout, {"roles": {"engineer": {"adapter": "claude_cli", "active": False}}})
-    make_task(layout, "R5")
-    tasks._update(layout, "R5", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
-    assert "R5" not in picks(layout)
+    make_task(layout, "r5")
+    tasks._update(layout, "r5", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
+    assert "r5" not in picks(layout)
 
 
 # ------------------------------------------------------------------ a role's own tasks fall back
@@ -167,8 +167,8 @@ def test_dispatch_delivery_does_not_misapply_the_fallback_when_the_unattended_sw
 
 def test_role_without_active_key_is_dispatched(layout):
     write_routing(layout, {"roles": {"engineer": {"adapter": "claude_cli"}}})
-    make_task(layout, "R6")
-    assert picks(layout)["R6"] == "claude_cli"
+    make_task(layout, "r6")
+    assert picks(layout)["r6"] == "claude_cli"
 
 
 # ------------------------------------------------------------------ finding 2: unattended_prefers_api_credits
@@ -221,11 +221,11 @@ def test_a_record_queued_before_the_role_was_disabled_never_launches(layout):
     the launch gate once routing says active: false, and launches again when the owner re-enables the role."""
     from supervisor import jobs as jobs_mod
     from supervisor.loop import Supervisor
-    make_task(layout, "R9")
-    tasks._update(layout, "R9", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
+    make_task(layout, "r9")
+    tasks._update(layout, "r9", lambda d: d.update(job={"adapter": "python", "fn": "noop"}))
     sup = Supervisor(layout, sleep_s=0)
     write_routing(layout, {"roles": {"engineer": {"active": False}}})
-    rec = sup.dispatch(tasks.load(layout, "R9"), "python")               # a direct dispatch bypasses the scheduler...
+    rec = sup.dispatch(tasks.load(layout, "r9"), "python")               # a direct dispatch bypasses the scheduler...
     assert rec["phase"] == "PREPARED" and "inactive" in (rec.get("held") or "") and "engineer" in rec["held"]
     rec = sup.launch(jobs_mod.read(layout, rec["attempt_id"]))           # ...and the launch gate still holds it
     assert rec["phase"] == "PREPARED" and "inactive" in rec["held"]
@@ -237,24 +237,24 @@ def test_a_record_queued_before_the_role_was_disabled_never_launches(layout):
 
 def test_reviews_for_an_inactive_reviewer_role_are_not_dispatched(layout):
     from supervisor import review
-    make_task(layout, "R10", reviewer=("code_review",))
-    tasks.set_status(layout, "R10", "IN_PROGRESS")
-    tasks.record_delivery(layout, "R10", "d" * 64, actor="test", paths=["R10.txt"])
-    tasks.record_verification(layout, "R10", "d" * 64, True, detail="ok")
-    tasks.advance(layout, "R10")                                           # -> WAITING_FOR_REVIEW
+    make_task(layout, "r10", reviewer=("code_review",))
+    tasks.set_status(layout, "r10", "IN_PROGRESS")
+    tasks.record_delivery(layout, "r10", "d" * 64, actor="test", paths=["r10.txt"])
+    tasks.record_verification(layout, "r10", "d" * 64, True, detail="ok")
+    tasks.advance(layout, "r10")                                           # -> WAITING_FOR_REVIEW
     assert [role for _t, role in review.pending(layout)] == ["code_review"]
     write_routing(layout, {"roles": {"code_review": {"adapter": "claude_cli", "active": False}}})
     assert review.pending(layout) == []
-    assert tasks.load(layout, "R10").status == "WAITING_FOR_REVIEW"       # waits; nothing launched on another lane
+    assert tasks.load(layout, "r10").status == "WAITING_FOR_REVIEW"       # waits; nothing launched on another lane
     write_routing(layout, {"roles": {"code_review": {"adapter": "claude_cli"}}})
     assert [role for _t, role in review.pending(layout)] == ["code_review"]
 
 
 def test_gate_refuses_a_review_record_whose_reviewer_role_is_inactive(layout):
     from supervisor import gate
-    make_task(layout, "R11", reviewer=("code_review",))
+    make_task(layout, "r11", reviewer=("code_review",))
     write_routing(layout, {"roles": {"code_review": {"active": False}}})
-    task = tasks.load(layout, "R11")
+    task = tasks.load(layout, "r11")
     assert gate.check(layout, task, "claude_cli", "review", [], role="code_review") == gate.inactive_reason("code_review")
     assert gate.check(layout, task, "claude_cli", "review", [], role="code_review_2") is None
     assert gate.check(layout, task, "python", "verify", []) is None       # a verify job runs for no agent role

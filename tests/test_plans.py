@@ -115,8 +115,8 @@ def test_rf04_job_without_template_refusal(layout):
 
 
 def test_rf03_scans_an_operation_whose_shape_is_already_refused(layout):
-    """The R0 tripwire runs on every string of every operation, including one the shape check has refused:
-    a command-shaped value reaches the refusal list as RF-03 beside the shape's own code, never instead of it."""
+    """The credential-shape tripwire runs on every string of every operation, including one the shape check has
+    refused: a command-shaped value reaches the refusal list as RF-03 beside the shape's own code, never instead of it."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[{"op": "set_job", "task": "T1", "template": "t", "params": {},
@@ -592,8 +592,8 @@ def test_valid_plan_validates_clean(layout):
     assert report.graph_diff["contract_patches"][0]["task"] == "T1"
 
 
-# ------------------------------------------------------------------ R0 again, on the contract's own executable
-# content: a check command is an executable the verifier re-runs, a `cwd` is where it runs and a test root is what
+# ------------------------------------------------------------------ the same credential-shape tripwire, on the
+# contract's own executable content: a check command is an executable the verifier re-runs, a `cwd` is where it runs and a test root is what
 # bounds that `cwd`. None of the three is a value a plan may author, on either operation that writes a contract.
 
 SECRET = "sk-ant-" + "a" * 24          # shaped like a credential, is none; built here so no literal is in the file

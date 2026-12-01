@@ -266,7 +266,7 @@ def test_each_cause_of_a_left_path_is_named_by_its_own_reason(layout, scoped, re
 
 
 def test_a_created_paths_quarantine_mismatch_is_put_back_before_being_called_found(layout, scoped, repo, monkeypatch):
-    """Round 5's own finding (chief_architect): for a path the attempt *created*,
+    """A reviewer's own finding: for a path the attempt *created*,
     `path.replace(dest)` already moves it out of the tree before the post-move integrity re-read can raise, so a
     mismatch there used to leave the path gone - not "as found" - while the reason string still said `a
     quarantine or restore error` as if nothing had moved. The put-back now runs before that reason is used, so
@@ -337,7 +337,7 @@ def test_a_put_back_that_also_fails_says_the_path_is_not_known_found(layout, sco
 
 
 def _two_tasks(layout):
-    """Two scoped tasks, A and B, each owning its own root - the shape round 4's finding needs: A is rejected and
+    """Two scoped tasks, A and B, each owning its own root - the shape this guard needs: A is rejected and
     reverted while B, a second writing task, has its own verification window already open."""
     for task_id, owned in (("A", "owned_a"), ("B", "owned_b")):
         make_task(layout, task_id)
@@ -354,7 +354,7 @@ def _two_tasks(layout):
 
 
 def test_a_concurrent_tasks_verification_is_not_charged_for_the_revert_of_a_modified_path(layout, repo):
-    """Round 4's own finding: `_revert_residue()` writes into the tree at a path outside the rejected attempt's
+    """`_revert_residue()` writes into the tree at a path outside the rejected attempt's
     owned roots - exactly the paths a second, concurrently writing task's own verification also scans, and is not
     excused on (`ignore` only covers what another job *owns*, never a stranger's residue). A's edit of
     `other/shared.txt` is still in the tree when B's own before-snapshot is taken; A is then rejected and its

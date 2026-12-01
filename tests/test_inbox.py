@@ -157,7 +157,7 @@ def test_a_human_job_offering_approve_completes_on_it_after_migrate(layout, answ
     assert jobs.resolve(layout, "H.a1.s1")["result"] == status.value   # a terminal task's record may be archived
 
 
-# --------------------------------------------------------------------------- F2 regressions: resumable retirement
+# --------------------------------------------------------------------------- resumable retirement of old grants
 # (supervisor/inbox.py's owner delivery-REQUEUE retires the old grant in the same order diagnosis.ingest does, so
 # an interrupted retirement resumes instead of granting twice)
 
@@ -180,7 +180,7 @@ def blocked_delivery_item(layout, tid="T"):
 
 
 def test_a_crash_before_retirement_starts_in_the_owner_requeue_path_is_finished_on_replay(layout, monkeypatch):
-    """supervisor/inbox.py:369/380-381 has the same ordering diagnosis.py:301-303 did (F2): a crash between
+    """supervisor/inbox.py:369/380-381 has the same ordering diagnosis.py:301-303 did: a crash between
     `reset_retries` and `grant_continuations` must not leave the old markers counted forever against the grant a
     replayed REQUEUE already spent."""
     answered = blocked_delivery_item(layout, "T")
@@ -200,7 +200,7 @@ def test_a_crash_before_retirement_starts_in_the_owner_requeue_path_is_finished_
 
 
 def test_a_crash_partway_through_the_retirement_loop_in_the_owner_requeue_path_is_finished_on_replay(layout, monkeypatch):
-    """escalation.py:250-253's per-record loop interrupted after retiring some but not all markers (F2), reached
+    """escalation.py:250-253's per-record loop interrupted after retiring some but not all markers, reached
     through the owner REQUEUE path this time: a replay must finish retiring exactly the rest."""
     answered = blocked_delivery_item(layout, "T")
     real_set_phase = jobs.set_phase
@@ -226,7 +226,7 @@ def test_a_crash_partway_through_the_retirement_loop_in_the_owner_requeue_path_i
 
 
 def test_owner_requeue_replay_after_new_continuations_already_exist_retires_only_the_old_grant(layout):
-    """F2's third gap in the owner REQUEUE path: once the fresh chain has earned its own continuation, a
+    """The third resumable-retirement gap, in the owner REQUEUE path: once the fresh chain has earned its own continuation, a
     late-arriving replay of the grant decision must retire none of it."""
     answered = blocked_delivery_item(layout, "T")
     out = inbox.apply_decision(layout, answered)

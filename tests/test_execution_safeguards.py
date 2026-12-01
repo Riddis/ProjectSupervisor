@@ -95,13 +95,13 @@ def test_reviews_are_not_blocked_by_an_exclusive_writer(layout, no_capacity_gate
 
 
 def test_creating_a_writing_task_without_ownership_is_refused(layout):
-    doc = {"id": "N1", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer", "artifacts": ["x"],
+    doc = {"id": "writer", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer", "artifacts": ["x"],
            "acceptance": "ok", "cost_category": "claude"}
     with pytest.raises(tasks.TaskError, match="owned_paths"):
         tasks.create(layout, doc)
-    assert tasks.create(layout, {**doc, "owned_paths": ["."]})["id"] == "N1"
-    det = {**doc, "id": "N2", "cost_category": "deterministic"}
-    assert tasks.create(layout, det)["id"] == "N2"            # deterministic work owns only what it declares
+    assert tasks.create(layout, {**doc, "owned_paths": ["."]})["id"] == "writer"
+    det = {**doc, "id": "detwriter", "cost_category": "deterministic"}
+    assert tasks.create(layout, det)["id"] == "detwriter"            # deterministic work owns only what it declares
 
 
 def test_import_refuses_new_writing_tasks_without_ownership_but_keeps_existing_ones(layout):

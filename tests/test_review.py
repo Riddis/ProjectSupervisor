@@ -141,7 +141,7 @@ def test_review_deferred_is_logged_once_per_task_and_role_and_again_only_on_a_ch
 
 def test_a_new_capacity_hold_after_a_successful_dispatch_is_logged_again(layout):
     """`_defer_once`'s `(task, role)` key was never cleared once a review did dispatch, so a genuinely new
-    capacity hold later in the same process -- a second review round for the same task and role, even with the
+    capacity hold later in the same process -- a second, independent hold episode for the same task and role, even with the
     identical reason text as the first hold -- was silently never logged again for the rest of the process's
     life. `dispatch()` clears the entry on every lane it resolves without raising `CapacityDeferred` (the
     success path), so the next hold episode is reported exactly as the first one was."""

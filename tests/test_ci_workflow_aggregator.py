@@ -56,7 +56,7 @@ def _discover_bash() -> str:
 def load_job():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     jobs = workflow["jobs"]
-    assert "all_gates" in jobs, "M7: no job named all_gates in .github/workflows/ci.yml"
+    assert "all_gates" in jobs, "no job named all_gates in .github/workflows/ci.yml"
     return jobs["all_gates"]
 
 
@@ -82,7 +82,7 @@ def run_step(packages_result: str, package_result: str, packages_count: str) -> 
         if "run" in step:
             run_text = step["run"]
             break
-    assert run_text is not None, "M7: all_gates has no run step to check"
+    assert run_text is not None, "all_gates has no run step to check"
     script = (
         run_text
         .replace("${{ needs.packages.result }}", packages_result)

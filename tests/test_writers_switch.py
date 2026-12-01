@@ -152,7 +152,7 @@ def test_revision_opens_a_new_attempt(layout):
     assert job["attempt"] == 2 and job["cause"] == "revision" and job["seq"] == 1
 
 
-# ---------------------------------------------------------------- 5/6. re-verification and a second review round
+# ---------------------------------------------------------------- 5/6. re-verification and a second, independent review pass
 
 
 def test_reverification_of_unchanged_bytes_opens_no_new_attempt(layout):
@@ -296,7 +296,7 @@ def test_a_conversation_job_record_is_exempt_from_the_guard(layout):
 
 def test_an_unmigrated_record_in_the_archive_refuses_to_dispatch_and_names_the_fix(layout, monkeypatch):
     """Clears the five job markers first: a supervisor-dispatched session (this one, possibly) already carries
-    `SUPERVISOR_ATTEMPT`, and the launch-environment guard (round 1's P3) answers before this one ever would."""
+    `SUPERVISOR_ATTEMPT`, and the launch-environment guard answers before this one ever would."""
     from typer.testing import CliRunner
 
     from supervisor import envconfig
