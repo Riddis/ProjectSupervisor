@@ -786,6 +786,22 @@ def _cwd_allowed(resolved: Path, root: Path, roots: tuple[str, ...]) -> bool:
     return False
 
 
+def any_test_root_outside_project(root: Path, test_roots: list[str]) -> bool:
+    """True when at least one of `test_roots` resolves outside `root` itself. A root-relative entry
+    (`docs/TASK_CONTRACT.md` allows either form) can name a directory inside the project the same sandbox
+    already reaches; only an entry that resolves outside it needs the shell-envelope warning a dispatched
+    brief carries, since only that case is where the sandbox's own default stops applying."""
+    root = Path(root).resolve()
+    for r in test_roots or []:
+        try:
+            resolved = _resolve_root_relative(str(r), root).resolve()
+        except OSError:
+            continue
+        if resolved != root and not resolved.is_relative_to(root):
+            return True
+    return False
+
+
 def run_declared_tests(root: Path, declared: list[dict], allowed: list[str] | None = None, tag: str = "verify",
                        roots: tuple[str, ...] = (), timeout_s: int = TEST_TIMEOUT_S, budget_s: int = TEST_BUDGET_S,
                        max_commands: int = MAX_TEST_COMMANDS, layout: Layout | None = None) -> tuple[bool, list[dict]]:

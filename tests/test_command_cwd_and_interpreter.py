@@ -97,6 +97,19 @@ def test_brief_states_no_shell_envelope_when_every_root_is_the_project_root(layo
     assert "Shell envelope for this work" not in brief
 
 
+def test_brief_states_no_shell_envelope_when_a_declared_root_is_inside_the_project(layout):
+    """A root-relative `test_roots` entry (docs/TASK_CONTRACT.md allows either form) that resolves inside the
+    project root never leaves the sandbox's own default, so the warning written for a root outside it must not
+    fire for this shape either."""
+    inside = layout.root / "packages" / "widget-lib"
+    inside.mkdir(parents=True)
+    make_task(layout, "T", test_roots=["packages/widget-lib"])
+    task = tasks.load(layout, "T")
+    brief = packets.delivery_brief(layout, task)
+    assert "Shell envelope for this work" not in brief
+    assert "Where your test commands re-run" in brief
+
+
 def test_no_cwd_runs_under_the_supervisors_own_interpreter_even_when_the_root_has_a_venv(layout, monkeypatch):
     """The resolution rule for an entry with no `cwd`: cwd = the root, interpreter `sys.executable` — unchanged
     by this release. A project root that owns its own `.venv` must not change which interpreter an entry without

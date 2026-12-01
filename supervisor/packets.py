@@ -85,19 +85,21 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
              f"`{env['cwd']}`, PATH `{env['path']}`.")
     if task.test_roots:
         example = task.test_roots[0]
-        return ("\n\n**Where your test commands re-run.** Verification re-runs each command you report from "
+        note = ("\n\n**Where your test commands re-run.** Verification re-runs each command you report from "
                 f"`{layout.root}` by default. A command that must run in another directory names it as `cwd` in "
                 "its own entry, and only these are allowed: " + ", ".join(task.test_roots) + ". The interpreter is "
                 "chosen here — that directory's `.venv` if it has one, otherwise the supervisor's own — so what "
                 "you write as the first word of the command does not select it.\n"
                 '`{"command": "python -m pytest tests/test_widget.py", "cwd": ' + json.dumps(example) + ', "exit_code": 0}`'
-                f"\nFor a command with no `cwd` of its own: {pinned}"
-                "\n\n**Shell envelope for this work.** Your own work (not only a declared test) also reaches one "
-                "of the roots above, outside the project root a session's sandbox defaults to: run one plain "
-                "command per call there, its own argv, not a string a shell re-parses — no `&&`/`;`/`|` chain, "
-                "no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` wrapper. Only that bare form is "
-                "guaranteed to reach a root outside the project; chain steps as separate calls, never as separate "
-                "clauses of one shell command.")
+                f"\nFor a command with no `cwd` of its own: {pinned}")
+        if verify.any_test_root_outside_project(layout.root, task.test_roots):
+            note += ("\n\n**Shell envelope for this work.** Your own work (not only a declared test) also reaches "
+                      "one of the roots above, outside the project root a session's sandbox defaults to: run one "
+                      "plain command per call there, its own argv, not a string a shell re-parses — no "
+                      "`&&`/`;`/`|` chain, no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` "
+                      "wrapper. Only that bare form is guaranteed to reach a root outside the project; chain steps "
+                      "as separate calls, never as separate clauses of one shell command.")
+        return note
     return (f"\n\nVerification re-runs each command from `{layout.root}` with the supervisor's own interpreter. "
             f"{pinned}")
 
@@ -528,9 +530,9 @@ DETAIL_CAP = 4000
 # Three times the soft cap: enough for every blocking finding of a review several times larger than any the
 # recorded cases produced, while still a number rather than none.
 DETAIL_HARD_CAP = 12_000
-# A single mandatory line longer than this is shortened in place rather than dropped: one finding's own free
-# text can exceed the whole ceiling by itself, and dropping it would lose exactly the line that must not be
-# lost. Generous enough that no finding of ordinary length is ever touched.
+# A single mandatory line longer than this is shortened in place (an owner's own line wrapped instead) rather
+# than dropped: one finding's own free text can exceed the whole ceiling by itself, and dropping it would lose
+# exactly the line that must not be lost. Generous enough that no finding of ordinary length is ever touched.
 MANDATORY_LINE_CAP = 2_000
 MANDATORY_LINE_TRUNCATION = " ... (this line shortened at the per-line cap)"
 # Room held back inside `DETAIL_HARD_CAP` for the note below, so the ceiling bounds the returned text and not
