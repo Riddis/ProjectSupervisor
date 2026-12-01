@@ -79,11 +79,12 @@ def test_brief_states_the_project_root_only_rule_when_test_roots_is_empty(layout
     assert "<project root>" not in brief
 
 
-def test_brief_states_the_shell_envelope_when_the_work_reaches_outside_the_project_root(layout):
+def test_brief_states_the_shell_envelope_when_the_work_reaches_outside_the_project_root(layout, tmp_path):
     """A task whose own work (not only a declared test) reaches a root outside the project's sandbox default
     must say which shell forms are guaranteed to reach it — a bare command, never a string a shell re-parses —
     so a session does not spend turns on forms its own sandbox denies before it finds one that is not."""
-    make_task(layout, "T", test_roots=["C:/work/widget-lib"])
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T", test_roots=[str(other)])
     task = tasks.load(layout, "T")
     brief = packets.delivery_brief(layout, task)
     assert "Shell envelope for this work" in brief
