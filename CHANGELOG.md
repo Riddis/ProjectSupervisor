@@ -111,8 +111,10 @@ entry's own note states explicitly that it needs none.
   that can outlive the window it named; the plugins-folder migration's rename now retries briefly on a transient
   Windows refusal instead of failing outright.
 
-- **Added: the lint job is now a required CI context.** `all gates` depends on it and fails if it fails, and the
-  base branch's own protection now names `all gates` among its required contexts. **Fixed:** the linter is
+- **Added: the lint job now blocks the merge it previously could not.** `all gates` — already one of the base
+  branch's required contexts — now lists the lint job in its own `needs:` as well as the package jobs, so a
+  failing lint job now fails that required context too, instead of going red beside it with nothing to stop a
+  merge. **Fixed:** the linter is
   pinned to an exact version instead of a floor; the two locally-ignored working folders (`.worktrees/`,
   `.scratch/`) are now in the tracked `.gitignore`, not only the local, per-clone exclude file; an owner's
   over-long note in a revision brief is now wrapped across several marked lines instead of being cut; a task
