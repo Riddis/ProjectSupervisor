@@ -272,3 +272,14 @@ def test_followup_quotes_the_contract_error_so_the_model_fixes_only_that(layout)
     run_dir = layout.runs / "C" / "C.a1.s1"
     ask = (run_dir / "followup_prompt.md").read_text(encoding="utf-8")
     assert "The supervisor could not accept it:" in ask and "keep your verdict and findings" in ask
+
+
+def test_followup_tells_a_still_waiting_worker_nothing_will_notify_it(layout):
+    """A turn that ends waiting for a background notification never gets one here, so the one resume it is given
+    has to say so plainly and ask for the state as it actually stands, not just repeat the schema complaint."""
+    ctask(layout, mode="nojson")
+    run_until_done(layout, "C")
+    run_dir = layout.runs / "C" / "C.a1.s1"
+    ask = (run_dir / "followup_prompt.md").read_text(encoding="utf-8")
+    assert "No notification will ever arrive" in ask
+    assert "state as it stands now" in ask

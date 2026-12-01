@@ -117,6 +117,42 @@ def test_an_empty_plugins_folder_is_replaced_by_the_old_one(tmp_path):
     assert (lay.root / "plugins" / "alpha.py").is_file() and not (lay.root / "extensions").exists()
 
 
+def test_the_folder_rename_retries_a_transient_refusal_and_then_succeeds(tmp_path, monkeypatch):
+    """The OS can refuse the rename once, right after the empty plugins/ it replaces is removed, because its
+    handle has not let go yet; this must not fail the whole migration."""
+    lay = old_project(tmp_path)
+    (lay.root / "plugins").mkdir()
+    real_rename = Path.rename
+    calls = []
+
+    def flaky(self, target):
+        if self.name == "extensions":
+            calls.append(self)
+            if len(calls) == 1:
+                raise PermissionError("[WinError 5] Access is denied")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky)
+    migrations.run(lay)
+    assert (lay.root / "plugins" / "alpha.py").is_file() and not (lay.root / "extensions").exists()
+    assert len(calls) >= 2
+
+
+def test_the_folder_rename_gives_up_with_its_own_error_once_the_bound_passes(tmp_path, monkeypatch):
+    lay = old_project(tmp_path)
+    (lay.root / "plugins").mkdir()
+    real_rename = Path.rename
+
+    def always_denied(self, target):
+        if self.name == "extensions":
+            raise PermissionError("[WinError 5] Access is denied")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", always_denied)
+    with pytest.raises(migrations.MigrationError, match="still holds this folder"):
+        migrations.run(lay)
+
+
 def test_a_project_without_the_old_names_is_left_alone(tmp_path):
     lay = testing.project(tmp_path / "p", name="Demo", routing={"plugins": {}})
     notes = migrations.run(lay, dry_run=True)

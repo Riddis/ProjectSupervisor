@@ -314,6 +314,15 @@ def test_a_failed_shutdown_command_is_recorded_not_hidden(layout, monkeypatch):
     assert "access denied" in runtime.read(layout)["shutdown_error"]
 
 
+def test_cancel_reads_whether_a_shutdown_is_still_pending_not_a_stale_flag(layout, monkeypatch):
+    """`shutdown_issued` can stay true after the moment it names has already passed (a resume that never saw the
+    power-off happen); cancel must go by whether one is actually still pending, not by that flag alone."""
+    runtime.write(layout, shutdown_issued=True, shutdown_at=time.time() - 5, shutdown_by="loop")
+    monkeypatch.setattr(shutdown_mod, "run_command", lambda argv: (1, "no shutdown is in progress"))
+    out = shutdown_mod.cancel(layout, actor="owner-ui")
+    assert out == {"ok": True, "cancelled": False}
+
+
 # ------------------------------------------------------------------ 5. bounded review failures
 
 def test_a_review_that_keeps_failing_blocks_the_task_instead_of_looping(layout):
