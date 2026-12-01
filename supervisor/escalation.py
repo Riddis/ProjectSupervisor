@@ -71,6 +71,49 @@ def classify(layout: Layout, source: str, reason: str | None = None) -> str:
     if reason and f"{source}:{reason}" in causes:
         return causes[f"{source}:{reason}"]
     return causes.get(source, "substance")
+
+
+def open_class_rounds(task: Task) -> list[str] | None:
+    """The blocking finding ids behind an open-class review history: at least three rounds recorded
+    (`task.delivery.reviews`, grouped by digest in the order they first appear — a round may hold more than one
+    role's verdict), and each of the LAST two rounds raised at least one blocking finding id no earlier round
+    had raised. None when there are fewer than three rounds, or either of the last two rounds repeats only
+    ground an earlier round already named — the ordinary shape, where a spent budget means the SAME defect
+    keeps failing, not a growing one.
+
+    This is an open-class acceptance: a review budget spent while the rounds keep finding new ground rather
+    than narrowing on what the first round named, instead of the same defect failing the same way every time.
+    The caller still owns deciding what a detected pattern means — this only reports it, and only once a
+    budget is already spent (the caller's own gate)."""
+    order: list[str] = []
+    by_digest: dict[str, list] = {}
+    for r in task.delivery.reviews:
+        by_digest.setdefault(r.digest, []).append(r)
+        if r.digest not in order:
+            order.append(r.digest)
+    if len(order) < 3:
+        return None
+    seen: set[str] = set()
+    new_by_round: list[set[str]] = []
+    for digest in order:
+        ids = {f.get("id") for rec in by_digest[digest] for f in rec.findings if f.get("blocking") and f.get("id")}
+        new_by_round.append(ids - seen)
+        seen |= ids
+    if not new_by_round[-1] or not new_by_round[-2]:
+        return None
+    return sorted(new_by_round[-1] | new_by_round[-2])
+
+
+def _open_class_question(task: Task, new_ids: list[str]) -> str:
+    """The scope question routed to the escalation role instead of another owner requeue: it names the ids
+    that kept the budget from closing and asks the one thing a worker cannot answer for itself — whether the
+    acceptance is a fixed target at all."""
+    named = ", ".join(new_ids)
+    return (f"{task.id}'s review budget is spent, and its last two rounds each raised a blocking finding "
+            f"({named}) that no earlier round had raised — new ground each round, not the same text again. "
+            "Is this task's acceptance closed, or does it still need a named list or a test that would close "
+            "it? Name that list or test, or say what scope to cut, rather than sending this back for another "
+            "round that could just as easily raise a third.")
 # retry=False decisions never get a second try at the same brief; the note explains why in the failure's own terms
 # instead of a stock worker_blocked sentence (this is also where continuations-exhausted lands).
 NO_RETRY_NOTES = {"worker_blocked": "the worker reported it cannot proceed; retrying the same brief would repeat it",
@@ -527,11 +570,26 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
         n_reviews = _load(layout, task.id)["counters"].get(cause, 0)
         limits, _ = _budget_config(layout)
         review_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
-        rec = {"diag_role": "review", "diag_level": "manager"}
-        out["owner"] = diagnosis_mod.route_to_owner(
-            layout, task, rec, decision.get("note", ""), "",
-            f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
-            "would only repeat what they found")
+        # Rounds that keep raising ground no earlier round raised are not the ordinary "same defect, budget
+        # spent" shape — another requeue would only buy a chance at a THIRD new blocker. That is a question
+        # about the acceptance itself, for the escalation role (architect level), never the owner. A stable,
+        # task-scoped signature (not this failure's own, which differs every round) means
+        # `diagnosis.dispatch`'s own `already()` reuses the one session already open for it — asked once per
+        # task, not once per round.
+        open_class = open_class_rounds(task)
+        if open_class:
+            diag_rec = diagnosis_mod.dispatch(
+                supervisor, task, source, _open_class_question(task, open_class),
+                signature(f"open_class:{task.id}"), level="architect", issue_id=issue["id"], grant=grant,
+                event=decision.get("event"))
+            if diag_rec:
+                out["diagnosis"] = diag_rec.get("attempt_id")
+        else:
+            rec = {"diag_role": "review", "diag_level": "manager"}
+            out["owner"] = diagnosis_mod.route_to_owner(
+                layout, task, rec, decision.get("note", ""), "",
+                f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
+                "would only repeat what they found")
     elif diagnosis_mod.count_requeues(layout, task.id) >= diagnosis_mod.DIAGNOSIS_BUDGET:
         rec = {"diag_role": "diagnosis", "diag_level": "manager"}
         out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",

@@ -245,6 +245,21 @@ LATER_ROUND_INSTRUCTION = (
     "yourself rather than reading the diff's silence as nothing moved.")
 
 
+def round_instruction(round_number: int) -> str:
+    """ROUND_1_INSTRUCTION for the first round, LATER_ROUND_INSTRUCTION for every round after it — the one
+    choice `prior_round_block` makes for a delivery review, pulled out so a round that is not tied to any one
+    task's own delivery digest (a release review's own rounds, over a whole candidate head) can carry the
+    same instruction instead of it staying stranded inside the single-task delivery review path."""
+    return ROUND_1_INSTRUCTION if round_number <= 1 else LATER_ROUND_INSTRUCTION
+
+
+def release_review_round_block(round_number: int) -> str:
+    """The per-round instruction for a release review's own rounds — `round_instruction`'s text, under the same
+    `## Round N` heading `prior_round_block` gives a delivery review, built from a bare round number because a
+    release review has no single task's delivery digest to key off."""
+    return f"\n\n## Round {round_number}\n{round_instruction(round_number)}\n"
+
+
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
     """The text of `rel` for a snapshot or a diff — None only when there is nothing to read as text at all (not
     a file, or not UTF-8); a file above `cap` is read anyway and truncated to its first `cap` characters rather
@@ -396,7 +411,7 @@ def prior_round_block(ctx: dict) -> str:
     """The text the prior-round rule adds to a review packet from `prior_round_context()`."""
     lead = _same_digest_superseded_block(ctx["same_digest_superseded"]) if ctx.get("same_digest_superseded") else ""
     if not ctx["rounds"]:
-        return lead + f"\n\n## Round 1\n{ROUND_1_INSTRUCTION}\n"
+        return lead + release_review_round_block(1)
     lines = ["\n\n## Previous rounds of this task (read before judging this delivery)"]
     for rnd in ctx["rounds"]:
         attempt = rnd["attempt"] if rnd["attempt"] is not None else "—"
@@ -413,7 +428,7 @@ def prior_round_block(ctx: dict) -> str:
         capped = ctx["diff_text"][:DIGEST_DIFF_CAP]
         note = "" if len(ctx["diff_text"]) <= DIGEST_DIFF_CAP else "\n(truncated at the packet's own size cap)"
         lines.append(f"\n**Unified diff of changed text artifacts:**\n```diff\n{capped}{note}\n```")
-    lines.append(f"\n\n## This review\n{LATER_ROUND_INSTRUCTION}")
+    lines.append(f"\n\n## This review\n{round_instruction(2)}")
     return lead + "\n".join(lines)
 
 
