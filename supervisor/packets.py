@@ -155,16 +155,20 @@ def worker_prompt(task: Task, job: dict, prompt: str) -> str:
     return prompt if job.get("result_kind", "delivery") in NON_DELIVERY_KINDS else with_guidance(task, prompt)
 
 
-def _delivery_guidance_for_review(task: Task, digest: str) -> list[dict]:
-    """Delivery-scoped guidance that `tasks.record_delivery` has stamped with `digest`: the digest of the
-    delivery that guidance actually produced, stamped the moment that delivery was recorded (it carries no
-    digest at all before then, since the delivery did not exist yet). Scoped to exactly that one delivery's
-    review — a later delivery's own digest will not match, so its review never repeats text that already did its
-    job. Filtered on `digest` directly, not through `_guidance_items`'s own last-3-of-every-digest cap: an older
-    entry that still names this exact digest must never be the one a cap keyed on recency drops."""
+def _delivery_guidance_for_review(task: Task) -> list[dict]:
+    """The owner's own delivery-scope guidance, once `tasks.record_delivery` has stamped it with the digest of
+    the delivery it first produced (it carries no digest at all before then, since that delivery did not exist
+    yet) and as long as nothing has superseded it since. A `REVISE` round on its own supersedes nothing — the
+    worker was still narrowed by this exact text when it produced the next delivery too, so that delivery's
+    review keeps showing it; only a newer owner entry of the same scope (`tasks._supersede_owner_delivery_guidance`)
+    retires it. Never capped: this set is already bounded by how much the owner wrote, not by recency across
+    every digest, so an older entry still live is never the one a cap keyed on recency drops. Diagnosis-authored
+    guidance (same scope, a different `by`) is excluded — it is never stamped with a digest in the first place
+    (`record_delivery`), so it could not reach here even without the explicit check below."""
     return [g for g in (task.model_extra or {}).get("guidance") or []
            if isinstance(g, dict) and str(g.get("text") or "").strip()
-           and (g.get("scope") or "delivery") == "delivery" and g.get("digest") == digest][-3:]
+           and g.get("by") == "owner" and (g.get("scope") or "delivery") == "delivery"
+           and g.get("digest") and not g.get("superseded")]
 
 
 def review_guidance_block(task: Task, digest: str) -> str:
@@ -172,7 +176,7 @@ def review_guidance_block(task: Task, digest: str) -> str:
     `delivery`-scoped text that narrowed the task before the delivery now under review was produced. Both are
     the owner's scope on the work, not a finding either reviewer raised, so neither is folded into the findings
     vocabulary (`FINDING_CATEGORY_LIST`) below it — each gets its own heading and its own plain instruction."""
-    delivery_items = _delivery_guidance_for_review(task, digest)
+    delivery_items = _delivery_guidance_for_review(task)
     review_items = _guidance_items(task, "review", digest)
     if not delivery_items and not review_items:
         return ""

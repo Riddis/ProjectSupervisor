@@ -423,6 +423,8 @@ def add_guidance(layout: Layout, task_id: str, item_id: str, text: str, resume: 
     def fn(doc):
         items = doc.setdefault("guidance", [])
         if not any(g.get("item") == item_id for g in items if isinstance(g, dict)):
+            if entry["scope"] == "delivery":
+                tasks_mod._supersede_owner_delivery_guidance(doc)
             items.append(entry)
     tasks_mod._update(layout, task_id, fn)
 
