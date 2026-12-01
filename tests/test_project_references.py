@@ -1116,3 +1116,24 @@ def test_the_package_and_the_packages_folder_carry_no_finding_code_citation():
            and (": review-finding id " in message or ": a bare review-finding code " in message)]
     unexplained = sorted(set(hits) - PACKAGE_AREA_FINDING_CODE_EXCEPTIONS)
     assert not unexplained, f"a finding-code citation remains in the package or the packages folder: {unexplained}"
+
+
+# This file's own illustrative text (docstrings, comments, and the `TWENTY_TWO_SAMPLES` fixture) necessarily
+# writes out the shapes it describes -- baselined above like every other file's debt, not exempted here. No
+# later task in this release's plan rewords it, so the test below excludes it by name rather than by a growing
+# exceptions file.
+TESTS_AND_WORKFLOWS_SELF_FILE = "tests/test_project_references.py"
+
+
+def test_tests_and_workflows_carry_no_finding_code_citation():
+    """`tests/` (this file's own illustrative samples excepted) and `.github/workflows/` restate every
+    review-finding citation -- hyphenated (`FINDING_ID`) or bare (`BARE_FINDING_CODE`) -- inline, in whatever
+    docstring, comment, test name or workflow step name already explains the rule, rather than carrying it as
+    `BASELINE` debt: scanned here with no baseline exemption at all, so a row deleted from `BASELINE` but left
+    in the source (the restatement half-done) still fails this test even though it no longer fails the
+    debt-tolerant one above."""
+    hits = [key for key, message in _scan()
+           if (key[0].startswith("tests/") or key[0].startswith(".github/workflows/"))
+           and key[0] != TESTS_AND_WORKFLOWS_SELF_FILE
+           and (": review-finding id " in message or ": a bare review-finding code " in message)]
+    assert not hits, f"a finding-code citation remains in tests/ or .github/workflows/: {sorted(hits)}"
