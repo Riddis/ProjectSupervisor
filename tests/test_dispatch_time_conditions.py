@@ -32,8 +32,9 @@ def _set_allowed(layout, commands):
 
 def _marker_command(layout, name):
     """A command that only an allow-list naming `python` (never the default `ALLOWED_TEST_COMMANDS`) lets
-    through — the same shape the ruling's own probe used (adding `python` to the list), so a rejection or an
-    acceptance here is evidence about the allow-list actually consulted, not about a test runner's own output."""
+    through — the same shape a self-editing delivery would use (adding `python` to the list), so a rejection or
+    an acceptance here is evidence about the allow-list actually consulted, not about a test runner's own
+    output."""
     marker = layout.root / name
     script = layout.root / f"write_{name}.py"
     script.write_text(f"open({name!r}, 'w').write('x')\n", encoding="utf-8")
@@ -43,7 +44,7 @@ def _marker_command(layout, name):
 # --------------------------------------------------------------------------------------- the dispatch-time record
 
 def test_dispatch_writes_a_conditions_record_beside_the_before_manifest(layout, monkeypatch):
-    task = _task(layout)
+    _task(layout)
     sup = Supervisor(layout, sleep_s=0)
     monkeypatch.setitem(REGISTRY, "claude_cli", REGISTRY["process"])
     tasks._update(layout, "T", lambda d: d.__setitem__("job", {"adapter": "claude_cli", "argv": [sys.executable, "-c", "pass"]}))

@@ -5,8 +5,6 @@ non-owner actor may do it, and the same command from an owner actor applies it, 
 when `commands.apply_all` runs."""
 from __future__ import annotations
 
-import pytest
-
 from supervisor import commands, plans, store, tasks as tasks_mod
 from tests.conftest import make_task
 

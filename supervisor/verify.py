@@ -1185,8 +1185,9 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     answerable for; `checks` are the task contract's own executable checks, re-run before the worker's evidence.
     `conditions` is the dispatch-time record (supervisor.loop's conditions.json, read beside before_manifest.json)
     this delivery is promised it is judged by — the allow-list, the three limits, the environment base names and
-    the declared-environment triple; `conditions_or_fallback` reads live and says so in the Outcome's detail when
-    it is missing or unreadable, rather than judging silently on whatever config/routing.yaml holds right now.
+    the declared-environment triple; `conditions_or_fallback` reads live and names that fallback in the detail of
+    the returned Outcome when it is missing or unreadable, rather than judging silently on whatever
+    config/routing.yaml holds right now.
     With `run_commands=False` the file checks run now and the commands are returned as `report["pending_commands"]`
     for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded) and its
     report also carries `command_write_before` (this call's own pre-command repo_manifest),
