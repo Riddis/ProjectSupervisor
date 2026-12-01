@@ -10,6 +10,10 @@ lane, and parks anything that needs a human in the owner's inbox. The owner work
 
 ## Resume protocol (for a fresh agent session — do not rely on chat history)
 
+Dispatched with a packet (the normal case): the packet is the brief, the store under `state/` is the truth, and
+a rendered projection is read only for the one section the packet names — never read whole, and never before the
+packet. The steps below are for orientation with no packet in hand yet (a human, or a session between tasks).
+
 1. Read `STATE.md` — current phase, gates, in-flight work, open owner items, "next steps".
 2. Read `TASKS.md` — eligible tasks are marked ⚑; open `state/tasks/<ID>.yaml` for the full contract.
 3. Read the newest files in `state/decisions/` and open items in `state/issues/`.

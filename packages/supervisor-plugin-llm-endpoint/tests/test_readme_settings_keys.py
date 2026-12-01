@@ -4,7 +4,7 @@ every field of `Settings` is documented in the README (direction B, new here) - 
 drops a key, or adds one and forgets the README, fails a test rather than waiting for a reviewer
 to notice.
 
-`profile` is a config key (`__init__.py`'s `llm_endpoint_config()`, F12) but not a `Settings`
+`profile` is a config key (`__init__.py`'s `llm_endpoint_config()`) but not a `Settings`
 field - nothing ever constructs `Settings(profile=...)`, so neither direction below needs it to
 pass or fail anything. It is documented in the README in its own bullet, right after the
 "Configure it under" bullet both directions read, rather than inside it:

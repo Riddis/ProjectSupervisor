@@ -77,8 +77,16 @@ list stays tight.
 ## Enforcement on GitHub
 
 `.github/workflows/ci.yml` runs G1, G2 (from 1.11.0, with the full history and tags, so it can read the last
-release's contract) and G3 (Linux and Windows) on every push to `main` and every pull request. Branch protection on
-`main` makes them required checks, so a change that fails one cannot merge; that setting lives in the repository's
-settings, not in a file (Settings → Branches → `main`: require a pull request and the status checks
-`G1 boundary check`, `G2 plugin API`, `G3 suite (ubuntu-latest)`, `G3 suite (windows-latest)`). A new check is
-added there once it has passed on a pull request.
+release's contract), G3 (Linux and Windows) and `all gates` on every push to `main` and every pull request. Branch
+protection on `main` makes them required checks, so a change that fails one cannot merge; that setting lives in the
+repository's settings, not in a file (Settings → Branches → `main`: require a pull request and the status checks
+`G1 boundary check`, `G2 plugin API`, `G3 suite (ubuntu-latest)`, `G3 suite (windows-latest)` and `all gates`). A new
+check is added there once it has passed on a pull request. GitHub does not treat a job's own prerequisites
+(its `needs:` list) as required on its own; only a context named in that settings list blocks a merge, which is why
+`all gates` has to be entered there explicitly, the same as the other four.
+
+The same workflow also runs a `lint` job, the error-class subset of `ruff check` (unused imports, redefinitions,
+unused variables and their pyflakes neighbours, never a style rule) at a pinned version — narrow on purpose, so a
+contributor's formatting taste never blocks a merge. It is not itself in that settings list, and does not need to
+be: the `all_gates` job (rendered name `all gates`) names it in `needs`, so a failing lint job fails `all gates`
+too, and `all gates` is one of the five contexts the setting above requires.

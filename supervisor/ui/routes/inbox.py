@@ -106,7 +106,7 @@ def _evidence_view(layout: Layout, ref: str) -> dict:
 
 
 def is_approval(layout: Layout, item: dict) -> bool:
-    """F3: an item is an approval target either the loop's own way (kind/approval_digest) or inbox.approval_target's
+    """An item is an approval target either the loop's own way (kind/approval_digest) or inbox.approval_target's
     second shape - an agent-written question for a task WAITING_FOR_HUMAN with no attempt behind it - which carries
     neither and is resolved the same way the item's own card now shows its digest (_item_view, below)."""
     return item.get("kind") == inbox_mod.APPROVAL_KIND or bool(inbox_mod.approval_target(layout, item))
@@ -154,7 +154,7 @@ def _item_view(layout: Layout, item: dict, info=None, unknown: str | None = None
 def _delivery(layout: Layout, item: dict) -> dict | None:
     """An approval item shows what it approves: the delivery its digest names (supervisor.ui.delivery), read from
     the task record when the page renders — so items opened before this view existed show it too, and so does an
-    agent-written question that is itself an approval target (F3: inbox.approval_target's second shape, which
+    agent-written question that is itself an approval target (inbox.approval_target's second shape, which
     carries no approval_digest field of its own). Only open items: an answered one is history, and its files may
     since belong to a newer delivery."""
     if item.get("status") != "open" or not item.get("task_id"):

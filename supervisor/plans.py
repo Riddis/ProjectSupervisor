@@ -3,18 +3,18 @@ repair one stopped attempt, a closed six-operation vocabulary, and a determinist
 any of 26 named codes. No applier lives here — `validate()` never writes to the store, never touches state/plans/,
 and never mutates a task; a separate applier, run after this validator, builds the journal and the apply path.
 
-R0 (restated): no value a model produces ever becomes a program, an argument, a path outside a declared
+The no-executable-value rule: no value a model produces ever becomes a program, an argument, a path outside a declared
 root, or an operation the framework did not already know how to perform. `SetJobOp` is the one place this has to be
 structural rather than a check (RF-04): the model declares exactly `op`, `task`, `template`, `params` and forbids
 every other key, so there is no `argv`, `fn`, `cmd` or `shell` slot anywhere in the six operations for a value to
 reach. Every other refusal is ordinary deterministic code.
 
-R0 reaches past the operations' own fields into the *contract* the two writing operations carry, because a contract
+That same rule reaches past the operations' own fields into the *contract* the two writing operations carry, because a contract
 has executable content of its own: a check's `command` is a string verification re-runs, its `cwd` is where that
 runs, and a test root is what bounds the `cwd`. A template reference is not a command, but a check is one, so
 neither `create_task` nor `patch_contract` may author either, or a test root (`_executable_content_refusals`,
-RF-03). An allow-listed command *prefix* would not do: the arguments after it would still be the model's, and R0
-names an argument beside a program.
+RF-03). An allow-listed command *prefix* would not do: the arguments after it would still be the model's, and the
+rule names an argument beside a program.
 
 A refusal never carries the value it refused. The refusal list is written to the store, rendered, and quoted into
 the correction turn's brief, so every message here is built from field paths and counts and run through
@@ -57,7 +57,7 @@ OWNER_ONLY_EFFECTS = frozenset({"apply_plan", "cancel_plan", "cancel_task", "hol
 # ----------------------------------------------------------------------- the six operations, typed, closed
 #
 # Every model forbids any key beyond the ones named: an operation is a selection from the vocabulary plus typed,
-# bounded parameters, never an open document. `SetJobOp` is the one R0 binds structurally rather than by a check
+# bounded parameters, never an open document. `SetJobOp` is the one the no-executable-value rule binds structurally rather than by a check
 # (RF-04) — it declares exactly `op`, `task`, `template`, `params`, so there is no `argv`, `fn`, `cmd` or `shell`
 # key anywhere for a value to reach; `test_rf04_job_without_template_structural` constructs one to prove it.
 
@@ -304,7 +304,7 @@ def _is_contract_content(field_path: str) -> bool:
     runs on this content too) is about a bare field growing a path it was never declared to carry — a task id, a
     template id, a dependency id, a `set_job` parameter — not about the contract's own path fields.
 
-    This is a narrowing of the R0 tripwire and so is stated with it: without it a `create_task` declaring
+    This is a narrowing of the no-executable-value tripwire and so is stated with it: without it a `create_task` declaring
     `artifacts: ["docs/x.md"]` would be refused for the separator in a field whose whole content is a path. The
     two contract fields where a separator would have bounded or aimed an *execution* — `test_roots` and a check's
     `cwd` — are not covered by the narrowing at all, because no plan may propose either
@@ -334,7 +334,7 @@ def _executable_content_refusals(op_index: int, op: dict, tasks: dict[str, Task]
     """RF-03 for the contract's own executable content: a check (a command verification re-runs, with its own
     `cwd`) or a test root (the directory set a declared command may `cwd` into). The `checks_to_tests` normalisation has
     already moved every prose entry out of `checks` by the time this runs, so what is left in it resolves to
-    something executable — which is exactly what R0 says a model's output never becomes.
+    something executable — which is exactly what the no-executable-value rule says a model's output never becomes.
 
     What counts as *authored* is a diff against the contract the task already carries (its own on the store, or
     the one this same plan is creating): an entry identical to one already there is a restatement, never refused;
@@ -1603,7 +1603,7 @@ def _release_note(plan_id: str) -> str:
 
 
 def _already_released(subject: Task, plan_id: str, target: TaskStatus) -> bool:
-    """Proof, not a guess, that *this* plan's release already landed on an earlier call (F9): the subject's own
+    """Proof, not a guess, that *this* plan's release already landed on an earlier call: the subject's own
     history entry, written by `_effect_resume` with `by: plan` and this plan's note. A status check cannot carry
     that proof in either direction — a subject that is FAILED is a release this plan still owes (FAILED -> READY
     is an allowed transition, and the repair lane's subjects arrive FAILED as often as BLOCKED), while a subject
@@ -1615,7 +1615,7 @@ def _already_released(subject: Task, plan_id: str, target: TaskStatus) -> bool:
 
 def _effect_resume(layout: Layout, op: dict, plan_doc: dict) -> None:
     """The release itself, always the applier's last operation — re-reads the subject fresh rather
-    than trusting `plan_doc`, for two reasons a single validate() at promotion cannot cover (F2, F9): a Hold the
+    than trusting `plan_doc`, for two reasons a single validate() at promotion cannot cover: a Hold the
     owner places after promotion must still stop the release, and must never be cleared by this call — `resume`'s
     own `actor="plan"` is outside `tasks.AUTOMATIC_ACTORS`, which is exactly what would otherwise erase it
     (tasks.set_status) on the way to BLOCKED -> READY; and a retry that lands after this same effect already
@@ -1644,7 +1644,7 @@ def _log_quiet(layout: Layout, event: str, **fields) -> None:
     """Every log line inside `apply()`'s own call tree goes through here: `tasks.log` does its own file I/O on a
     lock that can time out, and each of these lines is written *after* the status write it records has already
     landed. A lost line costs the trail, never the plan — and nothing inside this call tree may raise, or one bad
-    plan takes the loop's whole turn with it (the residual on F1). `propose()`'s own line is deliberately not
+    plan takes the loop's whole turn with it. `propose()`'s own line is deliberately not
     routed here: it has no status write to protect and its caller should see the failure."""
     try:
         tasks_mod.log(layout, event, "applier", **fields)
@@ -1702,7 +1702,7 @@ def _finish_applied(layout: Layout, plan_id: str) -> dict:
 def _try_open_stuck_item(layout: Layout, plan_id: str, doc: dict) -> dict:
     """Best-effort: a `stuck` plan with no `owner_item` yet gets exactly one the moment the owner's inbox has
     room. `inbox.create` raises `InboxFull` whenever the owner's three-item cap (inbox.MAX_OPEN_PER_ROLE) is
-    already spent — a routine condition, not a crash (F1) — so this never raises: the plan stays `stuck` without
+    already spent — a routine condition, not a crash — so this never raises: the plan stays `stuck` without
     an item, and `resume_plans` retries this same call on a later turn until it succeeds. The dedup_key makes a
     retry (or a second call that races this one) return the same item rather than open a second."""
     if doc.get("owner_item"):
@@ -1740,7 +1740,7 @@ def _try_open_stuck_item(layout: Layout, plan_id: str, doc: dict) -> dict:
 
 
 def _mark_stuck(layout: Layout, plan_id: str, doc: dict) -> dict:
-    """`status: stuck` is written on its own, before an owner item is even attempted (F1): the owner item is a
+    """`status: stuck` is written on its own, before an owner item is even attempted: the owner item is a
     courtesy the inbox's own cap may defer, never a precondition for the plan itself being visibly stopped."""
     if doc.get("status") != "stuck":
         def fn(d):
@@ -1760,7 +1760,7 @@ def _mark_stuck(layout: Layout, plan_id: str, doc: dict) -> dict:
 def _record_stall(layout: Layout, plan_id: str, idx: int | None, op: dict | None, exc: Exception) -> dict:
     """Record one operation's failure against the plan and, past `plan.max_resumes`, mark it `stuck` — never
     letting a second failure (a full inbox, a lock timeout) escape this call and take the loop's own turn down
-    with it (F1). `idx`/`op` are `None` for a failure outside any one operation (promotion's own re-validation,
+    with it. `idx`/`op` are `None` for a failure outside any one operation (promotion's own re-validation,
     a write the applier makes between operations) rather than inside an effect."""
     op_name = (op or {}).get("op")
     message = _safe((f"operation {idx} ({op_name}) failed: {exc}" if idx is not None else f"apply() failed: {exc}"),
@@ -1803,7 +1803,7 @@ def apply(layout: Layout, plan_id: str) -> dict:
         return _apply_pending(layout, plan_id, doc, status)
     except Exception as exc:                          # noqa: BLE001 - a write between operations (promotion,
         # done, applied) failed rather than an operation's own effect: recorded the same defensive way, so a
-        # lock timeout here can never take the loop's own turn down with it either (F1).
+        # lock timeout here can never take the loop's own turn down with it either.
         return _record_stall(layout, plan_id, None, None, exc)
 
 
@@ -1823,7 +1823,7 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
 
     if list(doc.get("order") or []) != order:
         # The stored order is re-derived from the operations and cross-checked on every call, never computed once
-        # at promotion and then trusted (F4): a truncated one would reach `applied` with operations never
+        # at promotion and then trusted: a truncated one would reach `applied` with operations never
         # attempted, and a reordered one would put the release before the work it releases. Neither is reachable
         # from any input today — only the applier writes this document — so a disagreement means the document is
         # not what the applier wrote, and the plan stops visibly instead of executing it.
@@ -1840,7 +1840,7 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
             doc = _append_done(layout, plan_id, idx)
         except Exception as exc:                      # noqa: BLE001 - any op (or persisting it) may fail;
             # recorded against this same op_index whether the effect itself raised or only the journal write
-            # after it did (F3's own crash window is the effect succeeding and this write failing) - never
+            # after it did (the same crash window is the effect succeeding and this write failing) - never
             # silent either way.
             return _record_stall(layout, plan_id, idx, op, exc)
         done.add(idx)
@@ -2068,7 +2068,7 @@ def resume_plans(layout: Layout) -> list[str]:
     however many sweeps run (the `owner_item` field it writes is the same idempotence guard every other entry
     point here already uses). A `stuck` plan's operations are left alone — only the owner's
     apply_plan/cancel_plan choice decides what happens to them next, never an automatic retry that would keep
-    reopening the question the owner item already asked — but a `stuck` plan still missing its owner item (F1:
+    reopening the question the owner item already asked — but a `stuck` plan still missing its owner item (
     the inbox was full when it first tried) gets one more attempt to open it, independent of and never re-running
     any operation. One plan's own exception (a lock timeout `apply()` itself did not already contain) is logged
     and never stops the sweep through the rest."""

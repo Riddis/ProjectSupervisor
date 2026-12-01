@@ -233,8 +233,8 @@ def test_a_task_already_in_the_store_with_an_unusual_owned_paths_entry_still_loa
     assert tasks.load(layout, "OLD").owned_paths == ["../legacy"]
 
 
-# ------------------------------------------------------------------ round 2's full shape table (the
-# four round-1 shapes plus the seven cross-platform ones `020d6a1` added) against `owned_path_problems` itself,
+# ------------------------------------------------------------------ the full shape table (the
+# earlier shapes plus the seven cross-platform ones `020d6a1` added) against `owned_path_problems` itself,
 # beside the four-shape tests above.
 
 @pytest.mark.parametrize("bad", ["../sibling", "C:/Windows", "/etc", "..\\x", "..", "x/..", "a/../../b", "./..",

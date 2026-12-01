@@ -1,5 +1,5 @@
 """supervisor.leases: the machine-wide, re-entrant, project-held resource lease behind
-`supervisor.plugin.resource_lease` (R4, docs/plugin_api.json). Each test builds two project Layouts pointed at the
+`supervisor.plugin.resource_lease` (docs/plugin_api.json). Each test builds two project Layouts pointed at the
 same lease file to act as "two projects on one machine" — the problem a shared-GPU lease exists for."""
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def test_hand_over_timeout_gives_the_waiter_a_window_before_the_holder_takes_a_n
 
 
 def test_release_requested_expires_after_the_hand_over_window_so_a_is_not_asked_to_yield_forever(tmp_path):
-    """F8. After hand_over_timeout_s, b's never coming back (its loop stopped, its task cancelled) must not
+    """After hand_over_timeout_s, b's never coming back (its loop stopped, its task cancelled) must not
     leave a asked to yield forever, and the doctor must not keep naming a waiter that no longer exists."""
     lease_file = tmp_path / "shared" / "gpu.lease"
     a_layout = _project(tmp_path, "a", lease_file, "project-a", hand_over_timeout_s=0.5)
@@ -140,7 +140,7 @@ def test_release_requested_still_true_inside_the_hand_over_window(tmp_path):
 
 def test_a_waiter_still_asking_every_pass_is_not_read_as_expired_once_the_window_is_older_than_its_first_ask(tmp_path):
     """The expiry used to read only release_requested_at, set
-    once on b's first refused pass and never refreshed (F2's own idempotence). A holder whose job outlives
+    once on b's first refused pass and never refreshed (the expiry's own idempotence). A holder whose job outlives
     hand_over_timeout_s therefore read "nobody is waiting" while b was still asking on every pass. b's second
     ask, after the window from its *first* ask has already passed, must keep a asked to yield."""
     lease_file = tmp_path / "shared" / "gpu.lease"
@@ -160,7 +160,7 @@ def test_a_waiter_still_asking_every_pass_is_not_read_as_expired_once_the_window
 def test_a_waiter_that_has_stopped_asking_still_expires_after_the_window(tmp_path):
     """The companion the fix must keep holding, so it cannot become "never expires": a waiter whose loop is
     gone — it asked once and never came back — must still read as expired once hand_over_timeout_s has
-    passed, exactly as F8 made it."""
+    passed, exactly as the fix above made it."""
     lease_file = tmp_path / "shared" / "gpu.lease"
     a_layout = _project(tmp_path, "a", lease_file, "project-a", hand_over_timeout_s=0.5)
     b_layout = _project(tmp_path, "b", lease_file, "project-b", hand_over_timeout_s=0.5)
@@ -176,7 +176,7 @@ def test_a_waiter_that_has_stopped_asking_still_expires_after_the_window(tmp_pat
 
 
 def test_repeated_asks_do_not_restart_the_release_requested_at_window_start(tmp_path):
-    """F2's idempotence must survive F20's fix: the waiter's latest ask is tracked in its own field, so
+    """The expiry's idempotence must survive the latest-ask fix below: the waiter's latest ask is tracked in its own field, so
     release_requested_at — the window's own start — is written once and never pushed forward by a later ask."""
     lease_file = tmp_path / "shared" / "gpu.lease"
     a_layout = _project(tmp_path, "a", lease_file, "project-a", hand_over_timeout_s=60)
@@ -217,11 +217,11 @@ def test_renew_keeps_the_entry_from_going_stale(tmp_path):
 
 
 def test_renew_reports_whether_it_refreshed_anything(tmp_path):
-    """F19: the loop's own re-take (loop.py:_renew_gpu_lease_if_active) decides whether to call leases._reclaim()
+    """The loop's own re-take (loop.py:_renew_gpu_lease_if_active) decides whether to call leases._reclaim()
     on what renew() reports, so renew() must say True only when it actually found and touched this process's own
     (holder, pid) entry. False both when no lease is configured (a no-op that already has it) and when this
-    process holds no matching entry at all -- never acquired, already released, or (F19's own case) an entry on
-    file whose pid names a different, exited process, which is what a restarted loop's first renew() finds."""
+    process holds no matching entry at all -- never acquired, already released, or (the pid-mismatch case below)
+    an entry on file whose pid names a different, exited process, which is what a restarted loop's first renew() finds."""
     lease_file = tmp_path / "shared" / "gpu.lease"
     lay = _project(tmp_path, "a", lease_file, "project-a")
     unconfigured = leases.resource_lease(testing.project(tmp_path / "solo"), "gpu")
@@ -248,7 +248,7 @@ def test_reclaim_is_a_no_op_with_no_lease_configured(tmp_path):
 
 
 def test_reclaim_re_establishes_this_projects_own_entry_after_a_pid_mismatch(tmp_path):
-    """F19's own shape: the entry on file names a pid that is no longer this process's (what renew() finding
+    """The pid-mismatch shape: the entry on file names a pid that is no longer this process's (what renew() finding
     nothing looks like after a restart). _reclaim() succeeds re-entrantly as long as the cards are still this
     project's, writing a fresh entry under this process's real (pid, create_time). Internal to the core (not
     part of the plugin-facing ResourceLease handle, the same precedent as _record_waiting_from_peek), so it is

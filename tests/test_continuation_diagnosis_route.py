@@ -116,13 +116,13 @@ def test_the_continuation_cap_is_still_enforced_once_the_diagnosis_budget_is_spe
     assert len([r for r in diag_records(layout, "T") if r.get("diag_level") == "manager"]) == diagnosis.DIAGNOSIS_BUDGET
 
 
-# ------------------------------------------------------------------ R4 regressions: explicit, replay-safe grants
+# ------------------------------------------------------------------ explicit, replay-safe continuation grants
 
 
 @pytest.mark.usefixtures("fake_claude")
 def test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_grants_none(layout):
     """The owner's REQUEUE always retires the old continuation markers (supervisor.inbox); a diagnosis-granted
-    requeue must do the same (R4), and only once per diagnosis job — a replayed ingest (a crash between the
+    requeue must do the same, and only once per diagnosis job — a replayed ingest (a crash between the
     decision and the job record's own DONE write) must not spend a second grant."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "requeue"
     make_task(layout, "T")
@@ -194,7 +194,7 @@ def test_a_torn_continuation_write_below_the_cap_is_still_repaired(layout):
 
 @pytest.mark.usefixtures("fake_claude")
 def test_repair_continuations_enforces_the_same_cap_as_requeue(layout):
-    """R4: repair_continuations() must never dispatch a fresh delivery for a task that already hit
+    """repair_continuations() must never dispatch a fresh delivery for a task that already hit
     MAX_CONTINUATIONS — not even when the capped attempt's own DONE write was interrupted before `continued` was
     set (a torn write AT the cap boundary, not below it)."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "requeue"
@@ -256,8 +256,8 @@ def test_repeated_manager_requeues_spend_the_diagnosis_budget_instead_of_looping
     assert diagnosis.count_requeues(layout, "T") == diagnosis.DIAGNOSIS_BUDGET
 
 
-# ------------------------------------------------------------------ F4/F7 regression: the architect transition
-# carries its grant generation, and a replayed hand-off reuses it rather than reading it as unavailable
+# ------------------------------------------------------------------ the architect transition carries its grant
+# generation, and a replayed hand-off reuses it rather than reading it as unavailable
 
 
 def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_generation(layout):
@@ -312,10 +312,10 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
         architect0 = created[-1]
         assert architect0["diag_level"] == "architect" and architect0["diag_grant"] == 0
 
-        # F7: replay the SAME manager hand-off before architect0 itself has answered — the architect job it
+        # replay the SAME manager hand-off before architect0 itself has answered — the architect job it
         # already made durable must be reused, not read as an unavailable lane.
         replay_out = diagnosis.ingest(sup, manager0, answer("architect"))
-        assert replay_out["action"] == "architect"            # was "owner" before the fix (F7's exact symptom)
+        assert replay_out["action"] == "architect"            # was "owner" before the fix
         assert replay_out.get("attempt") == architect0["attempt_id"]     # the existing transition, not a fresh one
         assert [r for r in created if r.get("diag_level") == "architect"] == [architect0]   # no second architect
         assert inbox.open_items(layout, "owner") == []
@@ -325,8 +325,8 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
         assert inbox.open_items(layout, "owner") == []
         tasks.set_status(layout, "T", "IN_PROGRESS")
 
-        # Generation 1: exhausting the fresh chain reaches a fresh manager diagnosis (already covered by R4/F2);
-        # its architect hand-off is where F4 broke — the manager's request must reach a FRESH architect diagnosis,
+        # Generation 1: exhausting the fresh chain reaches a fresh manager diagnosis (already covered above);
+        # its architect hand-off is a separate transition that must also reach a FRESH architect diagnosis,
         # not the spent generation-0 record, and must not tell the owner the lane is unavailable before the new
         # architect even answers.
         rec = continuation_chain(layout, "T", start=20)
@@ -334,7 +334,7 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
         manager1 = created[-1]
         assert manager1["diag_level"] == "manager" and manager1["diag_grant"] == 1
         out = diagnosis.ingest(sup, manager1, answer("architect"))
-        assert out["action"] == "architect"                      # was "owner" before the fix (F4's exact symptom)
+        assert out["action"] == "architect"                      # was "owner" before the fix
         assert inbox.open_items(layout, "owner") == []            # no premature owner item
         architect_recs = [r for r in created if r.get("diag_level") == "architect"]
         assert len(architect_recs) == 2                           # a fresh architect diagnosis per generation
@@ -354,7 +354,7 @@ def test_a_fresh_manager_architect_handoff_reaches_its_own_architect_each_genera
     assert len(manager_recs) == 2                                 # the budget stopped a third manager diagnosis
 
 
-# ------------------------------------------------------------------ F2 regressions: resumable retirement
+# ------------------------------------------------------------------ resumable retirement of old continuation markers
 
 
 def old_markers(layout, tid="T"):
@@ -386,7 +386,7 @@ def requeue_result():
 @pytest.mark.usefixtures("fake_claude")
 def test_a_crash_before_retirement_starts_in_the_diagnosis_path_is_finished_on_replay(layout, monkeypatch):
     """The reset (escalation.reset_retries) is one durable write; retirement (escalation.grant_continuations) is a
-    second one. A crash between them left the grant spent and every old marker still counted (F2). Gating
+    second one. A crash between them left the grant spent and every old marker still counted. Gating
     grant_continuations on `reset_retries`'s own "was this fresh" flag is exactly what left it unreachable on a
     replay (the key guard answers False); it must run every time instead, resumably."""
     sup = Supervisor(layout, sleep_s=0)
@@ -407,8 +407,8 @@ def test_a_crash_before_retirement_starts_in_the_diagnosis_path_is_finished_on_r
 
 @pytest.mark.usefixtures("fake_claude")
 def test_a_crash_partway_through_the_retirement_loop_in_the_diagnosis_path_is_finished_on_replay(layout, monkeypatch):
-    """escalation.py:250-253's per-record loop can itself be interrupted after retiring some markers but not all
-    (F2); a replay must finish retiring exactly the rest, not restart from scratch and not skip them."""
+    """escalation.py:250-253's per-record loop can itself be interrupted after retiring some markers but not all;
+    a replay must finish retiring exactly the rest, not restart from scratch and not skip them."""
     sup = Supervisor(layout, sleep_s=0)
     diag = start_manager_grant(layout, sup)
     real_set_phase = jobs.set_phase
@@ -436,8 +436,8 @@ def test_a_crash_partway_through_the_retirement_loop_in_the_diagnosis_path_is_fi
 @pytest.mark.usefixtures("fake_claude")
 def test_a_replay_after_new_continuations_already_exist_retires_only_the_old_grant(layout):
     """The existing test (`test_a_manager_requeue_grants_a_fresh_continuation_chain_once_and_a_replay_grants_none`)
-    only replays a grant that already retired everything before any fresh continuation existed. F2's third gap:
-    once the fresh chain has earned its own continuation, a late-arriving replay of the grant decision (the exact
+    only replays a grant that already retired everything before any fresh continuation existed. The third gap this
+    covers: once the fresh chain has earned its own continuation, a late-arriving replay of the grant decision (the exact
     settle()-re-collects-the-same-result path `diagnosis.ingest` documents, or a second call to
     `escalation.grant_continuations` itself) must retire none of it — only a marker older than the CURRENT grant,
     never one the fresh chain already created under it."""
@@ -457,7 +457,7 @@ def test_a_replay_after_new_continuations_already_exist_retires_only_the_old_gra
     assert old_markers(layout, "T") == fresh                            # the fresh marker is untouched
 
 
-# ------------------------------------------------------------------ F3 regressions: a capped attempt stays
+# ------------------------------------------------------------------ a capped attempt stays
 # recoverable until its escalation is durable
 
 
@@ -539,7 +539,7 @@ def test_a_capped_attempt_interrupted_before_repair_s_own_escalation_is_finished
     assert deliveries_after == deliveries_before             # no bypassing requeue past the cap
 
 
-# ------------------------------------------------------------------ F6 regressions: the cap event's own side
+# ------------------------------------------------------------------ the cap event's own side
 # effects (the issue, the BLOCKED transition, the routing that follows) finish as one idempotent transition,
 # not merely "the task left IN_PROGRESS"
 

@@ -3,6 +3,130 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.11.0 — 2026-12-01
+
+**No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
+is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
+nothing extra. One entry below carries its own **Migration** note, and it is not a step `supervisor migrate`
+runs or could run — it asks a project whose own declared command writes a report or coverage file outside
+`runs/` to name that path in `verification.permitted_command_writes`; most projects need no change. A second
+entry's own note states explicitly that it needs none.
+
+- **Fixed: a declared command's own writes, re-run by verification, were never compared with anything.** The
+  previous release's own stated limit was that the undeclared-write scan runs *before* the declared commands do,
+  so whatever one of them writes while it is re-run — including a write that a legitimate option redirects onto
+  a file outside the task's own scope — was outside what verification compares. Verification now takes a second
+  whole-tree snapshot once every declared command has finished and compares it against the one already taken
+  before any of them ran, with the same pruning (a tool cache or a virtual environment, at any depth; the
+  supervisor's own scratch, task store and model cache, at the tree's root) on both sides — on every lane a
+  project's declared commands can run on, including the tracked verify job a project's own default routes
+  commands through, not only the inline call. What changed sorts
+  into two kinds: an addition — a path the first snapshot did not hold at all — is recorded and never refused,
+  because an honest declared command's own evidence (a report file, a coverage file, a tool cache, the
+  verifier's own pinned scratch) routinely adds exactly this kind of path and none of it is a reason to refuse a
+  delivery; a modification or a deletion of a path the first snapshot already held is refused outright, naming
+  the path, the command and the rule it failed, unless the path matches one of the project's own
+  `verification.permitted_command_writes` entries (root-relative globs in `config/routing.yaml`; empty by
+  default). A refused write is handled exactly as any other write a delivery did not declare: quarantined under
+  the attempt's own run directory and restored from the project's git history once the delivery is rejected,
+  never silently deleted. The existing refused-flag list (`--collect-only`, `--co`, `--fix`, and the rest) is
+  unchanged and still refuses what it always refused, but it is now a courtesy next to this scan — a better
+  error message where it already fires — rather than the guarantee against a declared command's own writes,
+  which this scan now is on its own terms, independent of which flag or option made the write. Whose write a
+  change is, is decided the same way the scan before the commands already decided it, and asked again at the
+  far end of the window rather than only at its start: a root another job declares it owns is excused, including
+  one dispatched after this delivery's own baseline was taken, and so is a path the supervisor's own recorded
+  writes account for — a residue revert, a settings rewrite, a checkpoint — none of which belongs to any
+  attempt. A second task's honest, in-flight work is therefore not refused, reverted or quarantined because it
+  happened to run while another task's declared commands did.
+
+  **Migration:** a declared command accepted before this release because its own write landed on a path outside
+  the task's scope — a report file, a cache override or a loaded plugin module aimed at a path that already
+  existed — is refused from this release on unless that path is covered by a glob in the project's own
+  `verification.permitted_command_writes`. A project whose honest evidence writes a report or coverage file to a
+  path outside its own `runs/` directory should add that path's own glob there; most projects need no change,
+  since a test runner's ordinary report, cache and scratch output already lands under the pruned paths this
+  release leaves untouched. The scan compares the tree itself and knows nothing of a project's ignore rules, so
+  a path the project's own version control ignores is covered by this too — and, since the restore step cannot
+  ask history what such a file held, each refusal also leaves it exactly as found, with its reason on the task
+  and one owner item, on every verification until the glob is added.
+
+- **Fixed: a declared test root's own virtual environment could be rewritten before the interpreter it
+  chooses ever started.** The previous release's own stated limit was that where a declared command names its
+  own working directory, the interpreter it is re-run under is that directory's own virtual environment when
+  one exists — and that virtual environment is pruned from every undeclared-write scan at any depth, so a
+  write arming it, landing before the declared commands run, was invisible to every check this project makes.
+  Verification now records, for each of a task's own `test_roots` that carries its own virtual environment, the
+  digest of the handful of files that run when that environment's interpreter starts — the interpreter binary
+  itself, every `*.pth` file in its site-packages, and the two startup-customisation modules read by name if
+  either is present, `sitecustomize.py` and `usercustomize.py` — and compares that recording at verification,
+  refusing outright and naming the one file, not the whole environment, the moment any of them differs between
+  dispatch and verification. A test_roots entry with no virtual environment of its own costs nothing here and
+  is unaffected; an ordinary dependency installed into that environment's site-packages is not one of the four
+  kinds this hashes and is left alone, so a sub-project whose suite needs its own dependencies keeps working
+  exactly as it does today. The route this closes is pre-existing, not new to this release; what is new is that
+  it is now refused rather than only named as a limit.
+
+  **Migration:** none. Nothing a project already declares writes into its own `test_roots`'s `.venv` during an
+  honest verification re-run, so no delivery accepted before this release is refused by it; the refusal reaches
+  only an attempt that rewrites one of these four files before the declared commands using that interpreter
+  run.
+
+- **Fixed: the project-reference guard (the check this repository runs on its own tree, never on a consuming
+  project) missed several identifier shapes and exempted its own file and a bare finding code from the scan.**
+  A two-letter finding family, an identifier above ninety-nine, a document name with no file suffix, a
+  workstation path or a personal address anywhere outside `tests/`, and a bare (unhyphenated) finding code are
+  all held now; the guard's own file is scanned like every other and names nothing of this project's own
+  history in its sample text. Every citation the widened guard newly caught in `supervisor/`, `packages/`,
+  `tests/`, the workflow files, the templates and the docs was restated as the plain-English rule it already
+  stood for, and the 36 test files the guard's widened naming rule also catches were renamed to match.
+
+- **Added: a commit's subject and body are held to the same guard.** A local `commit-msg` hook and a
+  pull-request workflow step both refuse a commit message naming a task id, a decision/inbox id, a finding
+  code, a release or review document, or a personal address, by calling the one checker the rest of the
+  repository already uses; history is not rewritten. `CONTRIBUTING.md` states the rule and the one-time
+  `git config core.hooksPath .githooks` that turns both hooks on.
+
+- **Fixed: a review budget spent on genuinely new ground every round kept sending the same task back for
+  another round that could just as easily raise a third blocker.** A budget whose last two rounds each raised a
+  blocking finding no earlier round had raised now escalates once, to the architect role, with a scope question
+  naming the unseen ids, rather than opening another owner item; a budget spent on a repeating defect keeps the
+  existing straight-to-owner route, and an architect lane that cannot run the question still reaches the owner
+  rather than going silent.
+
+- **Fixed: the owner's own scope guidance on a delivery could vanish from the next review or the next brief
+  while the other still showed it.** A review of the delivery that guidance scoped, and of every later delivery
+  produced while it is still live, now carries it under its own heading; it drops out of both the review and the
+  brief together only once a newer owner entry supersedes it, and a diagnosis-authored entry of the same shape
+  is never shown as the owner's.
+
+- **Fixed: a capacity-deferred dispatch read as an idle loop, and an open idle alert never withdrew on its
+  own.** A job the launch gate holds for a named capacity reset no longer counts as abandoned; an open idle
+  alert now closes itself, with its own logged event, the moment any task it named moves, instead of sitting
+  open and suppressing every later alert.
+
+- **Fixed: three small failure-logic gaps.** A worker whose turn ended waiting for a notification this
+  environment never sends now gets told so plainly in its one follow-up, instead of a bare schema complaint; a
+  shutdown cancel now reports success only when a shutdown is actually still pending, instead of trusting a flag
+  that can outlive the window it named; the plugins-folder migration's rename now retries briefly on a transient
+  Windows refusal instead of failing outright.
+
+- **Added: the lint job now blocks the merge it previously could not.** `all gates` — already one of the base
+  branch's required contexts — now lists the lint job in its own `needs:` as well as the package jobs, so a
+  failing lint job now fails that required context too, instead of going red beside it with nothing to stop a
+  merge. **Fixed:** the linter is
+  pinned to an exact version instead of a floor; the two locally-ignored working folders (`.worktrees/`,
+  `.scratch/`) are now in the tracked `.gitignore`, not only the local, per-clone exclude file; an owner's
+  over-long note in a revision brief is now wrapped across several marked lines instead of being cut; a task
+  whose declared root resolves outside the project is now told so in its own brief, naming the shell envelope
+  (one command per call, no chaining, no heredoc, no shell wrapper) its declared commands run under; five
+  documentation paragraphs that had drifted from the code they described are corrected, and the shipped
+  quick-start template opens with the packet-is-the-brief rule instead of sending every session to read two
+  projections whole first.
+
+- **Repository: the fourth plugin package's GitHub release is titled**, matching the other three; the two
+  remaining merged-and-closed branches are cleaned up where their tip is confirmed contained in `main`.
+
 ## 2.10.0 — 2026-11-29
 
 **No state or config shape change.** No stored document's shape moved in this release, so `supervisor migrate`

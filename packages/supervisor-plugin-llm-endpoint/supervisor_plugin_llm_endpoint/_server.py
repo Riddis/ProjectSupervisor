@@ -31,7 +31,7 @@ SPAWN_GUARD_S = 30.0         # ensure_started() will not spawn a second watchdog
 POLL_S = 2.0
 
 
-# ---------------------------------------------------------------- tying the child to this process (F5)
+# ---------------------------------------------------------------- tying the child to this process
 #
 # The watchdog's own `finally` (below) cannot run after a hard kill, so the server child must die at the OS
 # level instead of by this process's own cleanup code: a Job Object with KILL_ON_JOB_CLOSE on Windows, a new
@@ -62,7 +62,7 @@ if sys.platform == "win32":
                     ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
                     ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
-    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)   # use_last_error: F22 needs a real GetLastError()
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)   # use_last_error: the tie's own error reporting needs a real GetLastError()
     _kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     _kernel32.CreateJobObjectW.argtypes = [wintypes.LPVOID, wintypes.LPCWSTR]
     _kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -121,7 +121,7 @@ else:
     def _start_child_tied_to_this_process(argv) -> tuple[subprocess.Popen, None, bool, int]:
         """A new session (so the child is the leader of its own process group, `start_new_session=True`) plus
         PR_SET_PDEATHSIG (`_set_pdeathsig`, Linux). Exercised for real only by CI's ubuntu legs. No failure
-        mode is exposed here the way F22 names for Windows, so this half always reports tied."""
+        mode is exposed here the way the Windows job-object tie below reports one, so this half always reports tied."""
         proc = subprocess.Popen(argv, preexec_fn=_set_pdeathsig, start_new_session=True)
         return proc, None, True, 0
 
@@ -247,8 +247,8 @@ def _spawned_recently(root) -> bool:
 
 def _process_alive(pid, create_time) -> bool:
     """Same check and the same 2s tolerance as the core's own resource lease (`supervisor/leases.py`,
-    `_pid_alive`): `psutil.Process(pid).is_running()` alone trusts whatever the OS later reuses that pid for
-    (F14); comparing `create_time` is what tells this process from that one. On POSIX, `is_running()` also
+    `_pid_alive`): `psutil.Process(pid).is_running()` alone trusts whatever the OS later reuses that pid for;
+    comparing `create_time` is what tells this process from that one. On POSIX, `is_running()` also
     reads a zombie (exited, not yet reaped by its parent) as present - excluded here so a pid this process's own
     `_kill_process()` just signalled is never read as alive for the brief window before its parent reaps it."""
     import psutil
@@ -281,7 +281,7 @@ def _process_create_time(pid: int) -> float | None:
 
 def dead_watchdog_with_live_server(root) -> int | None:
     """None when the state file names no server, or names one whose watchdog is still alive; otherwise the
-    server's own pid. This is F5's leak: the lease entry is pruned because the watchdog's pid is dead, so the
+    server's own pid. This is the leak a dead watchdog leaves: the lease entry is pruned because the watchdog's pid is dead, so the
     cards look free; a bare health check or a bare `psutil.Process(pid).is_running()` both read this as a
     normal, healthy server, because nothing about either one asks whether anything is left to stop it."""
     try:
@@ -301,7 +301,7 @@ def ensure_started(cfg: dict, root: str) -> bool:
     starts the watchdog in the background (unless one was already started inside `SPAWN_GUARD_S`) and returns
     False immediately - the adapter's own `CapacityDeferred` is what makes that cost no attempt.
 
-    When the state file instead names a dead watchdog whose server is still alive (F5), reporting that server
+    When the state file instead names a dead watchdog whose server is still alive, reporting that server
     healthy would leak it forever: nothing renews its lease, nothing idle-stops it, nothing re-adopts it. This
     kills it and falls into the normal cold-start path below, which spawns a fresh, correctly-configured
     watchdog - smaller and safer than teaching a new watchdog to adopt a child whose argv it never recorded."""
@@ -336,19 +336,19 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
     layout = plugin.Layout(root)
     lease = plugin.resource_lease(layout, "gpu")
     if not lease.acquire(wait_s=cfg.get("wait_s", 60)):
-        # acquire() itself already recorded this project's release request against the holder (F2/F8); refusing
-        # to start honours it instead of discarding it, the inversion F4 named ("this lane always yields").
+        # acquire() itself already recorded this project's release request against the holder; refusing
+        # to start honours it instead of discarding it ("this lane always yields").
         _write_state(root, {"pid": None, "stopped": time.time(), "why": "lease"})
         return "lease_unavailable"
     touch_activity(root)
-    proc, _job, tied, tie_error = _start_child_tied_to_this_process(cfg["argv"])   # F5: dies even on a hard kill
+    proc, _job, tied, tie_error = _start_child_tied_to_this_process(cfg["argv"])   # dies even on a hard kill
     try:
-        # F22 (regression): this used to call plugin.log_event() below BEFORE this try and before
+        # This used to call plugin.log_event() below BEFORE this try and before
         # anything had loaded supervisor.plugins' registry for this layout - harmless in a test that primes it by
         # hand, but the real watchdog runs detached (`python -m supervisor_plugin_llm_endpoint._server`,
         # ensure_started(), stderr to DEVNULL) with nothing else to publish it, so log_event()'s calling_plugin()
-        # (visible_registry() alone does not load) resolved no one and raised PluginError - on the very host F22
-        # targets, the watchdog died before the health wait, with the one log line meant to make the gap loud
+        # (visible_registry() alone does not load) resolved no one and raised PluginError - on exactly that kind
+        # of detached host, the watchdog died before the health wait, with the one log line meant to make the gap loud
         # being the thing that killed it, finally never running, the lease never released. _hand_over_timeout_s()
         # below is this process's own first call into plugin.resources(), which loads that registry (plugins.load,
         # plugin/_config.py:177) as a side effect - computing it first, inside the try, is what makes the
@@ -375,7 +375,7 @@ def run(root: str, cfg: dict, *, poll_s: float = POLL_S) -> str:
         idle_stop_s = cfg.get("idle_stop_s", 900)
         hand_over_grace_s = cfg.get("hand_over_grace_s", 3.0)
         release_requested_since = None
-        # F18: the activity file already carries a second meaning before any request ever
+        # The activity file already carries a second meaning before any request ever
         # lands - `touch_activity(root)` above, before the child starts, is idle_stop_s's own floor (a freshly
         # started server with nothing in flight yet must not immediately read as idle). Snapshotting its mtime
         # here, once, right before this loop starts (necessarily before any request can possibly have landed)

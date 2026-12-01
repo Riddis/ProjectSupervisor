@@ -2,9 +2,16 @@
 
 The loop has already done the fast part of verification (artifacts present, containment, before/after scan) and
 hands the slow part — re-running the task's checks and the worker's reported test commands — to this process, so the
-supervisor never blocks on a test budget and PAUSE/DRAIN/STOP keep working while tests run. The result goes to
-result.json in this job's own run dir (SUPERVISOR_RUN_DIR, the same env var any process job's adapter already sets,
-one less id to parse), as {"status": "COMPLETE", "verification": {"ok", "detail", "report"}};
+supervisor never blocks on a test budget and PAUSE/DRAIN/STOP keep working while tests run. Once those commands have
+run, this is also where the post-command write scan lands for this lane (the project's own default,
+verification_job.as_job): `spec["command_write_before"]` is the pre-command repo_manifest the loop already took,
+carried here across the process boundary, and verify.scan_command_writes() takes the matching post-command one and
+folds the same verdict into the outcome the inline path would have reached. Whose write a change is, is not carried:
+`spec["command_write_started"]` (when that baseline was taken) lets the scan ask the store itself, in this process,
+which roots another job owns and what the supervisor recorded writing — the window this job holds open is one the
+loop could not have enumerated before dispatching it. The result goes to result.json in this
+job's own run dir (SUPERVISOR_RUN_DIR, the same env var any process job's adapter already sets, one less id to
+parse), as {"status": "COMPLETE", "verification": {"ok", "detail", "report"}};
 a crash or timeout surfaces as a FAILED job and the loop records a failed verification with that reason."""
 from __future__ import annotations
 
@@ -29,6 +36,12 @@ def run(input_path: Path) -> dict:
                                             max_commands=lim["max_commands"], layout=layout)
     outcome = verify.commands_outcome(ok, results, list(spec.get("fixed") or []), bool(spec.get("fixed")),
                                       environment=verify.declared_environment(layout))
+    before_repo = spec.get("command_write_before")
+    if before_repo is not None:
+        outcome = verify.scan_command_writes(layout, before_repo, outcome, to_run,
+                                             tuple(spec.get("command_write_ignore") or ()),
+                                             task_id=spec["task_id"],
+                                             started=str(spec.get("command_write_started") or ""))
     return {"status": "COMPLETE", "verification": {"ok": outcome.ok, "detail": outcome.detail, "report": outcome.report},
             "digest": spec.get("digest"), "task_id": spec["task_id"]}
 

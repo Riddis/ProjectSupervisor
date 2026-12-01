@@ -147,7 +147,7 @@ def test_the_cli_prints_g1d_hits_and_fails(tmp_path, monkeypatch):
 
 def test_the_framework_repository_holds_no_project_information():
     """Runs against the contributor's own local word list; in CI there is none, and the generic rules run instead.
-    N5: the autouse `_no_real_terms` fixture points `SUPERVISOR_PROJECT_TERMS` at a nonexistent file for every test
+    The autouse `_no_real_terms` fixture points `SUPERVISOR_PROJECT_TERMS` at a nonexistent file for every test
     here, so `check()`'s own default `load_package_allowances()` (no path given) would read that fake env, not the
     real file this test deliberately reads via `_REAL_ENV` for `terms` - `allowed` must be loaded from the same
     real path and passed explicitly, or a workstation whose local file names a package under packages/ fails here
@@ -331,7 +331,7 @@ def test_the_allowance_holds_for_that_distributions_archives_only(tmp_path, monk
 
 
 def test_check_with_terms_alone_still_loads_package_allowances(tmp_path, monkeypatch):
-    """N5: `check()` once defaulted both `terms` and `allowed` off the single `terms` sentinel, so a caller passing
+    """`check()` once defaulted both `terms` and `allowed` off the single `terms` sentinel, so a caller passing
     `terms=` alone (exactly `tests/test_boundary_project_info.py`'s own repository-wide check, and the shape that
     kept the full suite red on a workstation whose local file names a package under packages/) silently dropped
     every package's own-name allowance and enforced a stricter rule than the `--words` gate's own default call."""
@@ -344,7 +344,7 @@ def test_check_with_terms_alone_still_loads_package_allowances(tmp_path, monkeyp
 
 
 def test_check_with_terms_and_allowed_both_given_is_unchanged(tmp_path, monkeypatch):
-    """The second call shape N5 must not regress: passing both explicitly already worked, and must keep working."""
+    """The second call shape above must not regress: passing both explicitly already worked, and must keep working."""
     terms_file(tmp_path, monkeypatch, ALLOWING)
     root = framework(tmp_path, {
         "packages/supervisor-plugin-quuxify/supervisor_plugin_quuxify/lane.py": "X = 'quuxify'\n",

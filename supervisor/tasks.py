@@ -1071,10 +1071,11 @@ class _NoChange(Exception):
     pass
 
 
-# The loop's own automatic writers (F11 already keeps both out of a held task's move off BLOCKED in practice -
-# the gate and `_ensure_in_progress` refuse the launch, `diagnosis.ingest` declines before this runs); named here
-# so release stays a question of *which actors may decide to release a Hold*, not a prefix guess at "the owner"
-# (F13) - anyone else moving the task off BLOCKED is a deliberate, non-automatic decision and releases it.
+# The loop's own automatic writers (the gate and `_ensure_in_progress` already refuse the launch, and
+# `diagnosis.ingest` declines before this runs, so a held task's move off BLOCKED never comes from either in
+# practice); named here so release stays a question of *which actors may decide to release a Hold*, not a prefix
+# guess at "the owner" - anyone else moving the task off BLOCKED is a deliberate, non-automatic decision and
+# releases it.
 AUTOMATIC_ACTORS = frozenset({"loop", "escalation"})
 
 
@@ -1098,7 +1099,7 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
             raise TaskError(f"{task_id}: illegal transition {current.value} → {status.value}")
         _record_history(doc, status, actor, note, forced=force)
         if doc.get("held") and actor not in AUTOMATIC_ACTORS:
-            doc["held"] = None    # any actor but the loop's own (F9/F13) releases a Hold on a move off BLOCKED
+            doc["held"] = None    # any actor but the loop's own automatic writers releases a Hold on a move off BLOCKED
         if force:
             doc["forced"] = {"by": actor, "at": store.now_iso(), "to": status.value, "note": note}
     try:
@@ -1310,6 +1311,16 @@ def current_attempt(layout: Layout, task_id: str) -> int | None:
     return int(n) if n else None
 
 
+def _supersede_owner_delivery_guidance(doc) -> None:
+    """A new owner delivery-scope guidance entry replaces every earlier one: only the newest is still the owner's
+    live narrowing, so a `REVISE` round under the old one does not keep showing text the owner has since moved
+    past, in the next delivery brief or in the review built for it. Diagnosis-authored guidance (same scope, a
+    different `by`) is untouched — it was never the owner's narrowing to begin with."""
+    for g in doc.get("guidance") or []:
+        if isinstance(g, dict) and g.get("by") == "owner" and (g.get("scope") or "delivery") == "delivery":
+            g["superseded"] = True
+
+
 def add_note(layout: Layout, task_id: str, note: str, actor: str = "owner", command_id: str | None = None,
              guidance: bool = False) -> Task:
     """Append a note; with `guidance` also hand the text to the next delivery brief (packets.guidance_block). Both go
@@ -1326,6 +1337,7 @@ def add_note(layout: Layout, task_id: str, note: str, actor: str = "owner", comm
             items = doc.setdefault("guidance", [])
             key = f"note:{command_id}" if command_id else f"note:{store.now_iso()}"
             if not any(isinstance(g, dict) and g.get("item") == key for g in items):
+                _supersede_owner_delivery_guidance(doc)
                 items.append({"at": store.now_iso(), "by": "owner", "item": key, "text": note[:4000], "scope": "delivery"})
     return _update(layout, task_id, fn)
 
@@ -1374,6 +1386,16 @@ def record_delivery(layout: Layout, task_id: str, digest: str, actor: str = "sys
                                  TaskStatus.FAILED.value) or blocked_by_review:
                 _record_history(doc, TaskStatus.IN_PROGRESS, actor, f"re-delivery {digest[:12]}")
         d["digest"] = digest
+        # The delivery-scoped guidance an owner REQUEUE left for "the next delivery" (inbox.add_guidance) names no
+        # digest of its own, since the delivery it is for does not exist yet. This is the first moment that
+        # delivery exists: stamp every such entry still unstamped with this digest, once, so packets.py can later
+        # show it in review. Restricted to `by == "owner"`: a diagnosis requeue's own guidance (same scope, no
+        # digest, written by the manager or architect role) is never the owner's narrowing and must never be
+        # rendered as one.
+        for g in doc.get("guidance") or []:
+            if (isinstance(g, dict) and g.get("by") == "owner"
+                    and (g.get("scope") or "delivery") == "delivery" and not g.get("digest")):
+                g["digest"] = digest
         if result is not None:
             doc["result"] = result
         if findings_response is not None:

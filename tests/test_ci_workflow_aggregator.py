@@ -56,13 +56,14 @@ def _discover_bash() -> str:
 def load_job():
     workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
     jobs = workflow["jobs"]
-    assert "all_gates" in jobs, "M7: no job named all_gates in .github/workflows/ci.yml"
+    assert "all_gates" in jobs, "no job named all_gates in .github/workflows/ci.yml"
     return jobs["all_gates"]
 
 
 def test_all_gates_needs_packages_and_package():
     job = load_job()
-    assert job["needs"] == ["packages", "package"]
+    assert "lint" in job["needs"], "the aggregator's own comment says the checks are required, lint included"
+    assert "packages" in job["needs"] and "package" in job["needs"]
 
 
 def test_all_gates_name_is_the_fixed_required_context_string():
@@ -75,16 +76,18 @@ def test_all_gates_runs_even_when_a_needed_job_failed():
     assert job["if"] == "always()"
 
 
-def run_step(packages_result: str, package_result: str, packages_count: str) -> subprocess.CompletedProcess:
+def run_step(packages_result: str, package_result: str, packages_count: str,
+            lint_result: str = "success") -> subprocess.CompletedProcess:
     job = load_job()
     run_text = None
     for step in job["steps"]:
         if "run" in step:
             run_text = step["run"]
             break
-    assert run_text is not None, "M7: all_gates has no run step to check"
+    assert run_text is not None, "all_gates has no run step to check"
     script = (
         run_text
+        .replace("${{ needs.lint.result }}", lint_result)
         .replace("${{ needs.packages.result }}", packages_result)
         .replace("${{ needs.package.result }}", package_result)
         .replace("${{ needs.packages.outputs.count }}", packages_count)
@@ -114,3 +117,8 @@ def test_the_failure_condition(packages_result, package_result, packages_count, 
         assert result.returncode == 0, result.stderr
     else:
         assert result.returncode != 0
+
+
+def test_a_failed_lint_job_fails_the_aggregator_too():
+    result = run_step("success", "success", "9", lint_result="failure")
+    assert result.returncode != 0, "lint is one of the checks the workflow's own comment calls required"

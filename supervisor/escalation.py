@@ -71,6 +71,49 @@ def classify(layout: Layout, source: str, reason: str | None = None) -> str:
     if reason and f"{source}:{reason}" in causes:
         return causes[f"{source}:{reason}"]
     return causes.get(source, "substance")
+
+
+def open_class_rounds(task: Task) -> list[str] | None:
+    """The blocking finding ids behind an open-class review history: at least three rounds recorded
+    (`task.delivery.reviews`, grouped by digest in the order they first appear — a round may hold more than one
+    role's verdict), and each of the LAST two rounds raised at least one blocking finding id no earlier round
+    had raised. None when there are fewer than three rounds, or either of the last two rounds repeats only
+    ground an earlier round already named — the ordinary shape, where a spent budget means the SAME defect
+    keeps failing, not a growing one.
+
+    This is an open-class acceptance: a review budget spent while the rounds keep finding new ground rather
+    than narrowing on what the first round named, instead of the same defect failing the same way every time.
+    The caller still owns deciding what a detected pattern means — this only reports it, and only once a
+    budget is already spent (the caller's own gate)."""
+    order: list[str] = []
+    by_digest: dict[str, list] = {}
+    for r in task.delivery.reviews:
+        by_digest.setdefault(r.digest, []).append(r)
+        if r.digest not in order:
+            order.append(r.digest)
+    if len(order) < 3:
+        return None
+    seen: set[str] = set()
+    new_by_round: list[set[str]] = []
+    for digest in order:
+        ids = {f.get("id") for rec in by_digest[digest] for f in rec.findings if f.get("blocking") and f.get("id")}
+        new_by_round.append(ids - seen)
+        seen |= ids
+    if not new_by_round[-1] or not new_by_round[-2]:
+        return None
+    return sorted(new_by_round[-1] | new_by_round[-2])
+
+
+def _open_class_question(task: Task, new_ids: list[str]) -> str:
+    """The scope question routed to the escalation role instead of another owner requeue: it names the ids
+    that kept the budget from closing and asks the one thing a worker cannot answer for itself — whether the
+    acceptance is a fixed target at all."""
+    named = ", ".join(new_ids)
+    return (f"{task.id}'s review budget is spent, and its last two rounds each raised a blocking finding "
+            f"({named}) that no earlier round had raised — new ground each round, not the same text again. "
+            "Is this task's acceptance closed, or does it still need a named list or a test that would close "
+            "it? Name that list or test, or say what scope to cut, rather than sending this back for another "
+            "round that could just as easily raise a third.")
 # retry=False decisions never get a second try at the same brief; the note explains why in the failure's own terms
 # instead of a stock worker_blocked sentence (this is also where continuations-exhausted lands).
 NO_RETRY_NOTES = {"worker_blocked": "the worker reported it cannot proceed; retrying the same brief would repeat it",
@@ -178,8 +221,8 @@ def _next_issue_id(layout: Layout) -> str:
 
 def open_issue(layout: Layout, title: str, severity: str, owner_role: str, detail: str,
               resolution_task: str | None = None, signature: str | None = None, grant: int = 0) -> dict:
-    """`grant` (`current_grant`) tags the issue with the continuation/retry grant generation it was opened under
-    (R4): `find_issue` only reuses an issue from the SAME generation, so a fresh grant's own exhaustion never
+    """`grant` (`current_grant`) tags the issue with the continuation/retry grant generation it was opened under:
+    `find_issue` only reuses an issue from the SAME generation, so a fresh grant's own exhaustion never
     reuses one a spent grant already opened."""
     layout.issues.mkdir(parents=True, exist_ok=True)
     with FileLock(layout.state / ".issues.lock", owner="escalation", timeout=5.0):
@@ -201,7 +244,7 @@ def resolve_issue(layout: Layout, issue_id: str, resolution: str, resolving_task
     `recovered` (a task completing marks an issue `recovered`, never `resolved` — that stays this function's
     own, explicit decision) alike; only a terminal `resolved` short-circuits.
 
-    `issue_id` is attacker-reachable text (R3): rejecting the format up front (`I-<digits>`, nothing else) already
+    `issue_id` is attacker-reachable text: rejecting the format up front (`I-<digits>`, nothing else) already
     refuses every separator, `..` traversal and absolute id, because none of those match it. The containment check
     is kept anyway as a second, independent layer, and the loaded record's own `id`/`severity`/`status` fields are
     checked before any write so a contained but wrong-shaped record (not an issue at all) cannot be mistaken for
@@ -249,8 +292,8 @@ def recover_issues_for_task(layout: Layout, task_id: str, attempt_id: str | None
 
 
 def find_issue(layout: Layout, task_id: str, signature: str, grant: int = 0) -> dict | None:
-    """An issue already opened for this task and failure signature under the SAME grant generation (`current_grant`,
-    R4) — so replaying an interrupted escalation (or the same signature arriving twice within one grant) cannot
+    """An issue already opened for this task and failure signature under the SAME grant generation (`current_grant`)
+    — so replaying an interrupted escalation (or the same signature arriving twice within one grant) cannot
     stack duplicate issues on the owner, but the normalized signature of a repeat "continuations_exhausted" failure
     (identical before and after a fresh grant, strictly by text) does not reuse an issue the SPENT grant already
     opened — that would dedupe every later exhaustion away and the sequence could never reach its own diagnosis or
@@ -419,8 +462,8 @@ def route_approval_answers(supervisor) -> None:
 
     a request for a change takes exactly the revision route a reviewer's own REVISE already takes
     (`dispatch_revision`, the owner named as its source and the note as its detail, quoted in the next brief in
-    the class that brief's size cap never drops — a note longer than the cap's own per-line bound is shortened
-    in place and marked, never left out) — charged to none of `record_failure`'s substance/infra/stall/total
+    the class that brief's size cap never drops — a note longer than the cap's own per-line bound is wrapped into
+    several marked lines, never shortened or left out) — charged to none of `record_failure`'s substance/infra/stall/total
     budget, since the owner already decided this is worth another try; that budget exists to cap the automatic
     loop, not an explicit human answer. A REJECT is a verdict on the approach, not a list of repairs: it holds
     the task for the owner instead (`tasks.hold`), the same durable, visible stop a deliberate Hold always is —
@@ -527,11 +570,35 @@ def _apply(supervisor, task: Task, source: str, detail: str, decision: dict) -> 
         n_reviews = _load(layout, task.id)["counters"].get(cause, 0)
         limits, _ = _budget_config(layout)
         review_limit = limits.get(cause, DEFAULT_BUDGET_LIMITS.get(cause, 2))
-        rec = {"diag_role": "review", "diag_level": "manager"}
-        out["owner"] = diagnosis_mod.route_to_owner(
-            layout, task, rec, decision.get("note", ""), "",
-            f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
-            "would only repeat what they found")
+        # Rounds that keep raising ground no earlier round raised are not the ordinary "same defect, budget
+        # spent" shape — another requeue would only buy a chance at a THIRD new blocker. That is a question
+        # about the acceptance itself, for the escalation role (architect level), never the owner. A stable,
+        # task-scoped signature (not this failure's own, which differs every round) means
+        # `diagnosis.dispatch`'s own `already()` reuses the one session already open for it — asked once per
+        # task, not once per round.
+        open_class = open_class_rounds(task)
+        if open_class:
+            diag_rec = diagnosis_mod.dispatch(
+                supervisor, task, source, _open_class_question(task, open_class),
+                signature(f"open_class:{task.id}"), level="architect", issue_id=issue["id"], grant=grant,
+                event=decision.get("event"))
+            if diag_rec:
+                out["diagnosis"] = diag_rec.get("attempt_id")
+            else:
+                # dispatch() returning None here never means a question is already in flight (that case
+                # returns the existing record instead) — it means the architect lane itself is unavailable
+                # (the route disabled, the role missing from the registry, or its capacity out), the same
+                # condition diagnosis.ingest()'s own "architect" action falls back on. Silence would leave
+                # exactly the task class this route exists for BLOCKED with nobody asked.
+                rec = {"diag_role": "review", "diag_level": "architect"}
+                out["owner"] = diagnosis_mod.route_to_owner(
+                    layout, task, rec, decision.get("note", ""), "", "architect lane unavailable")
+        else:
+            rec = {"diag_role": "review", "diag_level": "manager"}
+            out["owner"] = diagnosis_mod.route_to_owner(
+                layout, task, rec, decision.get("note", ""), "",
+                f"{n_reviews} review{'' if n_reviews == 1 else 's'} already ran (budget {review_limit}); another "
+                "would only repeat what they found")
     elif diagnosis_mod.count_requeues(layout, task.id) >= diagnosis_mod.DIAGNOSIS_BUDGET:
         rec = {"diag_role": "diagnosis", "diag_level": "manager"}
         out["owner"] = diagnosis_mod.route_to_owner(layout, task, rec, decision.get("note", ""), "",
@@ -570,7 +637,7 @@ def reset_retries(layout: Layout, task_id: str, reason: str = "", key: str | Non
 def current_grant(layout: Layout, task_id: str) -> int:
     """The task's current continuation/retry grant generation: 0 until the first reset_retries() grant, then the
     number of genuine grants made so far (`state["resets"]`, itself already replay-safe). An issue or diagnosis
-    tagged with an earlier generation belongs to a spent grant and must never dedupe a later one (R4: `find_issue`,
+    tagged with an earlier generation belongs to a spent grant and must never dedupe a later one (`find_issue`,
     `diagnosis.already`)."""
     return int(_load(layout, task_id).get("resets") or 0)
 
@@ -582,7 +649,7 @@ def grant_continuations(layout: Layout, task_id: str, reason: str) -> None:
     same write `reset_retries` already made, so this function reads it fresh every call instead of trusting a
     caller's "was this a genuinely new grant" flag: calling it unconditionally, every time `reset_retries` runs
     (fresh grant or replay alike), finishes whatever an earlier crash left only partly retired without ever
-    touching a marker the CURRENT generation already created (F2) — each marker is tagged with its own
+    touching a marker the CURRENT generation already created — each marker is tagged with its own
     `continuation_grant` at dispatch (supervisor.loop.Supervisor.requeue/repair_continuations), so "belongs to
     an earlier generation" never depends on when this function happens to run."""
     grant = current_grant(layout, task_id)

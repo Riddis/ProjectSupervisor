@@ -423,15 +423,18 @@ def test_owner_modify_through_the_queued_command_dispatches_exactly_one_revision
     assert "owner" in job.get("prompt", "")
 
 
-def test_a_long_owner_note_is_shortened_in_the_brief_rather_than_dropped_out_of_it(layout):
+def test_a_long_owner_note_is_wrapped_in_the_brief_rather_than_cut_or_dropped(layout):
     """The owner's note is the whole instruction the revision exists to carry out, so it belongs to the class
     `packets.cap_detail` never drops for size, beside a blocking review finding. Carried as ordinary droppable
     text it was dropped whole once it ran past the soft cap — and in the realistic shape of that, a pasted
     paragraph with no newline anywhere in it, the brief's quoted block came back holding nothing but the "left
     out at this brief's size cap" note: the worker is told the owner asked for something and not what, with no
-    report path to read it at either. Shortened and marked is a bound; dropped whole is not."""
+    report path to read it at either. Wrapped across several marked lines is a bound that still carries the
+    whole instruction; cutting it in place, like a truncated blocking finding, would lose the back half of a
+    note no report path can point the worker back at."""
     item = _ready_for_approval(layout)
-    note = "rename every output file and keep the old one beside it. " * 120   # one physical line, over the cap
+    # One physical line, well over the per-line cap, ending on a sentinel a truncation at the cap would drop.
+    note = "rename every output file and keep the old one beside it. " * 120 + "KEEP-THE-TAIL-TOO"
     assert len(note) > packets_mod.DETAIL_CAP
     commands_mod.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "MODIFY", "note": note},
                         actor="owner", command_id="cmd-1")
@@ -441,8 +444,10 @@ def test_a_long_owner_note_is_shortened_in_the_brief_rather_than_dropped_out_of_
     escalation.route_approval_answers(sup)
     assert len(sup.calls) == 1
     prompt = scheduler.job_spec(sup.calls[0]["task"]).get("prompt", "")
-    assert note[:1500] in prompt, "an over-long owner note must reach the brief shortened, never dropped whole"
-    assert packets_mod.MANDATORY_LINE_TRUNCATION in prompt, "and the brief must say where it was cut"
+    assert "KEEP-THE-TAIL-TOO" in prompt, "the whole note, including its tail, must reach the brief wrapped, never cut"
+    reconstructed = prompt.replace("\nowner: ", "")   # undo the wrap's own per-chunk marker, nothing else
+    assert note in reconstructed, "the whole note survives, in order, once the wrap's own markers are undone"
+    assert packets_mod.MANDATORY_LINE_TRUNCATION not in prompt, "an owner note is wrapped, not cut"
 
 
 def test_owner_modify_charges_no_retry_budget(layout):

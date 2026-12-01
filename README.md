@@ -27,14 +27,14 @@ Supervisor/                 the framework (this repo) — generic, installed int
 
 ## Quick start
 
-The `D:\Repos\...` paths below are illustrative; nothing in the framework or template depends on an absolute
+The `C:\dev\...` paths below are illustrative; nothing in the framework or template depends on an absolute
 location (projects find themselves via `SUPERVISOR_ROOT` or the nearest `project.yaml`).
 
 ```powershell
-git clone <this repo> D:\Repos\Supervisor
-mkdir D:\Repos\my-project && cd D:\Repos\my-project
+git clone <this repo> C:\dev\supervisor
+mkdir C:\dev\my-project && cd C:\dev\my-project
 py -3.11 -m venv .venv
-.venv\Scripts\python.exe -m pip install -e "D:\Repos\Supervisor[ui]"
+.venv\Scripts\python.exe -m pip install -e "C:\dev\supervisor[ui]"
 .venv\Scripts\python.exe -m supervisor init . --name "My project"
 git init
 ```

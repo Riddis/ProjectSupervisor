@@ -79,6 +79,38 @@ def test_brief_states_the_project_root_only_rule_when_test_roots_is_empty(layout
     assert "<project root>" not in brief
 
 
+def test_brief_states_the_shell_envelope_when_the_work_reaches_outside_the_project_root(layout, tmp_path):
+    """A task whose own work (not only a declared test) reaches a root outside the project's sandbox default
+    must say which shell forms are guaranteed to reach it — a bare command, never a string a shell re-parses —
+    so a session does not spend turns on forms its own sandbox denies before it finds one that is not."""
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T", test_roots=[str(other)])
+    task = tasks.load(layout, "T")
+    brief = packets.delivery_brief(layout, task)
+    assert "Shell envelope for this work" in brief
+    assert "&&" in brief and "heredoc" in brief and "bash -c" in brief
+
+
+def test_brief_states_no_shell_envelope_when_every_root_is_the_project_root(layout):
+    make_task(layout, "T")
+    task = tasks.load(layout, "T")
+    brief = packets.delivery_brief(layout, task)
+    assert "Shell envelope for this work" not in brief
+
+
+def test_brief_states_no_shell_envelope_when_a_declared_root_is_inside_the_project(layout):
+    """A root-relative `test_roots` entry (docs/TASK_CONTRACT.md allows either form) that resolves inside the
+    project root never leaves the sandbox's own default, so the warning written for a root outside it must not
+    fire for this shape either."""
+    inside = layout.root / "packages" / "widget-lib"
+    inside.mkdir(parents=True)
+    make_task(layout, "T", test_roots=["packages/widget-lib"])
+    task = tasks.load(layout, "T")
+    brief = packets.delivery_brief(layout, task)
+    assert "Shell envelope for this work" not in brief
+    assert "Where your test commands re-run" in brief
+
+
 def test_no_cwd_runs_under_the_supervisors_own_interpreter_even_when_the_root_has_a_venv(layout, monkeypatch):
     """The resolution rule for an entry with no `cwd`: cwd = the root, interpreter `sys.executable` — unchanged
     by this release. A project root that owns its own `.venv` must not change which interpreter an entry without

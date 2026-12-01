@@ -99,7 +99,7 @@ def test_stop_command_writes_a_stop_request(tmp_path):
 
 def test_a_lease_refusal_state_does_not_read_as_healthy_and_the_owner_command_does_not_appear_to_succeed(
         tmp_path, monkeypatch):
-    """F4's fix: the state _server.run() writes on a refused lease acquire carries pid: None and why: "lease".
+    """The state _server.run() writes on a refused lease acquire carries pid: None and why: "lease".
     No server was ever started, so the endpoint stays unreachable - the doctor must not read the state file as
     a healthy server, and llm_endpoint.start (ensure_started(), which only spawns a watchdog in the background
     and never knows the lease's outcome itself) must still report ready: False, never an apparent success."""

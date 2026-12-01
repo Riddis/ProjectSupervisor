@@ -103,7 +103,7 @@ def _agent_written_question(layout, digest):
 
 
 def test_the_card_for_an_agent_written_question_shows_the_digest_it_binds_to(layout, client):
-    """F3: the card must show what it would approve, the same way the loop-opened approval card already
+    """The card must show what it would approve, the same way the loop-opened approval card already
     does, so the owner's browser actually has a digest to carry back."""
     _agent_written_question(layout, DIGEST_A)
     page = client.get("/inbox").text

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Commit-msg hook: holds a commit's subject and body to the same rule tests/test_project_references.py already
+# holds the rest of this repository to (CONTRIBUTING.md, "Commit messages"). A local convenience; CI's
+# `commit_messages` job runs the same check over a pull request's full range regardless. Enabled by the same
+# `git config core.hooksPath .githooks` the pre-commit hook (G1) already uses -- one setting turns both on, so
+# neither hook can silently disable the other. Skip once with `git commit --no-verify` only when you know why;
+# CI still checks the pull request.
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+for py in python3 python "py -3"; do
+    if $py -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >/dev/null 2>&1; then
+        exec $py -B tools/commit_message_check.py "$1"
+    fi
+done
+echo "commit-msg: no Python 3.11+ found for the commit-message check (python3, python or py -3)" >&2
+exit 1

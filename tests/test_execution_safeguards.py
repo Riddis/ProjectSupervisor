@@ -95,13 +95,13 @@ def test_reviews_are_not_blocked_by_an_exclusive_writer(layout, no_capacity_gate
 
 
 def test_creating_a_writing_task_without_ownership_is_refused(layout):
-    doc = {"id": "N1", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer", "artifacts": ["x"],
+    doc = {"id": "writer", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer", "artifacts": ["x"],
            "acceptance": "ok", "cost_category": "claude"}
     with pytest.raises(tasks.TaskError, match="owned_paths"):
         tasks.create(layout, doc)
-    assert tasks.create(layout, {**doc, "owned_paths": ["."]})["id"] == "N1"
-    det = {**doc, "id": "N2", "cost_category": "deterministic"}
-    assert tasks.create(layout, det)["id"] == "N2"            # deterministic work owns only what it declares
+    assert tasks.create(layout, {**doc, "owned_paths": ["."]})["id"] == "writer"
+    det = {**doc, "id": "detwriter", "cost_category": "deterministic"}
+    assert tasks.create(layout, det)["id"] == "detwriter"            # deterministic work owns only what it declares
 
 
 def test_import_refuses_new_writing_tasks_without_ownership_but_keeps_existing_ones(layout):
@@ -312,6 +312,15 @@ def test_a_failed_shutdown_command_is_recorded_not_hidden(layout, monkeypatch):
     out = shutdown_mod.schedule(layout)
     assert out["ok"] is False and runtime.read(layout)["shutdown_issued"] is False
     assert "access denied" in runtime.read(layout)["shutdown_error"]
+
+
+def test_cancel_reads_whether_a_shutdown_is_still_pending_not_a_stale_flag(layout, monkeypatch):
+    """`shutdown_issued` can stay true after the moment it names has already passed (a resume that never saw the
+    power-off happen); cancel must go by whether one is actually still pending, not by that flag alone."""
+    runtime.write(layout, shutdown_issued=True, shutdown_at=time.time() - 5, shutdown_by="loop")
+    monkeypatch.setattr(shutdown_mod, "run_command", lambda argv: (1, "no shutdown is in progress"))
+    out = shutdown_mod.cancel(layout, actor="owner-ui")
+    assert out == {"ok": True, "cancelled": False}
 
 
 # ------------------------------------------------------------------ 5. bounded review failures

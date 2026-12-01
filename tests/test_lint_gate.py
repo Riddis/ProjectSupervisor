@@ -46,3 +46,20 @@ def test_ci_workflow_has_a_lint_job_on_the_f_selection():
     assert lint_jobs, "no CI job runs `ruff check --select F` - a gate that cannot run is not a gate"
     job = lint_jobs[0]
     assert "timeout-minutes" in job, "the lint job needs a bounded timeout like every other job in this workflow"
+
+
+def test_ci_workflow_installs_ruff_at_a_pinned_version():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    install_runs = [str(step.get("run", "")) for job in jobs.values() for step in job.get("steps", [])
+                    if "pip install" in str(step.get("run", "")) and "ruff" in str(step.get("run", ""))]
+    assert install_runs, "no step installs ruff at all"
+    for run in install_runs:
+        assert "ruff==" in run, f"ruff is not pinned to an exact version: {run!r}"
+        assert ">=" not in run and "~=" not in run, f"ruff still accepts a range: {run!r}"
+
+
+def test_ci_workflow_requires_lint_in_the_all_gates_aggregator():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert "lint" in workflow["jobs"]["all_gates"]["needs"], (
+        "the lint job must gate the merge the same way the workflow's own comment says every check does")

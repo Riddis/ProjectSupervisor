@@ -15,10 +15,29 @@ What is actually checked, and what is not:
     those are the supervisor's own scratch, the task store and the model cache, all of which legitimately change
     while an attempt runs, but not inside a same-named folder nested anywhere else in the tree; a `.venv` or `.git`,
     by contrast, is pruned wherever it sits, since either churns on its own the same way a tool cache does;
+  * for each of the task's own `test_roots` that carries its own `.venv` — the one route a declared command's
+    `cwd` opens into an interpreter the tree-wide scan above can never see, since `.venv` is pruned from it at
+    any depth — the digest of that interpreter's startup-executing surface alone (the interpreter binary, every
+    `*.pth` file in its site-packages, `sitecustomize.py`, `usercustomize.py`), before/after (snapshot/
+    _venv_startup_violations): tens of files, never the whole environment, and never asked of a test_roots entry
+    that carries no `.venv` at all;
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
     reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
     reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
-    and, for a pytest or a unittest run, if its own summary reports no test actually run.
+    and, for a pytest or a unittest run, if its own summary reports no test actually run;
+  * what those commands themselves write, once every one of them has run, on whichever lane ran them - inline,
+    or the tracked verify job (supervisor.verify_job) this project's own default routes through
+    (verification_job.as_job): a second repo_manifest, the same pruning as the scan above, compared against the
+    first one (scan_command_writes, shared by both lanes, excused the same roots another job owns and the same
+    recorded supervisor writes the scan above is) - an addition (a
+    path absent from it) is recorded and never refused, a modification or a deletion of a path the first
+    manifest already held is refused unless its root-relative key matches a glob in
+    `verification.permitted_command_writes` (config/routing.yaml; empty until a project names one).
+    `NO_EVIDENCE_TOKENS` below refuses a handful of spellings at zero cost to honest work and is kept for the
+    better error message it gives when one of them fires, but it is a courtesy next to this scan, never the
+    guarantee: the scan is the one check here that does not care what flag a command used to make the write, or
+    whether the path is one the task owns, only whether a path the first manifest already held came out the
+    other side unchanged.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
 to have run and trusts the observed exit code, never the agent's. The commands come from model output, so they are
@@ -27,6 +46,7 @@ never through a shell. A command outside the allow-list is a verification failur
 skip — the same for a blank or malformed entry (code_review #3)."""
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import shlex
@@ -65,7 +85,11 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
 # through a flag or a mode. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
 # allow-list entry would otherwise match. What no token here can catch: a check narrowed by its own configuration
 # until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently empty `--select`)
-# - a legitimate narrowing and a neutered one share no flag a list could single out.
+# - a legitimate narrowing and a neutered one share no flag a list could single out. None of this is about what a
+# command writes outside the check it was declared for: that class is closed by the post-command scan
+# (command_write_violations, below), which compares the tree itself rather than a token. This list is kept
+# beside it as a courtesy - a refusal that names a flag is a better error message than one that only names a
+# path - never as the guarantee the scan now is.
 NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
                       "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff",
                       "--stdin-filename", "-"}
@@ -198,7 +222,7 @@ def own_write_checkpoint_explains(layout: Layout, rel: str, before: dict | None,
 
 def _supervisor_wrote(before: dict | None, after: dict | None, edges: set[tuple[str | None, str | None]]) -> bool:
     """True when recorded supervisor writes alone take a path from its snapshot content (`before`; absent counts) to
-    its content now (`after`; absent counts — a supervisor write can delete, not just replace, M11(a)). An agent's
+    its content now (`after`; absent counts — a supervisor write can delete, not just replace). An agent's
     edit anywhere in between breaks the chain, so the change stays its own. A link, a directory, a large-file entry
     or an unreadable one is never this mechanism's to explain, on either side."""
     b, a = before or {}, after or {}
@@ -277,10 +301,14 @@ def repo_manifest(root: Path, exclude: set[str] = EXCLUDED_DIRS, exclude_files: 
 
 
 def snapshot(layout: Layout, task: Task) -> dict:
-    """Pre-dispatch state: the sha256 manifest of the task's owned paths plus a working-tree manifest. A manifest
-    error (a link or a path escaping the root inside owned_paths) is recorded, not raised: it is a verification
-    failure, and raising here would kill the dispatch that is taking the snapshot."""
-    out: dict = {"owned": {}, "repo": repo_manifest(layout.root, exclude_files=excluded_files(layout))}
+    """Pre-dispatch state: the sha256 manifest of the task's owned paths plus a working-tree manifest, plus —
+    for each of the task's own `test_roots` that carries a `.venv` — the digest of that interpreter's
+    startup-executing surface (`_test_roots_venv_startup`), the one route a declared `cwd` opens that the
+    working-tree manifest can never see, since `.venv` is pruned from it at any depth. A manifest error (a link
+    or a path escaping the root inside owned_paths) is recorded, not raised: it is a verification failure, and
+    raising here would kill the dispatch that is taking the snapshot."""
+    out: dict = {"owned": {}, "repo": repo_manifest(layout.root, exclude_files=excluded_files(layout)),
+                "venv_startup": _test_roots_venv_startup(layout.root, task.test_roots)}
     if task.scoped_paths():                       # exclusive mode owns the tree: the repo manifest is its manifest
         try:
             out["owned"] = manifest(task.scoped_paths(), root=layout.root)
@@ -316,6 +344,118 @@ def allowed_test_commands(layout: Layout) -> list[str]:
     if configured:
         return [str(c) for c in configured]
     return list(ALLOWED_TEST_COMMANDS)
+
+
+# The post-command scan's own default, empty until a project names one in its own config/routing.yaml
+# (`verification.permitted_command_writes`): a census of what this project's own declared commands write found
+# none that modifies or deletes a tracked path outside the caches and runs/ the existing pruning already frees,
+# so nothing is owed here by default. A project whose honest report file or coverage output lands at a tracked
+# path outside runs/ adds its own root-relative glob - a write the scan would otherwise refuse every time that
+# path already existed, which is exactly the project's own choice this list exists to carry.
+PERMITTED_COMMAND_WRITES: list[str] = []
+
+
+def permitted_command_writes(layout: Layout) -> list[str]:
+    configured = (routing_config.load(layout).get("verification") or {}).get("permitted_command_writes")
+    if isinstance(configured, str):           # one glob, not a list - never iterated into one glob per character
+        return [configured]
+    if configured:
+        return [str(g) for g in configured]
+    return list(PERMITTED_COMMAND_WRITES)
+
+
+def command_write_violations(before: dict, after: dict, permitted: list[str], ignore: tuple[str, ...] = (),
+                             root: Path | None = None,
+                             own: dict[str, set] | None = None) -> tuple[list[str], list[str]]:
+    """Classify what a round of declared commands changed in the tree: `before` is verify()'s own post-delivery,
+    pre-command repo_manifest; `after` is the same function called again once every declared command has run,
+    with the same pruning on both sides (a cache or a `.venv`, at any depth; `runs/`, `state/`, `models/`,
+    `secrets/`, `uploads/` at the walk's root) - so what reaches this function at all is already pruned for
+    free. Two exemptions, both of them the pre-command scan's own (`_undeclared`) rather than a second, narrower
+    idea of whose write this is: `ignore` (with `root`) excludes the roots another, concurrently running job owns
+    (`supervisor.loop.concurrent_owned_roots`), and `own` (`own_transitions`) excludes a path the supervisor's
+    own recorded writes account for, by the same `_supervisor_wrote` chain - a residue revert, a settings
+    rewrite, a checkpoint - which land in whatever window happens to be open and belong to no attempt at all.
+    What is left sorts into an
+    addition - a path `before` does not hold at all - returned first and never refused, and a modification or a
+    deletion of a path `before` already held - refused unless its root-relative key matches one of `permitted`'s
+    globs (`fnmatch.fnmatchcase`, 3.11-compatible; `*` and `?` cross a path separator exactly like any other
+    character, so a glob ending `/**` reaches every file under a directory)."""
+    additions, refused = [], []
+    for p in changed_paths(before, after):
+        if ignore and root is not None and contained(p, list(ignore), root):
+            continue
+        if own and _supervisor_wrote(before.get(p), after.get(p), own.get(p) or set()):
+            continue
+        entry = before.get(p)
+        if entry is None or entry.get("kind") in (None, "missing"):
+            additions.append(p)
+            continue
+        if any(fnmatch.fnmatchcase(p, glob) for glob in permitted):
+            continue
+        refused.append(p)
+    return additions, refused
+
+
+def _excused_roots(layout: Layout, task_id: str, started: str, carried: tuple[str, ...]) -> tuple[str, ...]:
+    """The roots another job owns, for the window the post-command scan judges - which OPENS at the moment the
+    pre-command manifest is taken and closes only once the last declared command has run. `carried` is what the
+    caller already knew at that opening moment (the pre-command scan's own `ignore`, enumerated from the job
+    records that existed then); a job dispatched afterwards, inside the window, is in no snapshot taken then,
+    so the same enumeration runs once more here against the store as it is now, and the two are unioned -
+    otherwise a neighbour's honest, in-flight work inside the roots it declares would be refused, reverted and
+    quarantined under this attempt's own run directory. `started` is the window's opening timestamp, which is
+    what bounds the enumeration's own "overlapped" test.
+
+    The import is local, and the enumeration stays where the ownership rules it reads already live
+    (supervisor.loop, which imports this module): the tracked verify job runs this in its own process, where
+    there is no Supervisor to ask. A store this cannot read excuses no more than `carried` - reading it is
+    another process's write away at any moment, and a scan that died here would fail the delivery for it."""
+    roots = set(carried)
+    if task_id:
+        try:
+            from .loop import concurrent_owned_roots
+            roots |= set(concurrent_owned_roots(layout, task_id, started))
+        except Exception:                 # noqa: BLE001 - unreadable mid-write; `carried` still holds
+            pass
+    return tuple(sorted(roots))
+
+
+def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict],
+                        ignore: tuple[str, ...] = (), task_id: str = "", started: str = "") -> Outcome:
+    """The post-command scan, shared by the inline path (verify(), below) and the tracked verify job
+    (supervisor.verify_job): a third repo_manifest, taken now that every declared command in `to_run` has had
+    its chance to run, compared against `before_repo` - the same manifest verify() already took just before
+    those commands started, carried unchanged into this call (across a process boundary, for the tracked job)
+    so both lanes judge the identical baseline rather than two different ones. Folds the verdict into `outcome`
+    (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue; an addition is
+    only ever added to its report.
+
+    Whose write it is, is decided with both of the pre-command scan's own exemptions, at this end of the window
+    rather than the other: `task_id`/`started` re-enumerate the concurrently owned roots (`_excused_roots`,
+    unioned with `ignore`), and the own-writes ledger is read fresh here, from the file under `layout.runtime`,
+    because a supervisor write recorded while the commands ran is not in any set a caller could have passed."""
+    try:
+        post = repo_manifest(layout.root, exclude_files=excluded_files(layout))
+    except OSError as exc:
+        return Outcome(False, f"post-command snapshot failed: {exc}")
+    additions, refused = command_write_violations(before_repo, post, permitted_command_writes(layout),
+                                                  ignore=_excused_roots(layout, task_id, started, ignore),
+                                                  root=layout.root, own=own_transitions(layout))
+    if refused:
+        residue = {p: {"before": before_repo.get(p), "after": post.get(p)} for p in refused}
+        cmds = "; ".join(str(c.get("command", "")).strip() for c in to_run if isinstance(c, dict) and c.get("command"))
+        detail = (f"declared command modified or deleted a path that already existed before it ran: "
+                  f"{', '.join(sorted(refused)[:20])} (one of the declared commands: {cmds}; add its own "
+                  "root-relative glob to verification.permitted_command_writes in config/routing.yaml to allow it)")
+        report = dict(outcome.report)
+        report["residue"] = {**report.get("residue", {}), **residue}
+        if additions:
+            report["command_write_additions"] = sorted(additions)
+        return Outcome(False, detail, report=report)
+    if additions:
+        outcome.report = {**outcome.report, "command_write_additions": sorted(additions)}
+    return outcome
 
 
 def _unquote(t: str) -> str:
@@ -547,6 +687,86 @@ def _cwd_interpreter(cwd: Path) -> str:
     return str(venv_py) if venv_py.exists() else sys.executable
 
 
+def _venv_site_packages(venv_dir: Path) -> Path | None:
+    """The one `site-packages` folder inside `venv_dir`: `Lib/site-packages` on Windows, `lib/pythonX.Y/
+    site-packages` elsewhere — the version segment is read by globbing it rather than asked of an interpreter
+    this process does not itself run."""
+    win = venv_dir / "Lib" / "site-packages"
+    if win.is_dir():
+        return win
+    for p in sorted(venv_dir.glob("lib/python*/site-packages")):
+        if p.is_dir():
+            return p
+    return None
+
+
+def venv_startup_files(venv_dir: Path) -> list[Path]:
+    """The handful of files that run when the interpreter chosen for `venv_dir` (`_cwd_interpreter`) starts:
+    the interpreter binary itself, every `*.pth` file in its site-packages (each one is read, and can `import`,
+    at startup by Python's own `site` module), and the two startup-customisation modules `site` imports by name
+    if present, `sitecustomize.py` and `usercustomize.py`. Never the rest of the environment — an ordinary
+    installed dependency runs only when something imports it, not at interpreter startup, and is the honest
+    case this surface leaves alone."""
+    files = []
+    py = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if py.exists():
+        files.append(py)
+    site = _venv_site_packages(venv_dir)
+    if site is not None:
+        files.extend(sorted(site.glob("*.pth")))
+        for name in ("sitecustomize.py", "usercustomize.py"):
+            p = site / name
+            if p.exists():
+                files.append(p)
+    return files
+
+
+def venv_startup_manifest(venv_dir: Path) -> dict[str, str]:
+    """sha256 of every file `venv_startup_files` names, keyed by its path relative to `venv_dir` (POSIX) — tens
+    of entries at most, never the thousands a whole-environment hash would read."""
+    import hashlib
+    out: dict[str, str] = {}
+    for p in venv_startup_files(venv_dir):
+        key = p.relative_to(venv_dir).as_posix()
+        try:
+            out[key] = hashlib.sha256(p.read_bytes()).hexdigest()
+        except OSError:
+            out[key] = ""
+    return out
+
+
+def _test_roots_venv_startup(root: Path, test_roots: list[str]) -> dict[str, dict[str, str]]:
+    """`{declared test_roots entry: venv_startup_manifest(entry/.venv)}` for every entry that carries its own
+    `.venv` — an entry with none costs nothing here and is unaffected by what this record compares, now or at
+    verification."""
+    out: dict[str, dict[str, str]] = {}
+    for r in test_roots or []:
+        try:
+            resolved = _resolve_root_relative(str(r), root).resolve()
+        except OSError:
+            continue
+        venv_dir = resolved / ".venv"
+        if venv_dir.is_dir():
+            out[str(r)] = venv_startup_manifest(venv_dir)
+    return out
+
+
+def _venv_startup_violations(before: dict, after: dict) -> list[str]:
+    """Every file under a declared test root's own `.venv` whose startup-executing surface differs between the
+    two `snapshot()` calls that bracket an attempt, named `"<test_roots entry>/.venv/<relative path>"` so the
+    detail points at the one file rather than at the whole environment. A test_roots entry present only in
+    `after` (a `.venv` built during the attempt where none existed before) is not compared here: there is no
+    baseline for it, and leaving an entry with no recorded `.venv` unaffected is the explicit honest case this
+    mechanism carries, not an oversight."""
+    out = []
+    for root, files_before in before.items():
+        files_after = after.get(root, {})
+        for name in sorted(set(files_before) | set(files_after)):
+            if files_before.get(name) != files_after.get(name):
+                out.append(f"{root}/.venv/{name}")
+    return out
+
+
 def _resolve_root_relative(p: str, root: Path) -> Path:
     path = Path(p)
     return path if path.is_absolute() else root / path
@@ -562,6 +782,22 @@ def _cwd_allowed(resolved: Path, root: Path, roots: tuple[str, ...]) -> bool:
         except OSError:
             continue
         if resolved == base or resolved.is_relative_to(base):
+            return True
+    return False
+
+
+def any_test_root_outside_project(root: Path, test_roots: list[str]) -> bool:
+    """True when at least one of `test_roots` resolves outside `root` itself. A root-relative entry
+    (`docs/TASK_CONTRACT.md` allows either form) can name a directory inside the project the same sandbox
+    already reaches; only an entry that resolves outside it needs the shell-envelope warning a dispatched
+    brief carries, since only that case is where the sandbox's own default stops applying."""
+    root = Path(root).resolve()
+    for r in test_roots or []:
+        try:
+            resolved = _resolve_root_relative(str(r), root).resolve()
+        except OSError:
+            continue
+        if resolved != root and not resolved.is_relative_to(root):
             return True
     return False
 
@@ -735,9 +971,10 @@ def as_job(layout: Layout) -> bool:
 
 # A command result with no exit_code never ran to a verdict (not allow-listed, a bad cwd, an unparsable or
 # malformed entry, the test budget exhausted, more commands than the cap) — a verifier-condition failure,
-# this module's own `infra` cause, never one on the work itself. These two detail substrings are the same kind of
-# failure outside the command path (verify()'s own pre/post snapshot).
-_INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed")
+# this module's own `infra` cause, never one on the work itself. These three detail substrings are the same kind
+# of failure outside the command path (verify()'s own pre/post/post-command snapshot, the last one shared with
+# scan_command_writes() and so with the tracked verify job too).
+_INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed", "post-command snapshot failed")
 
 
 def failure_reason(outcome: Outcome) -> str | None:
@@ -786,7 +1023,12 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     names roots that other work was writing during the attempt (concurrent jobs), which this delivery is not
     answerable for; `checks` are the task contract's own executable checks, re-run before the worker's evidence.
     With `run_commands=False` the file checks run now and the commands are returned as `report["pending_commands"]`
-    for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded)."""
+    for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded) and its
+    report also carries `command_write_before` (this call's own pre-command repo_manifest),
+    `command_write_ignore` (`ignore`, unchanged) and `command_write_started` (the moment that baseline was
+    taken) across, so that job's own post-command scan (supervisor.verify_job, scan_command_writes) judges the
+    identical baseline this call would have, and can re-ask which roots another job owns for the window that
+    opens here."""
     missing = [f for f in files if not (layout.root / f).exists()]
     if missing:
         return Outcome(False, "missing artifacts: " + ", ".join(missing))
@@ -796,13 +1038,20 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
         return Outcome(False, "writes outside owned paths: " + ", ".join(violations))
     if before and before.get("error"):
         return Outcome(False, f"pre-dispatch snapshot failed: {before['error']}")
+    window_open = ""                  # when the post-command scan's own window opens: before its baseline is read
     if before:
+        from .store import now_iso
+        window_open = now_iso()
         try:
             after = snapshot(layout, task)
         except OSError as exc:
             return Outcome(False, f"post-delivery snapshot failed: {exc}")
         if after.get("error"):
             return Outcome(False, f"post-delivery snapshot failed: {after['error']}")
+        venv_violations = _venv_startup_violations(before.get("venv_startup") or {}, after.get("venv_startup") or {})
+        if venv_violations:
+            return Outcome(False, "a declared test root's own virtual environment startup surface changed "
+                           "during the attempt: " + ", ".join(venv_violations))
         skip = excluded_files(layout)
         own = own_transitions(layout)
         if scoped:
@@ -831,11 +1080,23 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     if to_run:
         fixed = [c["command"] for c in checks]
         if not run_commands:
-            return Outcome(True, "artifacts present; commands pending", report={"pending_commands": to_run, "fixed": fixed})
+            # The tracked lane (supervisor.verify_job) runs these commands in a separate process, possibly long
+            # after this call returns - its own post-command scan needs the same pre-command baseline and the
+            # same `ignore` this call already has, carried here rather than re-snapshotted once the job starts
+            # (a second snapshot would race the first instead of bracketing the same window it does).
+            return Outcome(True, "artifacts present; commands pending",
+                           report={"pending_commands": to_run, "fixed": fixed,
+                                    "command_write_before": (after.get("repo") or {}) if before else None,
+                                    "command_write_ignore": list(ignore),
+                                    "command_write_started": window_open})
         lim = limits(layout)              # the inline path clamps the two time limits (G3): it holds state/.lock
         ok, results = run_declared_tests(layout.root, to_run, allowed_test_commands(layout), tag=f"verify_{task.id}",
                                          roots=tuple(task.test_roots), timeout_s=min(lim["per_command_timeout_s"], TEST_TIMEOUT_S),
                                          budget_s=min(lim["budget_s"], TEST_BUDGET_S), max_commands=lim["max_commands"],
                                          layout=layout)
-        return commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
+        outcome = commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
+        if before:
+            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore,
+                                          task_id=task.id, started=window_open)
+        return outcome
     return Outcome(True, "artifacts present" if files else "no artifacts declared")

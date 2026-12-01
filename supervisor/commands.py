@@ -569,7 +569,7 @@ def _loop_control(layout, payload, actor):
     if decision == "RELOAD":                       # the loop comes back with the decision it had (1.13.0)
         doc = runtime.read(layout)
         before = doc.get("decision")
-        if before == "RELOAD":                     # one still pending: keep the decision it saved (review R1)
+        if before == "RELOAD":                     # one still pending: keep the decision it saved
             before = doc.get("after_reload")
         extra["after_reload"] = before if before in ("PAUSE", "DRAIN") else "RUN"
     runtime.set_decision(layout, decision, actor, **extra)
@@ -626,7 +626,7 @@ def apply_all(layout: Layout, actor_override: str | None = None) -> list[dict]:
                 p.unlink(missing_ok=True)
             continue
         if p.is_dir():
-            # A directory named like a command file (F8): there are no bytes to quarantine and nothing here
+            # A directory named like a command file: there are no bytes to quarantine and nothing here
             # to apply, so report it once, the same as any other rejected envelope, and leave it in place —
             # unlink() raises on a directory (PermissionError on Windows, IsADirectoryError on POSIX), which
             # must not be the thing that stops every command queued behind it.
@@ -647,7 +647,7 @@ def apply_all(layout: Layout, actor_override: str | None = None) -> list[dict]:
             # The envelope itself is rejected, not one handler's work inside it: quarantine the file with
             # its bytes intact, so the owner can see what a plugin or a hand-edit actually wrote, and move on —
             # one bad file must not stop every command queued behind it, loop.pause among them. `raw` is read as
-            # bytes before any UTF-8 decode is attempted (F9), so a file that is not valid UTF-8 is quarantined
+            # bytes before any UTF-8 decode is attempted, so a file that is not valid UTF-8 is quarantined
             # too, not only one whose bytes decode but fail to parse as JSON.
             if raw is not None:
                 quarantine_dir.mkdir(parents=True, exist_ok=True)

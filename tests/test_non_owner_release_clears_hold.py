@@ -2,12 +2,12 @@
 set-status` defaults `actor="cli"`, and `tasks.py:476` keyed the release of `held` on `actor.startswith("owner")`
 - so a held task moved to READY from the CLI (or any other manual, non-owner-prefixed actor) read READY with
 `held` still set, and the next automatic requeue for it would be declined at `diagnosis.py:384` for a Hold
-nobody holds. The same half-state F11 leaves, reachable from the owner's own CLI.
+nobody holds. The same half-state is reachable from the owner's own CLI.
 
 `held` is now released on any move off BLOCKED by an actor that is not one of the loop's own automatic writers
 (`AUTOMATIC_ACTORS = {"loop", "escalation"}`, `tasks.py`) - a question of which actors may decide to release a
 Hold, not a name-prefix guess at "the owner". The automatic actors themselves are kept off a held task's move at
-all by the gate and `_ensure_in_progress` (F11) and by `diagnosis.ingest`'s own decline (F9); this clause is a
+all by the gate and `_ensure_in_progress` and by `diagnosis.ingest`'s own decline; this clause is a
 second, independent guard that they may never release one even if some future automatic write reached it."""
 from supervisor import tasks
 from supervisor.models.task import TaskStatus
@@ -46,7 +46,7 @@ def test_the_real_cli_command_route_also_clears_the_hold(layout):
 
 
 def test_the_owners_own_release_still_clears_the_hold(layout):
-    """Unchanged control (F9): the owner's own actors still release a Hold they set."""
+    """Unchanged control: the owner's own actors still release a Hold they set."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     tasks.hold(layout, "T", "owner-ui", "held by owner")
@@ -60,8 +60,8 @@ def test_the_owners_own_release_still_clears_the_hold(layout):
 
 def test_an_automatic_actor_cannot_release_a_hold_by_moving_off_blocked(layout):
     """Unchanged control: the loop's own automatic actor must never release a Hold it did not set, even on a
-    direct `set_status` call (F11 already keeps the loop from reaching a held task's move in practice; this is
-    the release clause's own independent guard, not a repeat of F11's gate)."""
+    direct `set_status` call (the gate already keeps the loop from reaching a held task's move in practice; this is
+    the release clause's own independent guard, not a repeat of the gate's refusal)."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     tasks.hold(layout, "T", "owner-ui", "held by owner")

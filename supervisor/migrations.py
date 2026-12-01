@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import shutil
+import time
 import tomllib
 from pathlib import Path
 from typing import Any, Callable
@@ -37,6 +38,26 @@ LEGACY_ALLOWED_RESPONSES = {"MORE_LIKE": "REDO", "REGENERATE": "REDO"}
 
 class MigrationError(RuntimeError):
     """The project cannot be migrated as it stands (no or malformed project.yaml); the message says what to do."""
+
+
+RENAME_RETRY_S = 0.5
+
+
+def _rename_retrying(layout: Layout, old: Path, new: Path) -> None:
+    """Windows can refuse a rename with `PermissionError` right after the target directory that made way for it
+    is removed, because the OS has not yet let go of its handle; retry inside a short, bounded window rather than
+    failing the whole migration on what is almost always a transient refusal."""
+    deadline = time.monotonic() + RENAME_RETRY_S
+    while True:
+        try:
+            old.rename(new)
+            return
+        except PermissionError as exc:
+            if time.monotonic() >= deadline:
+                raise MigrationError(f"{old.relative_to(layout.root).as_posix()}: the operating system still holds "
+                                     f"this folder after {RENAME_RETRY_S}s ({exc}); close whatever has it open, "
+                                     f"then run `supervisor migrate` again") from exc
+            time.sleep(0.05)
 
 
 def _routing_limits_rename(layout: Layout, dry_run: bool) -> list[str]:
@@ -578,7 +599,7 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
         if move:
             if new.is_dir():
                 new.rmdir()                                  # an empty plugins/ (nothing in it to merge)
-            old.rename(new)
+            _rename_retrying(layout, old, new)
         for rel, _text, changed in manifests:
             path = new / rel
             store.rewrite_text(path, changed)

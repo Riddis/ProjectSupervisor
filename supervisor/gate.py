@@ -12,7 +12,7 @@ together; reviews (read-only lane) and chat turns own nothing and are never bloc
 from __future__ import annotations
 
 from . import capacity, gates as gates_mod, leases, routing_config, runtime, tasks as tasks_mod
-from ._vendor.contract import CapacityDeferred, overlaps
+from ._vendor.contract import overlaps
 from .adapters import REGISTRY
 from .models.task import EXCLUSIVE, TERMINAL, Task
 from .paths import Layout
@@ -56,7 +56,7 @@ def holds_resource(layout: Layout, task: Task | None, adapter_name: str, kind: s
 
 
 def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: str) -> str | None:
-    """None when this job's resource work may launch now as far as the machine-wide lease (R4)
+    """None when this job's resource work may launch now as far as the machine-wide lease
     it would take is concerned; else who holds it. The lease itself is `leases.lease_name_for`'s own
     two-case choice between the slot's `"gpu"` and a claim's own configured name — this peek composes the same two
     facts dispatch will later write onto the record (`holds_resource`, `needs.claim_for`), so the peek and the
@@ -64,8 +64,8 @@ def lease_blocked(layout: Layout, task: Task | None, adapter_name: str, kind: st
     peek (`supervisor.leases.holder_label`): the loop takes the lease for real only right before `submit()`
     (`Supervisor.launch`), so a record this refuses stays PREPARED and is retried, exactly as every other gate
     refusal is. This peek is also the only place a loop ever learns another project holds the lease — launch()
-    never reaches acquire() when this refuses — so it is also where the loop must record its own wait (R4's
-    fairness clause, F2): a live foreign holder makes this project's `release_requested_by` its own, through
+    never reaches acquire() when this refuses — so it is also where the loop must record its own wait, by the same
+    fairness clause the lease enforces on every renewal: a live foreign holder makes this project's `release_requested_by` its own, through
     `leases._record_waiting_from_peek()`, so the holder's own processes (its server watchdog) see it and can yield
     early instead of only ever being started on top of."""
     from . import needs as needs_mod
@@ -272,14 +272,18 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
           extra_paths: list[tuple[str, str]] = (), extra_agent: int = 0, extra_gpu: int = 0,
           extra_claims: list[tuple[str, str]] = (),
           decision: str | None = None, tasks: dict[str, Task] | None = None, role: str | None = None) -> str | None:
-    """None when the job may launch now, else the reason it may not. `running` are the job records that count as
+    """None when the job may launch now, else the reason it may not. Raises `CapacityDeferred` (never returns a
+    string for it) when the engine's measured capacity is what holds the job: `exc.reset_epoch` is the one datum
+    that bounds the hold, and a caller that persists a "capacity: ..." reason onto a record must carry that epoch
+    along with it, so whatever later asks whether the hold is still worth exempting from a stall can bound it
+    too, rather than reading a flattened string with no expiry. `running` are the job records that count as
     busy (callers choose: all open records when planning, only SUBMITTED/RUNNING when launching a PREPARED one);
     `extra_*` let the scheduler account for picks made earlier in the same plan -- `extra_claims` is `[(task_id,
     claim), ...]`, the same shape `extra_paths` already uses, so `scheduler.plan()` can never admit two claimants
     of one name in the same tick. `role` is the agent role the job
     runs as (a review's reviewer role, say); for a delivery it defaults to the task's owner role. A role configured
     `active: false` is refused here, so a record queued before the owner disabled the role never launches either.
-    A `delivery` whose task is `held` is refused here too (F11), whatever queued it or which lane it is on.
+    A `delivery` whose task is `held` is refused here too, whatever queued it or which lane it is on.
     A job of any kind whose task already reached a terminal status (COMPLETE, CANCELLED) is refused outright:
     `tasks.set_status` retires every job it knows about in the same breath as the move, so reaching
     this refusal at all means a record it missed, or one dispatched in the gap before that write landed.
@@ -296,9 +300,9 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
         # before the stop; PAUSE and STOP still hold it
         return f"decision is {decision}"
     if kind == "delivery" and task is not None and task.held:
-        # F11: a continuation PREPARED before or during a Hold (requeue() queues it either way, crash-safe) is
-        # never launched while `held` is set - the owner's one explicit stop control, durable on the task itself
-        # (F9), not undone by the loop's own launch the way `_ensure_in_progress` used to. A diagnosis still runs
+        # A continuation PREPARED before or during a Hold (requeue() queues it either way, crash-safe) is
+        # never launched while `held` is set - the owner's one explicit stop control, durable on the task itself,
+        # not undone by the loop's own launch the way `_ensure_in_progress` used to. A diagnosis still runs
         # against a held task (it is how the owner hears the requeue it proposes was declined, diagnosis.py's own
         # `held` read); only the delivery/continuation lane is refused here.
         note = f" ({task.held['note']})" if task.held.get("note") else ""
@@ -331,10 +335,7 @@ def check(layout: Layout, task: Task | None, adapter_name: str, kind: str, runni
         return f"adapter {adapter_name} not registered"
     engine = getattr(ad, "engine", None)
     if engine:
-        try:
-            capacity.require(layout, engine)
-        except CapacityDeferred as exc:
-            return f"capacity: {exc}"
+        capacity.require(layout, engine)                 # CapacityDeferred propagates: see the docstring
     lim = limits(layout)
     gpu_busy = sum(1 for r in running if r.get("gpu")) + extra_gpu
     agent_busy = sum(1 for r in running if r.get("adapter") in MODEL_LANES) + extra_agent

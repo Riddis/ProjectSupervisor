@@ -1,6 +1,6 @@
 """An owner's Hold must survive every automatic path that moves a task.
 
-F9's durable `held` field (`models/task.py:160`) was read by only two of the automatic paths that move a task -
+The durable `held` field (`models/task.py:160`) was read by only two of the automatic paths that move a task -
 `diagnosis.ingest`'s requeue branch and `loop._repair_capped_escalation` - so the loop's own continuation launch
 still reversed a Hold. `Supervisor.requeue` (`loop.py:151-208`) queued a continuation for any DEFERRED delivery
 without reading `held` at all; `launch()` ran `_ensure_in_progress` (`loop.py:239-242`) BEFORE `gate.check` ever
@@ -18,8 +18,8 @@ longer saw an owner's stop there and wrongly escalated the task to the owner aft
 
 Fix: `_ensure_in_progress` never moves a held task (whatever its status), and `gate.check` refuses a `delivery`
 launch while `held` is set - leaving the continuation PREPARED, retried every `reconcile()` like any other
-refused record, same as before any Hold. `requeue()` still queues the continuation either way (crash-safe, F3
-unchanged) but now reads `held` to say, in the note the owner reads, that the record will not launch until they
+refused record, same as before any Hold. `requeue()` still queues the continuation either way (unchanged,
+crash-safe) but now reads `held` to say, in the note the owner reads, that the record will not launch until they
 release it - so the task is never silently stranded. Because the task then never leaves BLOCKED, the owner's own
 Hold history entry is never overwritten, and `sweep_stalled` correctly leaves it alone."""
 import time
@@ -34,7 +34,7 @@ from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 from tests.test_exception_route_and_checkpoints import diag_records, fake_claude  # noqa: F401
-from tests.test_f9_owner_hold_identity import _answer, _hold
+from tests.test_owner_hold_identity import _answer, _hold
 
 
 def _notes(layout, tid):
@@ -63,7 +63,7 @@ def test_gate_refuses_a_delivery_launch_while_the_task_is_held(layout):
 
 def test_gate_does_not_refuse_a_diagnosis_launch_while_the_task_is_held(layout):
     """A manager diagnosis still runs against a held task - it is how the owner hears a proposed requeue was
-    declined (diagnosis.py's own `held` read, F9). Only the delivery/continuation lane is refused here."""
+    declined (diagnosis.py's own `held` read). Only the delivery/continuation lane is refused here."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     tasks.hold(layout, "T", "owner-ui", "held by owner")
@@ -121,7 +121,7 @@ def test_an_unheld_prepared_continuation_still_launches(layout):
 
 
 def test_requeue_still_queues_a_held_tasks_continuation_but_says_so_in_a_note(layout):
-    """`requeue()` stays crash-safe either way (F3): it still queues the continuation record (so a later release
+    """`requeue()` stays crash-safe either way: it still queues the continuation record (so a later release
     needs no extra repair), but a held task must not be silently stranded - the note the owner reads must say the
     record is held and will not launch until they release it."""
     make_task(layout, "T")
@@ -134,7 +134,7 @@ def test_requeue_still_queues_a_held_tasks_continuation_but_says_so_in_a_note(la
     sup.requeue(rec, Result(status="DEFERRED", reset_epoch=time.time()), "capacity limit")
 
     cont = [r for r in jobs.for_task(layout, "T") if r["phase"] == "PREPARED"]
-    assert len(cont) == 1                                     # still queued, crash-safe (F3 unchanged)
+    assert len(cont) == 1                                     # still queued, crash-safe (unchanged)
     notes = _notes(layout, "T")
     assert notes and "held" in notes[-1].lower() and "release" in notes[-1].lower()
 
@@ -144,7 +144,7 @@ def test_requeue_still_queues_a_held_tasks_continuation_but_says_so_in_a_note(la
 
 @pytest.mark.usefixtures("fake_claude")
 def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_started(layout):
-    """Production port of round 5's `held_then_launch` probe: the owner Holds an IN_PROGRESS task through the
+    """Production port of the `held_then_launch` probe: the owner Holds an IN_PROGRESS task through the
     real `/hold` route while its delivery is RUNNING; the delivery reports a capacity DEFERRED through production
     `requeue()`; the continuation's deferral window resets and production `launch()` runs it; the chain then
     exhausts its continuation budget and the manager answers requeue; `sweep_stalled` runs after the grace period.
@@ -177,7 +177,7 @@ def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_
     assert task.history[-1]["to"] == "BLOCKED" and task.history[-1]["by"] == "owner-ui"
 
     # the stale deferral meets the continuation cap: force the parked record through as the probe does, to prove
-    # the manager's own already-correct Hold read (F9) and the stall sweep both still behave once it does
+    # the manager's own already-correct Hold read and the stall sweep both still behave once it does
     rec = jobs.read(layout, cont[0]["attempt_id"])
     jobs.set_phase(layout, rec["attempt_id"], "RUNNING")
     for _ in range(sup.MAX_CONTINUATIONS):
@@ -188,9 +188,9 @@ def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_
     assert task.history[-1]["to"] == "BLOCKED" and task.history[-1]["by"] == "owner-ui"   # the Hold entry, still
 
     manager_diags = [r for r in diag_records(layout, "T") if r.get("diag_level") == "manager"]
-    assert len(manager_diags) == 1                            # the cap's own dispatch-regardless control (F9)
+    assert len(manager_diags) == 1                            # the cap's own dispatch-regardless control
     out = diagnosis.ingest(sup, manager_diags[0], _answer("requeue"))
-    assert out["action"] == "held"                            # declined, not granted (F9, unchanged)
+    assert out["action"] == "held"                            # declined, not granted (unchanged)
     task = tasks.load(layout, "T")
     assert task.status == TaskStatus.BLOCKED and task.held is not None
 
@@ -204,7 +204,7 @@ def test_held_then_launch_leaves_the_task_blocked_and_held_with_no_continuation_
 @pytest.mark.usefixtures("fake_claude")
 def test_an_unheld_recovery_window_is_unaffected(layout):
     """The unheld control for the same shape of chain: an ordinary (never held) capacity-exhaustion chain still
-    caps, dispatches a manager and reaches READY exactly as F6/F9 left it."""
+    caps, dispatches a manager and reaches READY exactly as the production path already leaves it."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     sup = Supervisor(layout, sleep_s=0)

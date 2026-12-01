@@ -179,7 +179,7 @@ def test_result_kinds_within_the_list_is_silent(tmp_path):
 
 def test_result_kinds_empty_list_is_not_checked_for_a_human_role(tmp_path):
     """The shipped template's `owner: {adapter: human, result_kinds: []}` idiom: a human-gate task never
-    produces a result document, so an empty list must mean "not checked", not "may produce nothing" (R26-01)."""
+    produces a result document, so an empty list must mean "not checked", not "may produce nothing"."""
     lay = testing.project(tmp_path)
     _write_routing(lay, {"roles": {"owner": {"adapter": "human", "active": True, "result_kinds": []}}})
     make_task(lay, "T1", owner_role="owner")
@@ -200,7 +200,7 @@ def test_result_kinds_empty_list_is_not_checked_for_a_non_document_job_kind(tmp_
 
 
 # ------------------------------------------------------------------ roles.<role>.result_kinds on the plan path:
-# a warning everywhere else becomes RF-18 there, same as any other contract_warnings line (R26-02) -- and an
+# a warning everywhere else becomes RF-18 there, same as any other contract_warnings line -- and an
 # empty list, now "not checked", never turns into that refusal either
 
 def test_result_kinds_violation_is_rf18_on_a_plan_create_task(tmp_path):

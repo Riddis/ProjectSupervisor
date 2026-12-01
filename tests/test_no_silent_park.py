@@ -1,13 +1,15 @@
 """an owner answer that is not one of a decision item's three keywords (REQUEUE/CANCEL/DEFER) must not park
 the task with nothing watching it; an idle alert must name every non-terminal task waiting, not only three
-statuses, and must not fire for a task the owner is deliberately holding; a review that cannot be dispatched for
-capacity must leave a reason behind, not fail silently."""
+statuses, and must not fire for a task the owner is deliberately holding or for one whose dispatch is merely
+waiting on capacity; an open idle alert must close itself once the set it named moves, and a later idle period
+must still be able to raise its own; a review that cannot be dispatched for capacity must leave a reason behind,
+not fail silently."""
 import json
 import time
 
 import pytest
 
-from supervisor import inbox, review, tasks
+from supervisor import inbox, jobs, review, tasks
 from supervisor._vendor.contract import CapacityDeferred
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
@@ -127,6 +129,72 @@ def test_idle_alert_is_not_raised_for_an_owner_hold_alone(layout):
         assert sup.alert_if_idle(now=now + bump) is None, (
             "a task the owner is holding must never raise the idle alert by itself"
         )
+
+
+# ---- scenario 2b: a capacity-deferred dispatch is not idle, and an open alert withdraws when its subject moves
+
+
+def test_idle_alert_is_not_raised_for_a_capacity_held_dispatch(layout):
+    """A job record the launch gate itself is holding for lack of capacity will resume on its own once the
+    window resets; that is a deferred dispatch, not a stall, and must never be read as idle while the reset it
+    names is still ahead -- the exact shape of the bug this guards: fired 20 minutes into a 29-minute hold."""
+    _in_status(layout, "A", "IN_PROGRESS")
+    jobs.prepare(layout, "A", "A.a1", "claude_cli", {})
+    now = time.time()
+    jobs.set_phase(layout, "A.a1", "PREPARED", held="capacity: no capacity available until later",
+                   held_reset_epoch=now + 29 * 60)
+
+    sup = Supervisor(layout, sleep_s=0)
+    for bump in (0, 60, 20 * 60):
+        assert sup.alert_if_idle(now=now + bump) is None, (
+            "a dispatch deferred for capacity must never raise the idle alert while its own named reset is "
+            "still ahead"
+        )
+
+
+def test_capacity_hold_past_its_named_reset_alerts_once(layout):
+    """A capacity hold with no expiry would make a real stall permanently invisible: once the reset it named
+    has passed (plus the stall grace) and the record is still held, it is a stall again, exactly as any other
+    held reason already is, and the idle alert -- its only other watcher -- becomes eligible once more."""
+    _in_status(layout, "A", "IN_PROGRESS")
+    jobs.prepare(layout, "A", "A.a1", "claude_cli", {})
+    now = time.time()
+    jobs.set_phase(layout, "A.a1", "PREPARED", held="capacity: no capacity available until later",
+                   held_reset_epoch=now - 2 * 3600)                # named reset already long past
+
+    sup = Supervisor(layout, sleep_s=0)
+    grace = sup._stall_grace()
+    assert sup.alert_if_idle(now=now) is None                      # idle clock starts: the hold no longer exempts it
+    item = sup.alert_if_idle(now=now + 2 * grace)
+    assert item is not None, "a capacity hold whose named reset has passed must alert, the same as any stall"
+    assert sup.alert_if_idle(now=now + 2 * grace + 1) is None, "the same stuck set raises exactly one alert"
+
+
+def test_open_idle_alert_closes_when_a_named_task_moves_and_a_later_one_can_still_open(layout):
+    _in_status(layout, "A", "WAITING_FOR_REVIEW")
+    _in_status(layout, "B", "WAITING_FOR_REVIEW")
+    sup = Supervisor(layout, sleep_s=0)
+    now = time.time()
+    assert sup.alert_if_idle(now=now) is None                              # idle clock starts
+    first = sup.alert_if_idle(now=now + 3600)
+    assert first is not None
+    assert inbox.load(layout, first["id"])["status"] == "open"
+
+    tasks.set_status(layout, "A", "COMPLETE", actor="owner", note="done", force=True)   # a named task moved
+    assert sup.alert_if_idle(now=now + 3660) is None
+    assert inbox.load(layout, first["id"])["status"] != "open", (
+        "an alert whose subject moved must withdraw itself, not sit open forever"
+    )
+    assert events(layout, "idle_alert_closed"), "the withdrawal must be logged"
+
+    # B alone is still stuck: a fresh idle period, after its own grace, may raise its own alert again —
+    # the first one being closed must never hold the alert shut for good.
+    base = now + 3660
+    assert sup.alert_if_idle(now=base) is None
+    second = sup.alert_if_idle(now=base + 3600)
+    assert second is not None and second["id"] != first["id"], (
+        "a second idle period, once the first alert is closed, must be able to raise a new one"
+    )
 
 
 # ---- scenario 3: a review deferred for capacity must leave a logged, visible reason

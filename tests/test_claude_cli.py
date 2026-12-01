@@ -79,12 +79,12 @@ def test_command_tolerates_a_stale_string_write_scope_from_a_pre_fix_job_record(
     """a job record PREPARED before the list-form fix landed (and relaunched after it, e.g. a
     crash-recovery continuation) still carries write_scope as a single string on disk. command() used to iterate
     it character by character, silently stripping all write capability from the recovered attempt."""
-    make_task(layout, "R2", reviewer=())
+    make_task(layout, "r2", reviewer=())
     def fn(doc):
         doc["job"] = {"adapter": "claude_cli", "role": "code_review", "write_scope": "run_dir", "tools": "reviewer"}
-    tasks._update(layout, "R2", fn)
+    tasks._update(layout, "r2", fn)
     ad = REGISTRY["claude_cli"]
-    spec = ad.prepare(layout, tasks.load(layout, "R2"), "R2.a1")
+    spec = ad.prepare(layout, tasks.load(layout, "r2"), "r2.a1")
     spec["write_scope"] = spec["write_scope"][0]              # simulate the pre-fix persisted shape
     argv = ad.command(spec)
     allow = argv[argv.index("--allowedTools") + 1:]
@@ -272,3 +272,14 @@ def test_followup_quotes_the_contract_error_so_the_model_fixes_only_that(layout)
     run_dir = layout.runs / "C" / "C.a1.s1"
     ask = (run_dir / "followup_prompt.md").read_text(encoding="utf-8")
     assert "The supervisor could not accept it:" in ask and "keep your verdict and findings" in ask
+
+
+def test_followup_tells_a_still_waiting_worker_nothing_will_notify_it(layout):
+    """A turn that ends waiting for a background notification never gets one here, so the one resume it is given
+    has to say so plainly and ask for the state as it actually stands, not just repeat the schema complaint."""
+    ctask(layout, mode="nojson")
+    run_until_done(layout, "C")
+    run_dir = layout.runs / "C" / "C.a1.s1"
+    ask = (run_dir / "followup_prompt.md").read_text(encoding="utf-8")
+    assert "No notification will ever arrive" in ask
+    assert "state as it stands now" in ask

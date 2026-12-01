@@ -111,13 +111,13 @@ def test_a_rebuilt_fallback_review_keeps_the_fallback_s_keys_and_note(layout, mo
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# An earlier review's finding F2, the revision round: a FLAG-LESS fallback block's own continuation
+# A FLAG-LESS fallback block's own continuation
 # must keep the fallback's model/effort too, with `same_vendor` recorded False (not absent). The first fix for it
 # only closed the gate at first dispatch (`dispatch_delivery()`); `fallback_overrides()` still keyed on
 # `rec.get("same_vendor")` truthy, so a flag-less fallback's own continuation (requeue(), repair_continuations())
 # silently dropped the fallback's model/effort and re-dispatched on the fallback LANE with the role profile's OWN
 # model - for code_review's codex_cli/gpt-6-codex primary with a Claude fallback, `claude_cli --model gpt-6-codex`:
-# exactly the unrunnable combination F2 exists to prevent. These fail at 02c2bc5 (that first fix) and pass once
+# exactly the unrunnable combination this guard exists to prevent. These fail at 02c2bc5 (that first fix) and pass once
 # `fallback_overrides()`'s predicate is "ran on a fallback lane" (`"same_vendor" in rec`) rather than the flag's
 # own truth value, with the note/flag copies at loop.py's three continuation sites following the same shape.
 

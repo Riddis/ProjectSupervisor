@@ -202,7 +202,7 @@ def test_repeated_waiting_passes_record_the_release_request_once_and_do_not_rest
 
 def test_a_restarted_loop_retakes_the_entry_for_its_still_running_gpu_job(tmp_path):
     """launch() writes the lease entry once, with this
-    process's own pid/create_time; F1's renew() refreshes only an entry whose (holder, pid) is this process's, and
+    process's own pid/create_time; renew() refreshes only an entry whose (holder, pid) is this process's, and
     nothing in the loop ever called acquire() for a record it merely re-adopted. So when the loop process that
     launched a RUNNING gpu job is gone — supervisor stop/start, a crash, a runtime move — the entry is pruned as
     dead on the next read even though the job is still running on the cards, and the other project's peek sees
@@ -236,7 +236,7 @@ def test_a_restarted_loop_retakes_the_entry_for_its_still_running_gpu_job(tmp_pa
 
 
 def test_a_refused_retake_is_logged_with_the_holder_it_found_and_leaves_the_record_alone(tmp_path):
-    """F19: a refusal is not passed over in silence. When the restarted loop's renew() finds nothing to refresh
+    """A refusal is not passed over in silence. When the restarted loop's renew() finds nothing to refresh
     and leases._reclaim() is refused because another project's own entry is already live on the cards -- the job
     already lost them to someone else -- the refusal is logged naming that holder, and the refused job's own
     record is left exactly as it was (still RUNNING): the re-take never touches jobs_mod, only the lease file,
@@ -325,7 +325,7 @@ def test_a_retake_leaves_another_projects_pending_release_request_untouched(tmp_
     the cards never stopped, only the bookkeeping entry went stale, so the retake cannot be refused just
     because B is already waiting its turn (the exact shape the reviewer's own probe drives: B's loop is
     refused once, which records its wait, *before* A's restart). B's loop has already recorded its own
-    release_requested_by/_at (F2) while A's entry was still live; when A's restarted loop then re-takes,
+    release_requested_by/_at while A's entry was still live; when A's restarted loop then re-takes,
     leases._reclaim() -- unlike acquire()/_try_take() -- never reads or writes release_requested_by/_at at all,
     only A's own entries list, so B's requester-clearing branch in _try_take() (which only fires for "pending ==
     self._holder, or the window has expired") is never reached by this path to begin with: the fields on disk

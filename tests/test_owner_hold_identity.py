@@ -223,7 +223,7 @@ def test_a_hold_before_the_blocked_write_blocks_the_recovery_replay(layout):
 @pytest.mark.usefixtures("fake_claude")
 def test_a_hold_after_the_blocked_write_blocks_the_recovery_replay(layout):
     """Interrupted after the automatic BLOCKED write, before the manager dispatch. The owner Holds a task the
-    cap event itself already moved to BLOCKED - the exact ambiguity F9 names: before this fix, the Hold left no
+    cap event itself already moved to BLOCKED - the exact ambiguity a held BLOCKED task creates: before this fix, the Hold left no
     durable trace at all (a silent _NoChange) and a fresh reconcile() still replayed the escalation: one new
     manager diagnosis, then READY."""
     make_task(layout, "T")
@@ -334,7 +334,7 @@ def test_an_unheld_blocked_task_still_reaches_ready_through_the_managers_requeue
 @pytest.mark.usefixtures("fake_claude")
 def test_an_unheld_recovery_window_still_reaches_ready(layout):
     """The unheld control for recovery: interrupted after BLOCKED, before dispatch, with no Hold at all - the
-    existing F3/F6 repair still finishes it."""
+    existing crash-recovery repair still finishes it."""
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     sup = Supervisor(layout, sleep_s=0)

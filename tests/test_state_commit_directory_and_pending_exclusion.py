@@ -1,11 +1,11 @@
 """an earlier review. Two state-commit defects the reviewer reproduced:
 
-R1 (P1): a task may deliver a directory (the delivery manifest walks it), and the "not yet accepted" exclusion compared
+A task may deliver a directory (the delivery manifest walks it), and the "not yet accepted" exclusion compared
 exact path strings, so a file inside a delivered directory was committed before the task's acceptance. The exclusion
 now covers everything under a delivered path, whatever form the path is written in (a trailing slash, a backslash,
 `./`, the project root itself), for state records and projections alike.
 
-R2 (P2): a failed commit (a pre-commit hook refusing it, say) left the files it had staged in the index, and every later
+A failed commit (a pre-commit hook refusing it, say) left the files it had staged in the index, and every later
 attempt read them as someone else's staging and skipped. A state commit now builds its commit in a temporary index of
 its own and, once it has committed, sets only its paths in the project's index; when anything fails, the project's
 index is exactly as it was."""

@@ -148,6 +148,12 @@ verification:                       # supervisor/verify.py re-runs declared test
   - python -m unittest
   - ruff check
   # add the project's own test runner (`npm test`, `go test ./...`, `cargo test`) once the setup skill knows it
+  permitted_command_writes: []        # root-relative globs a declared command's own write may still modify or
+                                       # delete at a path that already existed before it ran (e.g. a report file
+                                       # or a coverage file declared outside runs/); fnmatch syntax (`*` and `?`
+                                       # cross a path separator like any other character, so a glob ending `/**`
+                                       # reaches every file under a directory); empty until a project names one -
+                                       # an addition is always allowed regardless of this list
 
 escalation:                         # supervisor/diagnosis.py: when automatic retries stop, one bounded diagnosis job
   diagnosis: true                   # decides requeue (with guidance) / defer (behind a task it names or creates) /

@@ -372,8 +372,8 @@ def test_review_1_11_0_r2_2_a_keyword_only_parameter_a_positional_argument_now_r
     ("def f(x, *, a):\n    pass\n", "def f(x, a):\n    pass\n"),
 ], ids=["no-old-positional-argument", "slot-beyond-every-old-positional-argument"])
 def test_a_keyword_only_parameter_no_old_positional_argument_reaches_may_become_positional(tmp_path, old, new):
-    """The guard for R2-2: when no call valid against the old signature has a positional argument in the new slot,
-    `a=2` still binds alone, and the change is compatible."""
+    """The guard for a keyword-only parameter promoted to positional: when no call valid against the old signature
+    has a positional argument in the new slot, `a=2` still binds alone, and the change is compatible."""
     before = planted(tmp_path, "__all__ = ['f']\n" + old)
     after = planted(tmp_path, "__all__ = ['f']\n" + new)
     assert ac.compare(before, after).breaking == []

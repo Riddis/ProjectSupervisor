@@ -117,6 +117,42 @@ def test_an_empty_plugins_folder_is_replaced_by_the_old_one(tmp_path):
     assert (lay.root / "plugins" / "alpha.py").is_file() and not (lay.root / "extensions").exists()
 
 
+def test_the_folder_rename_retries_a_transient_refusal_and_then_succeeds(tmp_path, monkeypatch):
+    """The OS can refuse the rename once, right after the empty plugins/ it replaces is removed, because its
+    handle has not let go yet; this must not fail the whole migration."""
+    lay = old_project(tmp_path)
+    (lay.root / "plugins").mkdir()
+    real_rename = Path.rename
+    calls = []
+
+    def flaky(self, target):
+        if self.name == "extensions":
+            calls.append(self)
+            if len(calls) == 1:
+                raise PermissionError("[WinError 5] Access is denied")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", flaky)
+    migrations.run(lay)
+    assert (lay.root / "plugins" / "alpha.py").is_file() and not (lay.root / "extensions").exists()
+    assert len(calls) >= 2
+
+
+def test_the_folder_rename_gives_up_with_its_own_error_once_the_bound_passes(tmp_path, monkeypatch):
+    lay = old_project(tmp_path)
+    (lay.root / "plugins").mkdir()
+    real_rename = Path.rename
+
+    def always_denied(self, target):
+        if self.name == "extensions":
+            raise PermissionError("[WinError 5] Access is denied")
+        return real_rename(self, target)
+
+    monkeypatch.setattr(Path, "rename", always_denied)
+    with pytest.raises(migrations.MigrationError, match="still holds this folder"):
+        migrations.run(lay)
+
+
 def test_a_project_without_the_old_names_is_left_alone(tmp_path):
     lay = testing.project(tmp_path / "p", name="Demo", routing={"plugins": {}})
     notes = migrations.run(lay, dry_run=True)
@@ -255,7 +291,7 @@ def test_f1_a_key_named_extensions_outside_requires_is_left_as_it_is(tmp_path):
     assert (lay.root / "plugins" / "alpha.toml").read_bytes() == F1_STRAY_EXPECTED.encode()
 
 
-# the field-scoped rewrite that closed F1 narrowed what it recognized along with what it
+# the field-scoped rewrite above narrowed what it recognized along with what it
 # touched. `_inline_pairs`'s value span kept its trailing whitespace, so `_rewrite_inline` read that whitespace as
 # the value's last character and left an ordinarily formatted `section` unrenamed (a space before the comma, or
 # `section` listed last); the table-header and section-line patterns accepted only a bare, unquoted, undotted
@@ -309,7 +345,7 @@ def test_a_manifest_that_still_reads_the_old_names_stops_migrate_before_any_writ
     assert snapshot(lay.root) == before
 
 
-# The same class as R3: project.yaml may list a plugin by the old folder's dotted name (`extensions.alpha`, imported
+# The same class of rewrite as above: project.yaml may list a plugin by the old folder's dotted name (`extensions.alpha`, imported
 # with the project folder on the path in 1.13.0). After the move that import fails, and which new name it takes
 # (`alpha` or `plugins.alpha`) changes how the plugin is identified, so migrate refuses it, naming the entry, before
 # anything is written. A dotted name the old folder does not hold is an installed module and is left as it is.
@@ -356,7 +392,7 @@ def test_a_dry_run_of_the_both_keys_manifest_refuses_rather_than_announcing_the_
     assert snapshot(lay.root) == before
 
 
-# The same guard has to hold for a rewrite the F3 case did not name, not just the one manifest form the review
+# The same guard has to hold for a rewrite the case above did not name, not just the one manifest form the review
 # demonstrated: whatever made parseable TOML unparsable, fail closed, and never because the input itself was already
 # unreadable (that TOMLDecodeError is doctor's to report, not this check's — the two are kept distinct).
 def test_a_rewrite_that_breaks_parsing_is_refused_fail_closed():

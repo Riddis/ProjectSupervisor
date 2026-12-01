@@ -53,9 +53,9 @@ def schedule(layout: Layout, actor: str = "loop", grace_s: int = GRACE_S) -> dic
 
 
 def cancel(layout: Layout, actor: str = "owner") -> dict:
-    """Abort a scheduled power-off (no-op when none is pending)."""
-    doc = runtime.read(layout)
-    if not doc.get("shutdown_issued"):
+    """Abort a scheduled power-off (no-op when none is pending — by whether the grace period has actually not
+    yet passed, not by the possibly-stale `shutdown_issued` flag a resume long after it elapsed would still see)."""
+    if pending(layout) is None:
         return {"ok": True, "cancelled": False}
     code, output = run_command(cancel_argv())
     runtime.write(layout, shutdown_issued=False, shutdown_cancelled_by=actor)

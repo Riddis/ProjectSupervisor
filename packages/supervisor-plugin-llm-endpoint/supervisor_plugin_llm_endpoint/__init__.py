@@ -159,7 +159,7 @@ ADAPTER = LlmEndpointAdapter()
 
 def _raise_owner_deferral_item(layout: plugin.Layout, root: str, started: float, elapsed: float,
                                reason: str) -> dict | None:
-    """The owner item R5 requires: readable without the store, naming the project, the lane, how long it has
+    """The owner item this deferral requires: readable without the store, naming the project, the lane, how long it has
     deferred and the adapter's own last reason, plus what the owner can do. Idempotent by the window's own
     start time (`dedup_key`): called every time the budget stays exceeded, it raises nothing past the first.
 
@@ -223,7 +223,7 @@ def check_llm_endpoint(layout: plugin.Layout) -> plugin.Check:
             return plugin.Check("llm_endpoint", False, f"{cfg['base_url']} reachable, but the state file names "
                                 f"pid {pid}, which is not running: the watchdog may have crashed without cleaning up")
         if not _server._process_alive(state.get("watchdog_pid"), state.get("watchdog_create_time")):
-            # F5: the state names a dead watchdog while its server is alive - nothing renews its lease, nothing
+            # The state names a dead watchdog while its server is alive - nothing renews its lease, nothing
             # idle-stops it, and reporting it "healthy" is exactly how it goes unnoticed.
             return plugin.Check("llm_endpoint", False, f"{cfg['base_url']} reachable and its pid {pid} is "
                                 "running, but the state names a dead watchdog while its server is alive: "
@@ -248,7 +248,7 @@ def _start_command(layout: plugin.Layout, payload: dict, actor: str) -> dict:
 
 
 def _stop_command(layout: plugin.Layout, payload: dict, actor: str) -> dict:
-    # F5: a stop request written for a dead watchdog has no reader. When the state names one, this command
+    # A stop request written for a dead watchdog has no reader. When the state names one, this command
     # kills the orphaned server directly instead of touching a file nobody is left to notice.
     orphan_pid = _server.dead_watchdog_with_live_server(str(layout.root))
     if orphan_pid is not None:

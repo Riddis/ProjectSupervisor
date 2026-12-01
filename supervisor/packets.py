@@ -85,13 +85,21 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
              f"`{env['cwd']}`, PATH `{env['path']}`.")
     if task.test_roots:
         example = task.test_roots[0]
-        return ("\n\n**Where your test commands re-run.** Verification re-runs each command you report from "
+        note = ("\n\n**Where your test commands re-run.** Verification re-runs each command you report from "
                 f"`{layout.root}` by default. A command that must run in another directory names it as `cwd` in "
                 "its own entry, and only these are allowed: " + ", ".join(task.test_roots) + ". The interpreter is "
                 "chosen here — that directory's `.venv` if it has one, otherwise the supervisor's own — so what "
                 "you write as the first word of the command does not select it.\n"
                 '`{"command": "python -m pytest tests/test_widget.py", "cwd": ' + json.dumps(example) + ', "exit_code": 0}`'
                 f"\nFor a command with no `cwd` of its own: {pinned}")
+        if verify.any_test_root_outside_project(layout.root, task.test_roots):
+            note += ("\n\n**Shell envelope for this work.** Your own work (not only a declared test) also reaches "
+                      "one of the roots above, outside the project root a session's sandbox defaults to: run one "
+                      "plain command per call there, its own argv, not a string a shell re-parses — no "
+                      "`&&`/`;`/`|` chain, no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` "
+                      "wrapper. Only that bare form is guaranteed to reach a root outside the project; chain steps "
+                      "as separate calls, never as separate clauses of one shell command.")
+        return note
     return (f"\n\nVerification re-runs each command from `{layout.root}` with the supervisor's own interpreter. "
             f"{pinned}")
 
@@ -106,22 +114,33 @@ def _ownership_block(layout: Layout, task: Task) -> str:
 
 GUIDANCE_HEADING = "## Guidance (read before starting; earlier attempts failed or were stopped)"
 REVIEW_GUIDANCE_HEADING = "## Owner guidance for this review"
+DELIVERY_GUIDANCE_HEADING = "## Owner guidance that scoped this delivery"
 
 
 def _guidance_items(task: Task, scope: str, digest: str | None = None) -> list[dict]:
-    """The task's `guidance` entries for one packet kind. A diagnosis requeue (no `scope`) and an owner REQUEUE of a
-    task or a delivery address the next delivery; an owner REQUEUE of a review addresses the review of the digest it
-    was given for (a new delivery makes it moot)."""
+    """The task's LIVE `guidance` entries for one packet kind. A diagnosis requeue (no `scope`) and an owner REQUEUE
+    of a task or a delivery address the next delivery; an owner REQUEUE of a review addresses the review of the digest
+    it was given for (a new delivery makes it moot). An entry a newer owner entry retired
+    (`tasks._supersede_owner_delivery_guidance`) is live for neither packet kind, so the next delivery brief and the
+    review built for the delivery it produces (`_delivery_guidance_for_review`) read one and the same set — a worker
+    is never narrowed by text no reviewer can see, nor a reviewer by text no worker was given.
+
+    The last-three cap bounds only what someone other than the owner wrote. A diagnosis requeue appends after the
+    owner's narrowing, so a cap keyed on recency across both authors would drop the owner's words first; and the
+    owner's own set needs no cap, being bounded by supersession rather than by recency. Document order is kept: the
+    cap removes the oldest of the other entries, it does not reorder what it keeps."""
     out = []
     for g in (task.model_extra or {}).get("guidance") or []:
-        if not isinstance(g, dict) or not str(g.get("text") or "").strip():
+        if not isinstance(g, dict) or not str(g.get("text") or "").strip() or g.get("superseded"):
             continue
         if (g.get("scope") or "delivery") != scope:
             continue
         if scope == "review" and g.get("digest") and g.get("digest") != digest:
             continue
         out.append(g)
-    return out[-3:]
+    others = [i for i, g in enumerate(out) if g.get("by") != "owner"]
+    dropped = set(others[:-3])
+    return [g for i, g in enumerate(out) if i not in dropped]
 
 
 def _format_guidance(items: list[dict]) -> str:
@@ -154,13 +173,42 @@ def worker_prompt(task: Task, job: dict, prompt: str) -> str:
     return prompt if job.get("result_kind", "delivery") in NON_DELIVERY_KINDS else with_guidance(task, prompt)
 
 
+def _delivery_guidance_for_review(task: Task) -> list[dict]:
+    """The owner's own delivery-scope guidance, once `tasks.record_delivery` has stamped it with the digest of
+    the delivery it first produced (it carries no digest at all before then, since that delivery did not exist
+    yet) and as long as nothing has superseded it since. A `REVISE` round on its own supersedes nothing — the
+    worker was still narrowed by this exact text when it produced the next delivery too, so that delivery's
+    review keeps showing it; only a newer owner entry of the same scope (`tasks._supersede_owner_delivery_guidance`)
+    retires it. Never capped: this set is already bounded by how much the owner wrote, not by recency across
+    every digest, so an older entry still live is never the one a cap keyed on recency drops. Diagnosis-authored
+    guidance (same scope, a different `by`) is excluded — it is never stamped with a digest in the first place
+    (`record_delivery`), so it could not reach here even without the explicit check below."""
+    return [g for g in (task.model_extra or {}).get("guidance") or []
+           if isinstance(g, dict) and str(g.get("text") or "").strip()
+           and g.get("by") == "owner" and (g.get("scope") or "delivery") == "delivery"
+           and g.get("digest") and not g.get("superseded")]
+
+
 def review_guidance_block(task: Task, digest: str) -> str:
-    items = _guidance_items(task, "review", digest)
-    if not items:
+    """The owner's own guidance for this review: a `review` REQUEUE of a spent retry budget, and the
+    `delivery`-scoped text that narrowed the task before the delivery now under review was produced. Both are
+    the owner's scope on the work, not a finding either reviewer raised, so neither is folded into the findings
+    vocabulary (`FINDING_CATEGORY_LIST`) below it — each gets its own heading and its own plain instruction."""
+    delivery_items = _delivery_guidance_for_review(task)
+    review_items = _guidance_items(task, "review", digest)
+    if not delivery_items and not review_items:
         return ""
-    return (f"\n\n{REVIEW_GUIDANCE_HEADING}\nThe owner re-queued this review after its retry budget was spent and "
-            "added the instructions below. Apply them when judging the delivery against the contract.\n"
-            + _format_guidance(items))
+    out = ""
+    if delivery_items:
+        out += (f"\n\n{DELIVERY_GUIDANCE_HEADING}\nBefore the delivery under review was produced, the owner "
+               "narrowed this task's scope with the text below. It is the scope of this delivery, not a finding "
+               "either reviewer is raising; judge the delivery against the contract as the owner narrowed it.\n"
+               + _format_guidance(delivery_items))
+    if review_items:
+        out += (f"\n\n{REVIEW_GUIDANCE_HEADING}\nThe owner re-queued this review after its retry budget was spent "
+               "and added the instructions below. Apply them when judging the delivery against the contract.\n"
+               + _format_guidance(review_items))
+    return out
 
 
 def _tests_heading(task: Task) -> str:
@@ -243,6 +291,21 @@ LATER_ROUND_INSTRUCTION = (
     "not reopen a passage neither an earlier round's own findings nor the diff shows has moved — except where "
     "the diff is truncated, empty or absent for a path the change list marks changed: there, open that path "
     "yourself rather than reading the diff's silence as nothing moved.")
+
+
+def round_instruction(round_number: int) -> str:
+    """ROUND_1_INSTRUCTION for the first round, LATER_ROUND_INSTRUCTION for every round after it — the one
+    choice `prior_round_block` makes for a delivery review, pulled out so a round that is not tied to any one
+    task's own delivery digest (a release review's own rounds, over a whole candidate head) can carry the
+    same instruction instead of it staying stranded inside the single-task delivery review path."""
+    return ROUND_1_INSTRUCTION if round_number <= 1 else LATER_ROUND_INSTRUCTION
+
+
+def release_review_round_block(round_number: int) -> str:
+    """The per-round instruction for a release review's own rounds — `round_instruction`'s text, under the same
+    `## Round N` heading `prior_round_block` gives a delivery review, built from a bare round number because a
+    release review has no single task's delivery digest to key off."""
+    return f"\n\n## Round {round_number}\n{round_instruction(round_number)}\n"
 
 
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
@@ -377,7 +440,7 @@ def _finding_line(f: dict, responses: dict | None = None) -> str:
 
 
 def _same_digest_superseded_block(same_digest: list[dict]) -> str:
-    """F4: the verdict(s) a contract change superseded for THIS SAME digest, named with the generation and the
+    """The verdict(s) a contract change superseded for THIS SAME digest, named with the generation and the
     fields that moved — `_prior_rounds` never carries these (it groups by digest, and this digest is the one
     now under review), so without this block they would vanish from the packet the instant a judged field
     changed, even though the delivery being re-reviewed is identical."""
@@ -396,7 +459,7 @@ def prior_round_block(ctx: dict) -> str:
     """The text the prior-round rule adds to a review packet from `prior_round_context()`."""
     lead = _same_digest_superseded_block(ctx["same_digest_superseded"]) if ctx.get("same_digest_superseded") else ""
     if not ctx["rounds"]:
-        return lead + f"\n\n## Round 1\n{ROUND_1_INSTRUCTION}\n"
+        return lead + release_review_round_block(1)
     lines = ["\n\n## Previous rounds of this task (read before judging this delivery)"]
     for rnd in ctx["rounds"]:
         attempt = rnd["attempt"] if rnd["attempt"] is not None else "—"
@@ -413,7 +476,7 @@ def prior_round_block(ctx: dict) -> str:
         capped = ctx["diff_text"][:DIGEST_DIFF_CAP]
         note = "" if len(ctx["diff_text"]) <= DIGEST_DIFF_CAP else "\n(truncated at the packet's own size cap)"
         lines.append(f"\n**Unified diff of changed text artifacts:**\n```diff\n{capped}{note}\n```")
-    lines.append(f"\n\n## This review\n{LATER_ROUND_INSTRUCTION}")
+    lines.append(f"\n\n## This review\n{round_instruction(2)}")
     return lead + "\n".join(lines)
 
 
@@ -467,9 +530,9 @@ DETAIL_CAP = 4000
 # Three times the soft cap: enough for every blocking finding of a review several times larger than any the
 # recorded cases produced, while still a number rather than none.
 DETAIL_HARD_CAP = 12_000
-# A single mandatory line longer than this is shortened in place rather than dropped: one finding's own free
-# text can exceed the whole ceiling by itself, and dropping it would lose exactly the line that must not be
-# lost. Generous enough that no finding of ordinary length is ever touched.
+# A single mandatory line longer than this is shortened in place (an owner's own line wrapped instead) rather
+# than dropped: one finding's own free text can exceed the whole ceiling by itself, and dropping it would lose
+# exactly the line that must not be lost. Generous enough that no finding of ordinary length is ever touched.
 MANDATORY_LINE_CAP = 2_000
 MANDATORY_LINE_TRUNCATION = " ... (this line shortened at the per-line cap)"
 # Room held back inside `DETAIL_HARD_CAP` for the note below, so the ceiling bounds the returned text and not
@@ -492,12 +555,13 @@ OWNER_LINE_MARKER = "owner:"
 MANDATORY_LINE_MARKERS = (BLOCKING_LINE_MARKER, REPORT_LINE_MARKER, OWNER_LINE_MARKER)
 
 
-def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
+def _drop_note(dropped: int, shortened: int, wrapped: int, report_ref: str | None) -> str:
     """The one line cap_detail appends wherever it removed something, so a brief never comes back quietly
     short: what went, how much of it, and where the whole thing can still be read. The two other caps on this
     path (the text snapshot and the quoted diff) already say so in their own text; this is the same courtesy."""
     what = [part for part in (f"{dropped} line(s) left out" if dropped else "",
-                              f"{shortened} over-long line(s) shortened" if shortened else "") if part]
+                              f"{shortened} over-long line(s) shortened" if shortened else "",
+                              f"{wrapped} over-long line(s) wrapped" if wrapped else "") if part]
     where = f"the whole text is in {report_ref}" if report_ref else "read the whole text at its source"
     return f"\n... ({', '.join(what)} at this brief's size cap; {where})\n"
 
@@ -522,10 +586,13 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
     running total still fits in `cap`.
 
     `hard_cap` is the ceiling on the result, and is what the mandatory class degrades against: a single
-    mandatory line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the reader sees it), and
-    once the ceiling is reached the mandatory lines still to come are left out too. Both bounds can only ever
-    reach the blocking list after the droppable class is already gone, so the ordering of loss is unchanged —
-    what is new is that there is an end to it.
+    blocking-finding or report line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the
+    reader sees it); an owner's own line is wrapped into several marked lines, none of them over the per-line
+    cap, instead — the whole instruction is still there, just no longer one line, since it is acted on directly
+    rather than re-derived the way a finding's own report is — and once the ceiling is reached the
+    mandatory lines still to come are left out too. Both bounds can only ever reach the blocking list after the
+    droppable class is already gone, so the ordering of loss is unchanged — what is new is that there is an end
+    to it.
 
     Whatever was removed, the returned text ends with a note (`_drop_note`) naming how many lines went and the
     review report's own path when the text carried one — the path is named even when its own line was past the
@@ -537,7 +604,7 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
         return detail
     ceiling = max(cap, hard_cap - _DROP_NOTE_RESERVE)
     out: list[str] = []
-    total = dropped = shortened = 0
+    total = dropped = shortened = wrapped = 0
     report_ref: str | None = None
     for line in detail.splitlines(keepends=True):
         stripped = line.lstrip()
@@ -545,23 +612,31 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
             report_ref = stripped[len(REPORT_LINE_MARKER):].strip()[:_REPORT_REF_CAP] or None
         if stripped.startswith(MANDATORY_LINE_MARKERS):
             body = line.rstrip("\r\n")
+            eol = line[len(body):]
             kept = line
-            if len(body) > MANDATORY_LINE_CAP:
-                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + line[len(body):]
+            is_owner_line = stripped.startswith(OWNER_LINE_MARKER)
+            if len(body) > MANDATORY_LINE_CAP and is_owner_line:
+                pieces = [body[i:i + MANDATORY_LINE_CAP] for i in range(0, len(body), MANDATORY_LINE_CAP)]
+                kept = ("\n".join([pieces[0]] + [f"{OWNER_LINE_MARKER} {p}" for p in pieces[1:]])) + eol
+            elif len(body) > MANDATORY_LINE_CAP:
+                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + eol
             if total + len(kept) > ceiling:
                 dropped += 1
                 continue
             out.append(kept)
             total += len(kept)
             if kept is not line:
-                shortened += 1
+                if is_owner_line:
+                    wrapped += 1
+                else:
+                    shortened += 1
         elif total + len(line) <= cap:
             out.append(line)
             total += len(line)
         else:
             dropped += 1
-    if dropped or shortened:
-        out.append(_drop_note(dropped, shortened, report_ref))
+    if dropped or shortened or wrapped:
+        out.append(_drop_note(dropped, shortened, wrapped, report_ref))
     return "".join(out)
 
 

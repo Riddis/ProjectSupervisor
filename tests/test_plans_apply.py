@@ -258,7 +258,7 @@ def test_the_loops_own_turn_resumes_an_applying_plan(layout, monkeypatch):
 
 
 def test_a_full_owner_inbox_does_not_crash_apply_and_the_plan_still_goes_stuck(layout, monkeypatch):
-    """F1: `_open_stuck_item`'s own `inbox.create` raises `InboxFull` whenever the owner's three-item cap
+    """`_open_stuck_item`'s own `inbox.create` raises `InboxFull` whenever the owner's three-item cap
     (`inbox.MAX_OPEN_PER_ROLE`) is already spent -- a routine condition `loop.py` catches everywhere else it opens
     an item. `apply()` and `resume_plans()` must still reach `stuck` and never let that exception out; the item
     opens on a later sweep, once the inbox has room."""
@@ -295,7 +295,7 @@ def test_a_full_owner_inbox_does_not_crash_apply_and_the_plan_still_goes_stuck(l
 
 
 def test_a_subject_held_after_promotion_is_never_released_by_resume(layout, monkeypatch):
-    """F2: RF-22 is only re-checked once, at awaiting_approval -> applying. A Hold placed afterwards -- the
+    """RF-22 is only re-checked once, at awaiting_approval -> applying. A Hold placed afterwards -- the
     ordinary case for a plan `resume_plans` continues on a later turn, or a stuck plan the owner retries by hand
     -- must still stop the release, and the applier must never clear the Hold itself (`resume`'s own
     `actor="plan"` is outside `tasks.AUTOMATIC_ACTORS`, which is otherwise exactly what `set_status` would do)."""
@@ -322,7 +322,7 @@ def test_a_subject_held_after_promotion_is_never_released_by_resume(layout, monk
 
 
 def test_a_crash_after_resumes_effect_succeeds_before_done_is_persisted(layout, monkeypatch):
-    """F3: the window inside `resume`'s own effect, between the subject already moving to READY and `done`'s
+    """The window inside `resume`'s own effect, between the subject already moving to READY and `done`'s
     index being persisted. If the scheduler claims the now-READY subject before the retry runs (IN_PROGRESS by
     the time apply() is called again), replaying `resume` must find the subject already past the state it would
     have released it to, not try to force it back to READY and fail."""
@@ -352,7 +352,7 @@ def test_a_crash_after_resumes_effect_succeeds_before_done_is_persisted(layout, 
 
 
 def test_a_failed_subject_is_released_like_a_blocked_one(layout):
-    """F9: FAILED is the other first-class subject status for this capability -- the stall lane dispatches on
+    """FAILED is the other first-class subject status for this capability -- the stall lane dispatches on
     FAILED as well as BLOCKED, the validator refuses neither, and FAILED -> READY is an allowed transition the
     framework's own repair path already makes. A plan reaching `applied` with its subject still FAILED is exactly
     the silent finish this step exists to eliminate: every operation ran, nothing stalled, nothing is visible."""
@@ -367,7 +367,7 @@ def test_a_failed_subject_is_released_like_a_blocked_one(layout):
 
 
 def test_a_crash_before_the_journal_catches_up_on_a_failed_subject_replays_as_a_noop(layout, monkeypatch):
-    """F9's crash row: the same window as the BLOCKED case (`resume`'s effect succeeds, `done` never catches up,
+    """The crash row for a FAILED subject: the same window as the BLOCKED case (`resume`'s effect succeeds, `done` never catches up,
     the scheduler then claims the now-READY subject) over a FAILED subject. The retry must find this plan's own
     release already recorded and be a no-op, and it must not record a second release."""
     doc = _setup(layout, subject_status="FAILED")
@@ -397,7 +397,7 @@ def test_a_crash_before_the_journal_catches_up_on_a_failed_subject_replays_as_a_
 
 
 def test_a_subject_another_actor_moved_off_blocked_is_not_treated_as_released(layout, monkeypatch):
-    """F9's second shape: `resume`'s effect never ran at all (it crashed), and some other actor then moved the
+    """A second shape for the same FAILED-subject capability: `resume`'s effect never ran at all (it crashed), and some other actor then moved the
     subject off BLOCKED. The subject's status alone cannot tell that apart from this plan's own release having
     already landed -- only the subject's history can -- and a plan whose last operation never happened must stop
     visibly rather than report `applied`."""
@@ -425,7 +425,7 @@ def test_a_subject_another_actor_moved_off_blocked_is_not_treated_as_released(la
 
 @pytest.mark.parametrize("tampered", [[], [4, 0, 1, 2, 3]], ids=["truncated", "release_first"])
 def test_a_stored_order_the_applier_disagrees_with_stops_the_plan(layout, monkeypatch, tampered):
-    """F4: the execution order was computed once at promotion and then trusted on every later call. A truncated
+    """The execution order was computed once at promotion and then trusted on every later call. A truncated
     one reaches `applied` with operations never attempted -- a silent finish, not a visible stop -- and one with
     the release moved to the front would release the subject before the work it releases has landed. The order is
     re-derived from the operations and cross-checked on every call, and a disagreement stops the plan instead of
@@ -456,7 +456,7 @@ def test_a_stored_order_the_applier_disagrees_with_stops_the_plan(layout, monkey
 
 
 def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monkeypatch):
-    """The residual on F1: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
+    """The residual case: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
     everything else, and `log()` does its own file I/O on a lock that can time out. Each sits after its own status
     write has already landed, so a lost line costs the record and never the plan -- but it would still traceback
     out of a hand-run apply."""

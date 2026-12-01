@@ -423,6 +423,8 @@ def add_guidance(layout: Layout, task_id: str, item_id: str, text: str, resume: 
     def fn(doc):
         items = doc.setdefault("guidance", [])
         if not any(g.get("item") == item_id for g in items if isinstance(g, dict)):
+            if entry["scope"] == "delivery":
+                tasks_mod._supersede_owner_delivery_guidance(doc)
             items.append(entry)
     tasks_mod._update(layout, task_id, fn)
 
@@ -491,8 +493,8 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
                                      note=f"{item['id']}: owner re-queued the review (review budget reset)")
             else:
                 if resume == "delivery":
-                    # Called every time regardless of whether this call's own reset_retries() made a fresh grant
-                    # (F2): grant_continuations() is generation-scoped, so a replay only finishes retiring an
+                    # Called every time regardless of whether this call's own reset_retries() made a fresh grant:
+                    # grant_continuations() is generation-scoped, so a replay only finishes retiring an
                     # earlier generation's own markers and never touches one the current chain already created.
                     escalation_mod.grant_continuations(layout, task_id, reason=f"owner REQUEUE ({item['id']})")
                 tasks_mod.set_status(layout, task_id, TaskStatus.READY, actor="owner",

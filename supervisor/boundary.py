@@ -680,7 +680,7 @@ def check(root: Path, cfg: dict | None = None, user_names: list[str] | None = No
     """Every rule over the framework at `root`. `terms` is G1d's word list and `allowed` its package allowances,
     each defaulting off its own sentinel: unset, each is loaded from the local project-terms file independently of
     whether the other was given, so a caller passing one without the other never silently drops the one it left
-    out (N5 — the two once shared a single sentinel, which made `terms=` alone drop every package's own-name
+    out (the two once shared a single sentinel, which made `terms=` alone drop every package's own-name
     allowance and enforce a stricter rule than the `--words` gate's own default call)."""
     root = Path(root).resolve()
     cfg = load_config(root) if cfg is None else cfg

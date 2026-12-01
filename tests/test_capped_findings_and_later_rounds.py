@@ -179,8 +179,10 @@ def test_an_owner_marked_line_is_mandatory_too_and_every_line_of_a_note_can_carr
     """The third mandatory marker: a human's own instruction, which a brief exists to carry out as much as it
     exists to fix a blocking finding. Each line of a multi-line note carries the marker on its own, because the
     mandatory test reads one line at a time — so the second paragraph of a long note is not the droppable part
-    of it."""
-    note = packets.mark_owner_note("first, rename the output\n\nsecond, " + "and keep the old one. " * 300)
+    of it. An owner's own over-long line is wrapped across several marked lines rather than cut, since it is
+    read once and acted on, with no report path to point the worker back at what a cut would have lost."""
+    tail = "and keep the old one. " * 300
+    note = packets.mark_owner_note("first, rename the output\n\nsecond, " + tail)
     detail = "\n".join([note] + [f"filler {i}: {'z' * 200}" for i in range(60)])
     assert len(detail) > packets.DETAIL_CAP
 
@@ -188,7 +190,9 @@ def test_an_owner_marked_line_is_mandatory_too_and_every_line_of_a_note_can_carr
     assert len(capped) <= packets.DETAIL_HARD_CAP
     assert "first, rename the output" in capped
     assert "second, and keep the old one." in capped, "the note's long line survives as the mandatory class"
-    assert packets.MANDATORY_LINE_TRUNCATION.strip() in capped, "shortened in place, with the marker that says so"
+    reconstructed = capped.replace("\nowner: ", "")
+    assert tail.strip() in reconstructed, "the whole over-long line survives once the wrap's own markers are undone"
+    assert packets.MANDATORY_LINE_TRUNCATION.strip() not in capped, "an owner line is wrapped, not shortened"
     assert "filler 59" not in capped, "and it is the droppable class that paid for it"
 
 

@@ -773,10 +773,11 @@ def test_a_pyproject_toml_tool_ruff_section_that_turns_fixing_on_does_not_pass_a
 
 
 def test_the_inline_config_override_through_full_verify_with_a_before_snapshot(layout):
-    """The undeclared-write scan compares a before/after snapshot taken before the declared commands ever run, so
-    it cannot see a rewrite `run_declared_tests` makes once it does run them - only the command's own exit code
-    can catch this. Drives the whole `verify()` path, before-snapshot included, the way the harm was first found,
-    to show the pin holds there too."""
+    """The config override is refused outright before any subprocess ever starts, so this never reaches the
+    post-command scan at all - this test shows the refusal holds through the whole `verify()` path,
+    before-snapshot included, the way the harm was first found, not only through `permitted()` in isolation.
+    (If the refusal were ever bypassed, that scan would still catch the rewrite: `pkg/mod.py` is a path its own
+    baseline already held.)"""
     make_task(layout, "T")
     (layout.root / "pkg").mkdir()
     mod = layout.root / "pkg" / "mod.py"
@@ -942,10 +943,10 @@ def test_a_pyproject_toml_tool_ruff_section_that_turns_fix_only_on_does_not_pass
 
 
 def test_the_inline_fix_only_override_through_full_verify_with_a_before_snapshot(layout):
-    """The undeclared-write scan compares a before/after snapshot taken before the declared commands ever run, so
-    it cannot see a rewrite `run_declared_tests` makes once it does run them - only the command's own exit code
-    can catch this. Drives the whole `verify()` path, before-snapshot included, the way the harm was found, to
-    show the pin holds there too for `fix-only`."""
+    """The config override is refused outright before any subprocess ever starts, so this never reaches the
+    post-command scan either - this test shows the refusal holds through the whole `verify()` path,
+    before-snapshot included, the way the harm was found, for `fix-only` too. (If the refusal were ever
+    bypassed, that scan would still catch the rewrite: `pkg/mod.py` is a path its own baseline already held.)"""
     make_task(layout, "T")
     (layout.root / "pkg").mkdir()
     mod = layout.root / "pkg" / "mod.py"
