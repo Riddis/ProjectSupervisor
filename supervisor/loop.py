@@ -1242,7 +1242,11 @@ class Supervisor:
                 if outcome.ok and outcome.report.get("pending_commands"):
                     # the file checks passed now; the commands run in a tracked process job so the loop stays
                     # responsive and PAUSE/DRAIN/STOP apply while tests run. Verification is recorded when it returns.
-                    self.dispatch_verify(task, rec, dg, outcome.report["pending_commands"], outcome.report.get("fixed") or [])
+                    # `command_write_before`/`command_write_ignore` carry this call's own pre-command baseline and
+                    # concurrent-ownership excuse into that job, so its post-command scan judges the identical
+                    # window the inline path would have.
+                    self.dispatch_verify(task, rec, dg, outcome.report["pending_commands"], outcome.report.get("fixed") or [],
+                                         outcome.report.get("command_write_before"), outcome.report.get("command_write_ignore") or [])
                     jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso())
                     tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"], result=result.status,
                                   error=result.error, verification="pending")
@@ -1353,16 +1357,21 @@ class Supervisor:
     VERIFY_KIND = "verify"
     IMMEDIATE_RETRY_LANES = gate.MODEL_LANES
 
-    def dispatch_verify(self, task: Task, delivery_rec: dict, dg: str, commands: list[dict], fixed: list[str]) -> dict:
+    def dispatch_verify(self, task: Task, delivery_rec: dict, dg: str, commands: list[dict], fixed: list[str],
+                        command_write_before: dict | None = None, command_write_ignore: list[str] | None = None) -> dict:
         """Queue the tracked verify job for one delivery digest: a `process` job running supervisor.verify_job
         on an input file written next to the delivery's run. It owns nothing and passes the gate under DRAIN too, so a
-        drain finishes verifying what was delivered before stopping."""
+        drain finishes verifying what was delivered before stopping. `command_write_before` is the pre-command
+        repo_manifest verify() already took (and `command_write_ignore` the concurrent-ownership roots excused at
+        the same moment) - carried into the job's own input so its post-command write scan judges the identical
+        baseline the inline path would have, not a fresh one taken whenever this job happens to start."""
         run_dir = Path((delivery_rec.get("spec") or {}).get("run_dir") or (self.layout.runs / task.id / delivery_rec["attempt_id"]))
         run_dir.mkdir(parents=True, exist_ok=True)
         input_path = run_dir / "verify_input.json"
         atomic_json(input_path, {"root": str(self.layout.root), "task_id": task.id, "digest": dg, "commands": commands,
                                  "fixed": fixed, "delivery_attempt": delivery_rec["attempt_id"],
-                                 "roots": list(task.test_roots)})
+                                 "roots": list(task.test_roots), "command_write_before": command_write_before,
+                                 "command_write_ignore": command_write_ignore or []})
         # The child runs with the task root as cwd, which need not contain the supervisor package: import it by path.
         pkg_parent = str(Path(verify_mod.__file__).resolve().parents[1])
         code = (f"import sys; sys.path.insert(0, {pkg_parent!r}); from supervisor.verify_job import main; "

@@ -18,6 +18,7 @@ import json
 import subprocess
 
 import pytest
+import yaml
 
 from supervisor import tasks, verify, verify_job
 from supervisor.loop import Supervisor
@@ -42,10 +43,16 @@ def _project(layout):
     return tasks.load(layout, "T")
 
 
-def _verify(layout, task, command):
+def _permit(layout, globs):
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text(
+        yaml.safe_dump({"verification": {"permitted_command_writes": globs}}), encoding="utf-8")
+
+
+def _verify(layout, task, command, ignore=()):
     before = verify.snapshot(layout, task)
     return verify.verify(layout, task, ["mine/test_a.py"], declared_tests=[{"command": command, "exit_code": 0}],
-                         before=before, require_tests=True)
+                         before=before, require_tests=True, ignore=ignore)
 
 
 def _verify_tracked(layout, task, command):
@@ -262,7 +269,7 @@ def test_verifiers_own_pinned_scratch_is_accepted(layout):
     assert (layout.root / "runs" / "pytest_tmp").is_dir()
 
 
-# ------------------------------------------------- a non-pruned report file: tier b, then tier c (no glob yet)
+# ------------------------------------------------- a non-pruned report file: tier b, then tier c, then permitted
 
 def test_report_file_at_the_root_is_an_addition_then_a_refused_modification(layout):
     """The honest declaration whose own tier changes between runs: a report file outside `runs/` is nothing the
@@ -276,6 +283,66 @@ def test_report_file_at_the_root_is_an_addition_then_a_refused_modification(layo
     outcome2 = _verify(layout, task, "pytest mine --junitxml=report.xml")
     assert outcome2.ok is False, outcome2.detail
     assert "report.xml" in outcome2.detail
+
+
+def test_report_file_at_the_root_is_accepted_on_rerun_once_its_own_glob_is_configured(layout):
+    """The project's own remedy for the case above: one glob in `verification.permitted_command_writes` and the
+    same rerun that was refused now passes."""
+    _permit(layout, ["report.xml"])
+    task = _project(layout)
+    outcome = _verify(layout, task, "pytest mine --junitxml=report.xml")
+    assert outcome.ok is True, outcome.detail
+    outcome2 = _verify(layout, task, "pytest mine --junitxml=report.xml")
+    assert outcome2.ok is True, outcome2.detail
+
+
+# -------------------------------------------------------- the configured permitted list: tier c, with and without
+
+def test_modifying_a_baseline_path_is_accepted_once_its_own_glob_is_configured(layout):
+    """The same `theirs/b.py` overwrite the default (empty) list refuses above is accepted once a project names
+    a glob that matches it - tier (c)'s configured branch, never exercised by the default-list cases alone."""
+    _permit(layout, ["theirs/*"])
+    task = _project(layout)
+    outcome = _verify(layout, task, "ruff check mine --output-file theirs/b.py")
+    assert outcome.ok is True, outcome.detail
+    assert _theirs_bytes(layout, "b.py") != b"KEEP = 1\n"
+
+
+def test_a_glob_for_one_path_does_not_permit_a_different_one(layout):
+    """A configured glob narrows to what it names - `theirs/keep.txt` is still refused when only `theirs/b.py`
+    is permitted, so the configured branch is a match on the glob, not a blanket exemption of `theirs/`."""
+    _permit(layout, ["theirs/b.py"])
+    task = _project(layout)
+    (layout.root / "mine" / "test_a.py").write_text(
+        "import pathlib\n"
+        "def test_ok():\n"
+        "    pathlib.Path('theirs/keep.txt').write_text('changed')\n"
+        "    assert True\n", encoding="utf-8")
+    outcome = _verify(layout, task, "pytest mine")
+    assert outcome.ok is False, outcome.detail
+    assert "theirs/keep.txt" in outcome.detail
+
+
+def test_deleting_a_baseline_path_is_accepted_once_its_own_glob_is_configured(layout):
+    """The deletion case above (tier (c)'s other half), with the same remedy as the modification case: a
+    matching glob permits it."""
+    _permit(layout, ["theirs/b.py"])
+    task = _project(layout)
+    plugin = "import pathlib\npathlib.Path('theirs/b.py').unlink()\n"
+    (layout.root / "theirs_plugin_delete.py").write_text(plugin, encoding="utf-8")
+    outcome = _verify(layout, task, "pytest mine -p theirs_plugin_delete")
+    assert outcome.ok is True, outcome.detail
+
+
+# --------------------------------------------- a concurrently owned root is excused, the same as the pre-command scan
+
+def test_a_concurrently_owned_root_is_excused_from_the_scan(layout):
+    """`ignore` (supervisor.loop._concurrent_owned) excuses a root another job owns from the pre-command scan
+    already - this scan honours the same roots, so a neighbour's own write during the declared command's own
+    window is not charged to this delivery either."""
+    task = _project(layout)
+    outcome = _verify(layout, task, "ruff check mine --output-file theirs/b.py", ignore=("theirs",))
+    assert outcome.ok is True, outcome.detail
 
 
 # ------------------------------------------------------- the tracked lane: supervisor.verify_job, not verify() itself

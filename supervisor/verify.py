@@ -18,7 +18,19 @@ What is actually checked, and what is not:
   * the task's fixed `checks` re-run here with exit 0 (always, whatever the worker reported), then the worker's
     reported tests, all from allow-listed commands, inside a bounded time budget, each refused outright if it only
     reports a version, prints help, lists what it would run, or would rewrite or exit-zero its way past a check -
-    and, for a pytest or a unittest run, if its own summary reports no test actually run.
+    and, for a pytest or a unittest run, if its own summary reports no test actually run;
+  * what those commands themselves write, once every one of them has run, on whichever lane ran them - inline,
+    or the tracked verify job (supervisor.verify_job) this project's own default routes through
+    (verification_job.as_job): a second repo_manifest, the same pruning as the scan above, compared against the
+    first one (scan_command_writes, shared by both lanes, excused the same `ignore` roots) - an addition (a
+    path absent from it) is recorded and never refused, a modification or a deletion of a path the first
+    manifest already held is refused unless its root-relative key matches a glob in
+    `verification.permitted_command_writes` (config/routing.yaml; empty until a project names one).
+    `NO_EVIDENCE_TOKENS` below refuses a handful of spellings at zero cost to honest work and is kept for the
+    better error message it gives when one of them fires, but it is a courtesy next to this scan, never the
+    guarantee: the scan is the one check here that does not care what flag a command used to make the write, or
+    whether the path is one the task owns, only whether a path the first manifest already held came out the
+    other side unchanged.
 
 A self-reported exit code is not a success marker: run_declared_tests() re-executes every command the delivery claims
 to have run and trusts the observed exit code, never the agent's. The commands come from model output, so they are
@@ -27,6 +39,7 @@ never through a shell. A command outside the allow-list is a verification failur
 skip — the same for a blank or malformed entry (code_review #3)."""
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import shlex
@@ -65,7 +78,11 @@ ALLOWED_TEST_COMMANDS = ["pytest", "python -m pytest", "python3 -m pytest", "py 
 # through a flag or a mode. Checked in `permitted()`, so none of these ever reaches a subprocess no matter which
 # allow-list entry would otherwise match. What no token here can catch: a check narrowed by its own configuration
 # until nothing can fire (ruff's `--ignore` of the one code that would fire, or an equivalently empty `--select`)
-# - a legitimate narrowing and a neutered one share no flag a list could single out.
+# - a legitimate narrowing and a neutered one share no flag a list could single out. None of this is about what a
+# command writes outside the check it was declared for: that class is closed by the post-command scan
+# (command_write_violations, below), which compares the tree itself rather than a token. This list is kept
+# beside it as a courtesy - a refusal that names a flag is a better error message than one that only names a
+# path - never as the guarantee the scan now is.
 NO_EVIDENCE_TOKENS = {"--version", "--help", "-h", "--collect-only", "--co", "--fix", "--fix-only", "format",
                       "--exit-zero", "-e", "--add-noqa", "--show-files", "--show-settings", "--diff",
                       "--stdin-filename", "-"}
@@ -316,6 +333,82 @@ def allowed_test_commands(layout: Layout) -> list[str]:
     if configured:
         return [str(c) for c in configured]
     return list(ALLOWED_TEST_COMMANDS)
+
+
+# The post-command scan's own default, empty until a project names one in its own config/routing.yaml
+# (`verification.permitted_command_writes`): a census of what this project's own declared commands write found
+# none that modifies or deletes a tracked path outside the caches and runs/ the existing pruning already frees,
+# so nothing is owed here by default. A project whose honest report file or coverage output lands at a tracked
+# path outside runs/ adds its own root-relative glob - a write the scan would otherwise refuse every time that
+# path already existed, which is exactly the project's own choice this list exists to carry.
+PERMITTED_COMMAND_WRITES: list[str] = []
+
+
+def permitted_command_writes(layout: Layout) -> list[str]:
+    configured = (routing_config.load(layout).get("verification") or {}).get("permitted_command_writes")
+    if isinstance(configured, str):           # one glob, not a list - never iterated into one glob per character
+        return [configured]
+    if configured:
+        return [str(g) for g in configured]
+    return list(PERMITTED_COMMAND_WRITES)
+
+
+def command_write_violations(before: dict, after: dict, permitted: list[str], ignore: tuple[str, ...] = (),
+                             root: Path | None = None) -> tuple[list[str], list[str]]:
+    """Classify what a round of declared commands changed in the tree: `before` is verify()'s own post-delivery,
+    pre-command repo_manifest; `after` is the same function called again once every declared command has run,
+    with the same pruning on both sides (a cache or a `.venv`, at any depth; `runs/`, `state/`, `models/`,
+    `secrets/`, `uploads/` at the walk's root) - so what reaches this function at all is already pruned for
+    free. `ignore` (with `root`) excludes the roots another, concurrently running job owns
+    (`supervisor.loop._concurrent_owned`) - its own writes during the same window are not this delivery's to
+    answer for, the same excuse the pre-command scan already gets. What is left sorts into an
+    addition - a path `before` does not hold at all - returned first and never refused, and a modification or a
+    deletion of a path `before` already held - refused unless its root-relative key matches one of `permitted`'s
+    globs (`fnmatch.fnmatchcase`, 3.11-compatible; `*` and `?` cross a path separator exactly like any other
+    character, so a glob ending `/**` reaches every file under a directory)."""
+    additions, refused = [], []
+    for p in changed_paths(before, after):
+        if ignore and root is not None and contained(p, list(ignore), root):
+            continue
+        entry = before.get(p)
+        if entry is None or entry.get("kind") in (None, "missing"):
+            additions.append(p)
+            continue
+        if any(fnmatch.fnmatchcase(p, glob) for glob in permitted):
+            continue
+        refused.append(p)
+    return additions, refused
+
+
+def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict],
+                        ignore: tuple[str, ...] = ()) -> Outcome:
+    """The post-command scan, shared by the inline path (verify(), below) and the tracked verify job
+    (supervisor.verify_job): a third repo_manifest, taken now that every declared command in `to_run` has had
+    its chance to run, compared against `before_repo` - the same manifest verify() already took just before
+    those commands started, carried unchanged into this call (across a process boundary, for the tracked job)
+    so both lanes judge the identical baseline rather than two different ones. Folds the verdict into `outcome`
+    (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue; an addition is
+    only ever added to its report."""
+    try:
+        post = repo_manifest(layout.root, exclude_files=excluded_files(layout))
+    except OSError as exc:
+        return Outcome(False, f"post-command snapshot failed: {exc}")
+    additions, refused = command_write_violations(before_repo, post, permitted_command_writes(layout),
+                                                  ignore=ignore, root=layout.root)
+    if refused:
+        residue = {p: {"before": before_repo.get(p), "after": post.get(p)} for p in refused}
+        cmds = "; ".join(str(c.get("command", "")).strip() for c in to_run if isinstance(c, dict) and c.get("command"))
+        detail = (f"declared command modified or deleted a path that already existed before it ran: "
+                  f"{', '.join(sorted(refused)[:20])} (one of the declared commands: {cmds}; add its own "
+                  "root-relative glob to verification.permitted_command_writes in config/routing.yaml to allow it)")
+        report = dict(outcome.report)
+        report["residue"] = {**report.get("residue", {}), **residue}
+        if additions:
+            report["command_write_additions"] = sorted(additions)
+        return Outcome(False, detail, report=report)
+    if additions:
+        outcome.report = {**outcome.report, "command_write_additions": sorted(additions)}
+    return outcome
 
 
 def _unquote(t: str) -> str:
@@ -735,9 +828,10 @@ def as_job(layout: Layout) -> bool:
 
 # A command result with no exit_code never ran to a verdict (not allow-listed, a bad cwd, an unparsable or
 # malformed entry, the test budget exhausted, more commands than the cap) — a verifier-condition failure,
-# this module's own `infra` cause, never one on the work itself. These two detail substrings are the same kind of
-# failure outside the command path (verify()'s own pre/post snapshot).
-_INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed")
+# this module's own `infra` cause, never one on the work itself. These three detail substrings are the same kind
+# of failure outside the command path (verify()'s own pre/post/post-command snapshot, the last one shared with
+# scan_command_writes() and so with the tracked verify job too).
+_INFRA_DETAIL_MARKERS = ("pre-dispatch snapshot failed", "post-delivery snapshot failed", "post-command snapshot failed")
 
 
 def failure_reason(outcome: Outcome) -> str | None:
@@ -786,7 +880,11 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     names roots that other work was writing during the attempt (concurrent jobs), which this delivery is not
     answerable for; `checks` are the task contract's own executable checks, re-run before the worker's evidence.
     With `run_commands=False` the file checks run now and the commands are returned as `report["pending_commands"]`
-    for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded)."""
+    for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded) and its
+    report also carries `command_write_before` (this call's own pre-command repo_manifest) and
+    `command_write_ignore` (`ignore`, unchanged) across, so that job's own post-command scan
+    (supervisor.verify_job, scan_command_writes) judges the identical baseline and the identical excused roots
+    this call would have."""
     missing = [f for f in files if not (layout.root / f).exists()]
     if missing:
         return Outcome(False, "missing artifacts: " + ", ".join(missing))
@@ -831,11 +929,21 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     if to_run:
         fixed = [c["command"] for c in checks]
         if not run_commands:
-            return Outcome(True, "artifacts present; commands pending", report={"pending_commands": to_run, "fixed": fixed})
+            # The tracked lane (supervisor.verify_job) runs these commands in a separate process, possibly long
+            # after this call returns - its own post-command scan needs the same pre-command baseline and the
+            # same `ignore` this call already has, carried here rather than re-snapshotted once the job starts
+            # (a second snapshot would race the first instead of bracketing the same window it does).
+            return Outcome(True, "artifacts present; commands pending",
+                           report={"pending_commands": to_run, "fixed": fixed,
+                                    "command_write_before": (after.get("repo") or {}) if before else None,
+                                    "command_write_ignore": list(ignore)})
         lim = limits(layout)              # the inline path clamps the two time limits (G3): it holds state/.lock
         ok, results = run_declared_tests(layout.root, to_run, allowed_test_commands(layout), tag=f"verify_{task.id}",
                                          roots=tuple(task.test_roots), timeout_s=min(lim["per_command_timeout_s"], TEST_TIMEOUT_S),
                                          budget_s=min(lim["budget_s"], TEST_BUDGET_S), max_commands=lim["max_commands"],
                                          layout=layout)
-        return commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
+        outcome = commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
+        if before:
+            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore)
+        return outcome
     return Outcome(True, "artifacts present" if files else "no artifacts declared")

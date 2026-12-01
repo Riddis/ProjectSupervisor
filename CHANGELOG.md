@@ -3,6 +3,38 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.11.0 — 2026-12-01
+
+- **Fixed: a declared command's own writes, re-run by verification, were never compared with anything.** The
+  previous release's own stated limit was that the undeclared-write scan runs *before* the declared commands do,
+  so whatever one of them writes while it is re-run — including a write that a legitimate option redirects onto
+  a file outside the task's own scope — was outside what verification compares. Verification now takes a second
+  whole-tree snapshot once every declared command has finished and compares it against the one already taken
+  before any of them ran, with the same pruning (a tool cache or a virtual environment, at any depth; the
+  supervisor's own scratch, task store and model cache, at the tree's root) on both sides — on every lane a
+  project's declared commands can run on, including the tracked verify job a project's own default routes
+  commands through, not only the inline call. What changed sorts
+  into two kinds: an addition — a path the first snapshot did not hold at all — is recorded and never refused,
+  because an honest declared command's own evidence (a report file, a coverage file, a tool cache, the
+  verifier's own pinned scratch) routinely adds exactly this kind of path and none of it is a reason to refuse a
+  delivery; a modification or a deletion of a path the first snapshot already held is refused outright, naming
+  the path, the command and the rule it failed, unless the path matches one of the project's own
+  `verification.permitted_command_writes` entries (root-relative globs in `config/routing.yaml`; empty by
+  default). A refused write is handled exactly as any other write a delivery did not declare: quarantined under
+  the attempt's own run directory and restored from the project's git history once the delivery is rejected,
+  never silently deleted. The existing refused-flag list (`--collect-only`, `--co`, `--fix`, and the rest) is
+  unchanged and still refuses what it always refused, but it is now a courtesy next to this scan — a better
+  error message where it already fires — rather than the guarantee against a declared command's own writes,
+  which this scan now is on its own terms, independent of which flag or option made the write.
+
+  **Migration:** a declared command accepted before this release because its own write landed on a path outside
+  the task's scope — a report file, a cache override or a loaded plugin module aimed at a path that already
+  existed — is refused from this release on unless that path is covered by a glob in the project's own
+  `verification.permitted_command_writes`. A project whose honest evidence writes a report or coverage file to a
+  path outside its own `runs/` directory should add that path's own glob there; most projects need no change,
+  since a test runner's ordinary report, cache and scratch output already lands under the pruned paths this
+  release leaves untouched.
+
 ## 2.10.0 — 2026-11-29
 
 **No state or config shape change.** No stored document's shape moved in this release, so `supervisor migrate`
