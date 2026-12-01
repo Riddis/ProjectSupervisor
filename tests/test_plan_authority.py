@@ -238,7 +238,9 @@ def test_class_b_reaches_the_owner_as_one_typed_choice_until_the_dispatch_exists
     assert len(items) == 1
     item = items[0]
     assert item["choices"][0]["id"] == "apply_plan"
-    assert item["choices"][0]["effect"] == {"op": "apply_plan", "plan": "T1.d1"}
+    effect = item["choices"][0]["effect"]
+    assert effect["op"] == "apply_plan" and effect["plan"] == "T1.d1"
+    assert effect["operations_digest"], "the approval must bind to the operations, not only the plan's name"
     assert "class B" in item["summary"], item["summary"]
 
     # idempotent: a second sweep (a retried turn) never opens a second item
@@ -260,7 +262,9 @@ def test_owner_class_reaches_the_owner_as_one_typed_choice_not_prose(layout):
     assert len(items) == 1
     item = items[0]
     assert item["choices"][0]["id"] == "apply_plan"
-    assert item["choices"][0]["effect"] == {"op": "apply_plan", "plan": "T1.d1"}
+    effect = item["choices"][0]["effect"]
+    assert effect["op"] == "apply_plan" and effect["plan"] == "T1.d1"
+    assert effect["operations_digest"], "the approval must bind to the operations, not only the plan's name"
     assert "APPLY_PLAN" in item["allowed_responses"]
 
     plans.resume_plans(layout)

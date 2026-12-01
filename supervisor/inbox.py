@@ -578,6 +578,9 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
 # button that always raises when clicked.
 _OWNER_EFFECT_REQUIRED = {"apply_plan": ("plan",), "cancel_plan": ("plan",), "cancel_task": ("task",),
                           "hold": ("task",), "release_hold": ("task",), "diagnose_now": ("task",)}
+# `apply_plan` alone carries one extra, optional key: the digest of the operations it approves
+# (`plans.operations_digest`), admitted here deliberately so `render_choice` never sees it reach a label.
+_OWNER_EFFECT_OPTIONAL = {"apply_plan": ("operations_digest",)}
 _CHOICE_FIELDS = frozenset({"id", "effect", "label", "detail", "preconditions"})
 
 
@@ -628,7 +631,7 @@ def _validate_choice(layout: Layout, task_id: str | None, choice: dict) -> dict:
         missing = [k for k in required if not str(effect.get(k) or "").strip()]
         if missing:
             raise InboxError(f"choice {cid!r}: {name!r} needs {missing}")
-        op_extra = set(effect) - {"op", *required}
+        op_extra = set(effect) - {"op", *required} - set(_OWNER_EFFECT_OPTIONAL.get(name, ()))
         if op_extra:
             raise InboxError(f"choice {cid!r}: {name!r} carries unexpected field(s) {sorted(op_extra)}")
     else:
@@ -676,6 +679,40 @@ def _apply_diagnose_now(layout: Layout, task_id: str) -> dict:
     return {"attempt_id": rec.get("attempt_id")}
 
 
+def _apply_plan_effect(layout: Layout, op: dict, item: dict) -> dict:
+    """`apply_plan`'s own operand: the approval binds to the plan's operations, not only its name, so the digest
+    the effect carries (`op["operations_digest"]`, baked in when the owner's item was opened) is re-checked
+    against the plan's own current operations before the applier is ever asked — the "at the inbox" half of the
+    equality `plans.apply` repeats on its own, for the direct route that never reaches this function at all.
+
+    An effect with no digest at all predates this rule (an item opened before this release): rather than apply
+    an approval that could not have bound to anything, the plan's own operations are re-read once, the digest is
+    stamped onto it (`plans.stamp_approval`, idempotent), and this answer is refused so the owner re-confirms —
+    the one case where a legacy plan's own `approval` is already set by that same stamp is let through, since
+    nothing left to reconcile remains stale."""
+    from . import plans as plans_mod
+    plan_id = op["plan"]
+    plan_doc = plans_mod.load_plan(layout, plan_id)
+    if plan_doc is None:
+        raise InboxError(f"no such plan {plan_id!r}")
+    current_digest = plans_mod.operations_digest(plan_doc.get("operations") or [], plan_doc.get("expected_rev") or {})
+    shown_digest = op.get("operations_digest")
+    if shown_digest is not None:
+        refusal = plans_mod.choice_stale_refusal(shown_digest, current_digest)
+        if refusal is not None:
+            raise InboxError(f"{refusal['code']} plan {plan_id!r}'s operations changed since this choice was "
+                             f"offered; {refusal['message']}")
+    elif not plan_doc.get("approval"):
+        plans_mod.stamp_approval(layout, plan_id, item["id"], current_digest)
+        raise InboxError(f"plan {plan_id!r}'s approval predates the operations digest; its current operations "
+                         f"have been read and the digest stamped, so it must be approved again")
+    result = plans_mod.apply(layout, plan_id)
+    if result.get("status") != "applied":
+        raise InboxError(f"plan {plan_id!r} did not apply ({result.get('status')}: "
+                         f"{[r.get('code') for r in result.get('refusals', [])] or result.get('last_error')})")
+    return result
+
+
 def _apply_owner_effect(layout: Layout, op: dict, by: str, item: dict) -> dict:
     """The six owner-only effects `_OWNER_EFFECT_REQUIRED` lets `_validate_choice` offer: `apply_plan`/
     `cancel_plan` call the plan applier directly (the same one a plan-tier choice's own operations go through —
@@ -693,7 +730,7 @@ def _apply_owner_effect(layout: Layout, op: dict, by: str, item: dict) -> dict:
                          f"owner applies it directly, from the owner-only choice")
     note = f"{item['id']}: owner choice"
     if name == "apply_plan":
-        return plans_mod.apply(layout, op["plan"])
+        return _apply_plan_effect(layout, op, item)
     if name == "cancel_plan":
         return plans_mod.cancel_plan(layout, op["plan"], by=by)
     if name == "cancel_task":
