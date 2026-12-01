@@ -102,6 +102,51 @@ def test_authority_tightening_raises_a_class_never_lowers_one(layout):
     assert plans.authority(doc_b, {}, layout) == plans.CLASS_B, "a project may never loosen the vocabulary's own class"
 
 
+# ------------------------------------------------------------------ authority() reads the lane a create_task's
+# role would actually be dispatched on, never only the cost_category label: the class is the higher of the two,
+# and the mismatch itself is never refused in either direction.
+
+def test_authority_owner_class_when_an_unmetered_label_actually_dispatches_on_a_metered_lane(layout):
+    """cost_category 'claude' is unmetered on its own (class B), but this project routes the engineer role onto
+    the metered claude_api lane regardless of what a task declares -- the class must read the lane, not the
+    label the plan's author chose."""
+    _write_routing(layout, "roles:\n  engineer:\n    adapter: claude_api\n")
+    doc = {"operations": [_create_op("T2", cost_category="claude")]}
+    from supervisor import scheduler
+    assert scheduler.adapter_name(
+        plans.Task.model_validate({"id": "T2", "phase": 0, "title": "t", "objective": "o",
+                                   "owner_role": "engineer", "cost_category": "claude"}), layout) == "claude_api"
+    assert plans.authority(doc, {}, layout) == plans.CLASS_OWNER, "the lane is metered even though the label is not"
+    assert plans.authority(doc, {}) == plans.CLASS_B, "without a layout only the built-in cost lanes resolve"
+
+
+def test_authority_owner_class_survives_an_unmetered_lane_under_a_costlier_label(layout):
+    """The reverse pairing: cost_category 'paid' is metered on its own (class owner), and this project routes
+    the engineer role onto the plain, unmetered python lane regardless -- the mismatch is not refused, and the
+    class is still the higher of the two: the label's."""
+    _write_routing(layout, "roles:\n  engineer:\n    adapter: python\n")
+    doc = {"operations": [_create_op("T2", cost_category="paid")]}
+    from supervisor import scheduler
+    assert scheduler.adapter_name(
+        plans.Task.model_validate({"id": "T2", "phase": 0, "title": "t", "objective": "o",
+                                   "owner_role": "engineer", "cost_category": "paid"}), layout) == "python"
+    assert plans.authority(doc, {}, layout) == plans.CLASS_OWNER, "the label's own class is never under-read"
+
+
+def test_authority_lane_class_never_refuses_the_mismatch_itself(layout):
+    """Neither pairing above is a validate() refusal: propose() accepts both documents clean, the mismatch
+    decides a class, never a refusal, for exactly the reason the project's own ruling gives -- a role may
+    legitimately sit on a lane its cost_category label does not read as."""
+    from tests.conftest import make_task
+    _write_routing(layout, "roles:\n  engineer:\n    adapter: claude_api\n")
+    make_task(layout, "T1", status="BLOCKED")
+    doc = {"plan_schema": 1, "id": "T1.d1", "subject": {"task": "T1"}, "reason": "r", "expected_rev": {"T1": 1},
+           "operations": [_create_op("T2", cost_category="claude"),
+                          {"op": "resume", "task": "T1", "as": "ready"}]}
+    report, refusals = plans.validate(doc, layout)
+    assert refusals == [], refusals
+
+
 # ------------------------------------------------------------------ approver_role(): RF-23, never the proposer
 
 def test_approver_role_skips_the_proposer(layout):

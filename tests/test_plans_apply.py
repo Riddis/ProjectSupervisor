@@ -598,6 +598,85 @@ def test_a_held_subject_is_no_excuse_for_the_approval_digest(layout, monkeypatch
     assert t1.status == TaskStatus.BLOCKED
 
 
+def test_a_plan_approved_at_one_class_that_now_classifies_owner_stops_and_reopens_the_owner_item(layout):
+    """The re-classification check: the operations never changed (the digest above still matches), but
+    `authority()` also reads the live routing configuration, and that moved between the owner's approval and
+    this entry -- a project that newly treats this plan's own cost category as metered, say. Applying it under
+    the lower, stale class is refused; the plan goes back to `awaiting_approval` with a fresh owner item at the
+    class it reads today, and nothing is created."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    proposed = plans.load_plan(layout, PLAN_ID)
+    digest = plans.operations_digest(proposed["operations"], proposed["expected_rev"])
+    item = inbox_mod.create(layout, for_role="owner", subject="Approve plan", summary="needs approval",
+                            kind=inbox_mod.DECISION_KIND, free_text=True, from_="applier",
+                            choices=[{"id": "apply_plan",
+                                     "effect": {"op": "apply_plan", "plan": PLAN_ID, "operations_digest": digest}}],
+                            dedup_key=f"plan-approval:{PLAN_ID}")
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "status": "awaiting_approval", "owner_item": item["id"],
+        "approval": {"item": item["id"], "operations_digest": digest, "class": plans.CLASS_B}})
+    # The owner's own click on the original item is what reaches apply() in real use, through apply_choice();
+    # this test exercises the applier's own entry point directly, as test_operations_digest_mismatch above does
+    # for the sibling (digest) check -- the item is answered first, so it is not left open as a stray afterwards.
+    inbox_mod.answer(layout, item["id"], response="answered elsewhere", by="owner")
+
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text("limits:\n  resource_cost_categories: [deterministic]\n",
+                                                encoding="utf-8")
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "awaiting_approval"
+    assert result["approval"]["class"] == plans.CLASS_OWNER, "the fresh approval is recorded at today's class"
+    assert result["owner_item"] != item["id"]
+    assert not (layout.tasks / "T2.yaml").exists(), "the plan applied under the stale, lower-class approval"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+    open_items = inbox_mod.open_items(layout, "owner")
+    assert len(open_items) == 1
+    new_item = open_items[0]
+    assert new_item["id"] == result["owner_item"]
+    assert new_item["choices"][0]["effect"]["operations_digest"] == digest
+    assert "now classifies" in new_item["summary"], new_item["summary"]
+
+    # idempotent on a repeat sweep at the same new class: never a second item
+    again = plans.apply(layout, PLAN_ID)
+    assert again["owner_item"] == result["owner_item"]
+    assert len(inbox_mod.open_items(layout, "owner")) == 1
+
+
+def test_two_concurrent_appliers_on_the_same_plan_the_second_is_refused_not_queued(layout, monkeypatch):
+    """One applier at a time, per plan: the second concurrent call is refused outright rather than left
+    waiting (nothing would ever release it, since nothing retries this specific call on its own)."""
+    import threading
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["create_task"]
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking(layout_, op, plan_doc):
+        entered.set()
+        assert release.wait(timeout=5), "the second applier never ran, so the first was never released"
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "create_task", blocking)
+
+    results: dict = {}
+
+    def run_first():
+        results["first"] = plans.apply(layout, PLAN_ID)
+    t = threading.Thread(target=run_first)
+    t.start()
+    assert entered.wait(timeout=5), "the first call never reached its own effect"
+    try:
+        with pytest.raises(plans.PlanError, match="already being applied"):
+            plans.apply(layout, PLAN_ID)
+    finally:
+        release.set()
+        t.join(timeout=5)
+    assert results["first"]["status"] == "applied"
+
+
 def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monkeypatch):
     """The residual case: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
     everything else, and `log()` does its own file I/O on a lock that can time out. Each sits after its own status
