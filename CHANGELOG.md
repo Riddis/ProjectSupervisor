@@ -25,7 +25,13 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   never silently deleted. The existing refused-flag list (`--collect-only`, `--co`, `--fix`, and the rest) is
   unchanged and still refuses what it always refused, but it is now a courtesy next to this scan — a better
   error message where it already fires — rather than the guarantee against a declared command's own writes,
-  which this scan now is on its own terms, independent of which flag or option made the write.
+  which this scan now is on its own terms, independent of which flag or option made the write. Whose write a
+  change is, is decided the same way the scan before the commands already decided it, and asked again at the
+  far end of the window rather than only at its start: a root another job declares it owns is excused, including
+  one dispatched after this delivery's own baseline was taken, and so is a path the supervisor's own recorded
+  writes account for — a residue revert, a settings rewrite, a checkpoint — none of which belongs to any
+  attempt. A second task's honest, in-flight work is therefore not refused, reverted or quarantined because it
+  happened to run while another task's declared commands did.
 
   **Migration:** a declared command accepted before this release because its own write landed on a path outside
   the task's scope — a report file, a cache override or a loaded plugin module aimed at a path that already
@@ -33,7 +39,10 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   `verification.permitted_command_writes`. A project whose honest evidence writes a report or coverage file to a
   path outside its own `runs/` directory should add that path's own glob there; most projects need no change,
   since a test runner's ordinary report, cache and scratch output already lands under the pruned paths this
-  release leaves untouched.
+  release leaves untouched. The scan compares the tree itself and knows nothing of a project's ignore rules, so
+  a path the project's own version control ignores is covered by this too — and, since the restore step cannot
+  ask history what such a file held, each refusal also leaves it exactly as found, with its reason on the task
+  and one owner item, on every verification until the glob is added.
 
 ## 2.10.0 — 2026-11-29
 

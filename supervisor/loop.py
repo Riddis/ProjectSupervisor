@@ -206,6 +206,57 @@ def _declared_owned_paths(task: Task) -> list[str]:
     return list(task.owned_paths) if task.owned_paths else []
 
 
+def concurrent_owned_roots(layout: Layout, task_id: str, started: str) -> tuple[str, ...]:
+    """Ownership of OTHER tasks' delivery jobs that overlapped the window opening at `started`: their writes are not
+    this delivery's undeclared changes (supervisor.verify `ignore`). Reviews and chat turns own nothing. A live,
+    running exclusive job (only possible next to a deterministic job) yields "." — the scan then proves nothing and
+    says so, bounded by `gate.check`'s own exclusivity rule refusing a second job over the same ground while
+    that one is still running.
+
+    A job record alone understates this: a task that reached COMPLETE has its job records archived the
+    moment it goes terminal, so a verification landing in the gap between that COMPLETE and the checkpoint commit
+    that later writes the own-writes ledger entry would otherwise read the accepted content as its own undeclared
+    write, exactly as if the job record had never archived. Two more sources close that gap, independent of the
+    live job scan above: a task whose checkpoint is still pending (`checkpoint.pending`), bounded here to one
+    that went COMPLETE on or after `started` — an older, merely stuck checkpoint (a crash left `committing`
+    with nothing on disk, or a `failed` attempt still under its retry bound) never overlapped this attempt and
+    must not excuse it forever; and a task whose own COMPLETE transition finished after `started`, excused
+    even with checkpointing disabled, skipped, or already past its retry bound, where `checkpoint.pending`
+    alone would not see it at all. Neither of these two sources is bounded by a live job the way the first
+    loop is, so neither may fall back to `gate.owned_for`'s undeclared-model-lane EXCLUSIVE ('.') default —
+    only a task's own *declared* `owned_paths` narrows anything here; an undeclared model-lane task (or one
+    declaring `["."]` itself) is left for the first loop, while it is actually running, to excuse.
+
+    Module-level, and reading nothing but `layout` and the store: the post-command write scan
+    (`verify._excused_roots`) asks the same question again from inside the tracked verify job's own process,
+    where there is no Supervisor to ask it of, for a window that opens — rather than closes — when the loop
+    last asked."""
+    out: list[str] = []
+    all_tasks = tasks_mod.load_all(layout)
+    for other in jobs_mod.all_records(layout):
+        if other["task_id"] == task_id or (other.get("spec") or {}).get("kind", "delivery") != "delivery":
+            continue
+        if other["phase"] == "DONE" and str(other.get("finished") or "") < started:
+            continue
+        task = all_tasks.get(other["task_id"])
+        if task is None:
+            try:
+                task = tasks_mod.load(layout, other["task_id"])
+            except Exception:                        # noqa: BLE001 - a task we cannot read narrows nothing
+                continue
+        out += gate.owned_for(task, other.get("adapter", ""), "delivery")
+    for task in checkpoint_mod.pending(layout, all_tasks):
+        if task.id == task_id or checkpoint_mod.completed_at(task) < started:
+            continue
+        out += _declared_owned_paths(task)
+    for task in all_tasks.values():
+        if task.id == task_id or task.status != TaskStatus.COMPLETE or not task.delivery.digest:
+            continue
+        if checkpoint_mod.completed_at(task) >= started:
+            out += _declared_owned_paths(task)
+    return tuple(sorted(set(out)))
+
+
 def _residue_reasons(by_reason: dict[str, list[str]]) -> str:
     """The paths a revert left exactly as found, each under its own reason — one shared rendering for the task note
     and the owner item, so the two can never drift into saying different things about the same residue."""
@@ -1005,50 +1056,8 @@ class Supervisor:
         return proc.stdout if proc.returncode == 0 else None
 
     def _concurrent_owned(self, rec: dict) -> tuple[str, ...]:
-        """Ownership of OTHER tasks' delivery jobs that overlapped this attempt: their writes are not this delivery's
-        undeclared changes (supervisor.verify `ignore`). Reviews and chat turns own nothing. A live, running
-        exclusive job (only possible next to a deterministic job) yields "." — the scan then proves nothing and
-        says so, bounded by `gate.check`'s own exclusivity rule refusing a second job over the same ground while
-        that one is still running.
-
-        A job record alone understates this: a task that reached COMPLETE has its job records archived the
-        moment it goes terminal, so a verification landing in the gap between that COMPLETE and the checkpoint commit
-        that later writes the own-writes ledger entry would otherwise read the accepted content as its own undeclared
-        write, exactly as if the job record had never archived. Two more sources close that gap, independent of the
-        live job scan above: a task whose checkpoint is still pending (`checkpoint.pending`), bounded here to one
-        that went COMPLETE on or after `started` — an older, merely stuck checkpoint (a crash left `committing`
-        with nothing on disk, or a `failed` attempt still under its retry bound) never overlapped this attempt and
-        must not excuse it forever; and a task whose own COMPLETE transition finished after `started`, excused
-        even with checkpointing disabled, skipped, or already past its retry bound, where `checkpoint.pending`
-        alone would not see it at all. Neither of these two sources is bounded by a live job the way the first
-        loop is, so neither may fall back to `gate.owned_for`'s undeclared-model-lane EXCLUSIVE ('.') default —
-        only a task's own *declared* `owned_paths` narrows anything here; an undeclared model-lane task (or one
-        declaring `["."]` itself) is left for the first loop, while it is actually running, to excuse."""
-        started = str(rec.get("created") or "")
-        out: list[str] = []
-        all_tasks = tasks_mod.load_all(self.layout)
-        for other in jobs_mod.all_records(self.layout):
-            if other["task_id"] == rec["task_id"] or (other.get("spec") or {}).get("kind", "delivery") != "delivery":
-                continue
-            if other["phase"] == "DONE" and str(other.get("finished") or "") < started:
-                continue
-            task = all_tasks.get(other["task_id"])
-            if task is None:
-                try:
-                    task = tasks_mod.load(self.layout, other["task_id"])
-                except Exception:                        # noqa: BLE001 - a task we cannot read narrows nothing
-                    continue
-            out += gate.owned_for(task, other.get("adapter", ""), "delivery")
-        for task in checkpoint_mod.pending(self.layout, all_tasks):
-            if task.id == rec["task_id"] or checkpoint_mod.completed_at(task) < started:
-                continue
-            out += _declared_owned_paths(task)
-        for task in all_tasks.values():
-            if task.id == rec["task_id"] or task.status != TaskStatus.COMPLETE or not task.delivery.digest:
-                continue
-            if checkpoint_mod.completed_at(task) >= started:
-                out += _declared_owned_paths(task)
-        return tuple(sorted(set(out)))
+        """`concurrent_owned_roots` for one job record: the window opens when the attempt was created."""
+        return concurrent_owned_roots(self.layout, rec["task_id"], str(rec.get("created") or ""))
 
     def _notify_login_required(self, layout: Layout, engine: str | None, until: float, error: str) -> None:
         """A credential only the owner can renew. One deduped item per engine per login
@@ -1242,11 +1251,13 @@ class Supervisor:
                 if outcome.ok and outcome.report.get("pending_commands"):
                     # the file checks passed now; the commands run in a tracked process job so the loop stays
                     # responsive and PAUSE/DRAIN/STOP apply while tests run. Verification is recorded when it returns.
-                    # `command_write_before`/`command_write_ignore` carry this call's own pre-command baseline and
-                    # concurrent-ownership excuse into that job, so its post-command scan judges the identical
-                    # window the inline path would have.
+                    # `command_write_before`/`command_write_ignore`/`command_write_started` carry this call's own
+                    # pre-command baseline, the concurrent-ownership excuse it had, and when it opened that window,
+                    # so the job's post-command scan judges the same window the inline path would have - and can
+                    # re-ask who owns what at the far end of it, which only the job itself is there to see.
                     self.dispatch_verify(task, rec, dg, outcome.report["pending_commands"], outcome.report.get("fixed") or [],
-                                         outcome.report.get("command_write_before"), outcome.report.get("command_write_ignore") or [])
+                                         outcome.report.get("command_write_before"), outcome.report.get("command_write_ignore") or [],
+                                         outcome.report.get("command_write_started") or "")
                     jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso())
                     tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"], result=result.status,
                                   error=result.error, verification="pending")
@@ -1358,20 +1369,24 @@ class Supervisor:
     IMMEDIATE_RETRY_LANES = gate.MODEL_LANES
 
     def dispatch_verify(self, task: Task, delivery_rec: dict, dg: str, commands: list[dict], fixed: list[str],
-                        command_write_before: dict | None = None, command_write_ignore: list[str] | None = None) -> dict:
+                        command_write_before: dict | None = None, command_write_ignore: list[str] | None = None,
+                        command_write_started: str = "") -> dict:
         """Queue the tracked verify job for one delivery digest: a `process` job running supervisor.verify_job
         on an input file written next to the delivery's run. It owns nothing and passes the gate under DRAIN too, so a
         drain finishes verifying what was delivered before stopping. `command_write_before` is the pre-command
         repo_manifest verify() already took (and `command_write_ignore` the concurrent-ownership roots excused at
         the same moment) - carried into the job's own input so its post-command write scan judges the identical
-        baseline the inline path would have, not a fresh one taken whenever this job happens to start."""
+        baseline the inline path would have, not a fresh one taken whenever this job happens to start.
+        `command_write_started` is when that baseline was taken: the job re-asks which roots another job owns as
+        of its own end of that window, since a neighbour dispatched after this call is in no set written here."""
         run_dir = Path((delivery_rec.get("spec") or {}).get("run_dir") or (self.layout.runs / task.id / delivery_rec["attempt_id"]))
         run_dir.mkdir(parents=True, exist_ok=True)
         input_path = run_dir / "verify_input.json"
         atomic_json(input_path, {"root": str(self.layout.root), "task_id": task.id, "digest": dg, "commands": commands,
                                  "fixed": fixed, "delivery_attempt": delivery_rec["attempt_id"],
                                  "roots": list(task.test_roots), "command_write_before": command_write_before,
-                                 "command_write_ignore": command_write_ignore or []})
+                                 "command_write_ignore": command_write_ignore or [],
+                                 "command_write_started": command_write_started})
         # The child runs with the task root as cwd, which need not contain the supervisor package: import it by path.
         pkg_parent = str(Path(verify_mod.__file__).resolve().parents[1])
         code = (f"import sys; sys.path.insert(0, {pkg_parent!r}); from supervisor.verify_job import main; "

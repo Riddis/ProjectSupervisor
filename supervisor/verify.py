@@ -22,7 +22,8 @@ What is actually checked, and what is not:
   * what those commands themselves write, once every one of them has run, on whichever lane ran them - inline,
     or the tracked verify job (supervisor.verify_job) this project's own default routes through
     (verification_job.as_job): a second repo_manifest, the same pruning as the scan above, compared against the
-    first one (scan_command_writes, shared by both lanes, excused the same `ignore` roots) - an addition (a
+    first one (scan_command_writes, shared by both lanes, excused the same roots another job owns and the same
+    recorded supervisor writes the scan above is) - an addition (a
     path absent from it) is recorded and never refused, a modification or a deletion of a path the first
     manifest already held is refused unless its root-relative key matches a glob in
     `verification.permitted_command_writes` (config/routing.yaml; empty until a project names one).
@@ -354,14 +355,18 @@ def permitted_command_writes(layout: Layout) -> list[str]:
 
 
 def command_write_violations(before: dict, after: dict, permitted: list[str], ignore: tuple[str, ...] = (),
-                             root: Path | None = None) -> tuple[list[str], list[str]]:
+                             root: Path | None = None,
+                             own: dict[str, set] | None = None) -> tuple[list[str], list[str]]:
     """Classify what a round of declared commands changed in the tree: `before` is verify()'s own post-delivery,
     pre-command repo_manifest; `after` is the same function called again once every declared command has run,
     with the same pruning on both sides (a cache or a `.venv`, at any depth; `runs/`, `state/`, `models/`,
     `secrets/`, `uploads/` at the walk's root) - so what reaches this function at all is already pruned for
-    free. `ignore` (with `root`) excludes the roots another, concurrently running job owns
-    (`supervisor.loop._concurrent_owned`) - its own writes during the same window are not this delivery's to
-    answer for, the same excuse the pre-command scan already gets. What is left sorts into an
+    free. Two exemptions, both of them the pre-command scan's own (`_undeclared`) rather than a second, narrower
+    idea of whose write this is: `ignore` (with `root`) excludes the roots another, concurrently running job owns
+    (`supervisor.loop.concurrent_owned_roots`), and `own` (`own_transitions`) excludes a path the supervisor's
+    own recorded writes account for, by the same `_supervisor_wrote` chain - a residue revert, a settings
+    rewrite, a checkpoint - which land in whatever window happens to be open and belong to no attempt at all.
+    What is left sorts into an
     addition - a path `before` does not hold at all - returned first and never refused, and a modification or a
     deletion of a path `before` already held - refused unless its root-relative key matches one of `permitted`'s
     globs (`fnmatch.fnmatchcase`, 3.11-compatible; `*` and `?` cross a path separator exactly like any other
@@ -369,6 +374,8 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
     additions, refused = [], []
     for p in changed_paths(before, after):
         if ignore and root is not None and contained(p, list(ignore), root):
+            continue
+        if own and _supervisor_wrote(before.get(p), after.get(p), own.get(p) or set()):
             continue
         entry = before.get(p)
         if entry is None or entry.get("kind") in (None, "missing"):
@@ -380,21 +387,51 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
     return additions, refused
 
 
+def _excused_roots(layout: Layout, task_id: str, started: str, carried: tuple[str, ...]) -> tuple[str, ...]:
+    """The roots another job owns, for the window the post-command scan judges - which OPENS at the moment the
+    pre-command manifest is taken and closes only once the last declared command has run. `carried` is what the
+    caller already knew at that opening moment (the pre-command scan's own `ignore`, enumerated from the job
+    records that existed then); a job dispatched afterwards, inside the window, is in no snapshot taken then,
+    so the same enumeration runs once more here against the store as it is now, and the two are unioned -
+    otherwise a neighbour's honest, in-flight work inside the roots it declares would be refused, reverted and
+    quarantined under this attempt's own run directory. `started` is the window's opening timestamp, which is
+    what bounds the enumeration's own "overlapped" test.
+
+    The import is local, and the enumeration stays where the ownership rules it reads already live
+    (supervisor.loop, which imports this module): the tracked verify job runs this in its own process, where
+    there is no Supervisor to ask. A store this cannot read excuses no more than `carried` - reading it is
+    another process's write away at any moment, and a scan that died here would fail the delivery for it."""
+    roots = set(carried)
+    if task_id:
+        try:
+            from .loop import concurrent_owned_roots
+            roots |= set(concurrent_owned_roots(layout, task_id, started))
+        except Exception:                 # noqa: BLE001 - unreadable mid-write; `carried` still holds
+            pass
+    return tuple(sorted(roots))
+
+
 def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict],
-                        ignore: tuple[str, ...] = ()) -> Outcome:
+                        ignore: tuple[str, ...] = (), task_id: str = "", started: str = "") -> Outcome:
     """The post-command scan, shared by the inline path (verify(), below) and the tracked verify job
     (supervisor.verify_job): a third repo_manifest, taken now that every declared command in `to_run` has had
     its chance to run, compared against `before_repo` - the same manifest verify() already took just before
     those commands started, carried unchanged into this call (across a process boundary, for the tracked job)
     so both lanes judge the identical baseline rather than two different ones. Folds the verdict into `outcome`
     (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue; an addition is
-    only ever added to its report."""
+    only ever added to its report.
+
+    Whose write it is, is decided with both of the pre-command scan's own exemptions, at this end of the window
+    rather than the other: `task_id`/`started` re-enumerate the concurrently owned roots (`_excused_roots`,
+    unioned with `ignore`), and the own-writes ledger is read fresh here, from the file under `layout.runtime`,
+    because a supervisor write recorded while the commands ran is not in any set a caller could have passed."""
     try:
         post = repo_manifest(layout.root, exclude_files=excluded_files(layout))
     except OSError as exc:
         return Outcome(False, f"post-command snapshot failed: {exc}")
     additions, refused = command_write_violations(before_repo, post, permitted_command_writes(layout),
-                                                  ignore=ignore, root=layout.root)
+                                                  ignore=_excused_roots(layout, task_id, started, ignore),
+                                                  root=layout.root, own=own_transitions(layout))
     if refused:
         residue = {p: {"before": before_repo.get(p), "after": post.get(p)} for p in refused}
         cmds = "; ".join(str(c.get("command", "")).strip() for c in to_run if isinstance(c, dict) and c.get("command"))
@@ -881,10 +918,11 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
     answerable for; `checks` are the task contract's own executable checks, re-run before the worker's evidence.
     With `run_commands=False` the file checks run now and the commands are returned as `report["pending_commands"]`
     for a tracked verify job to execute — the Outcome is then provisional (ok=True, nothing recorded) and its
-    report also carries `command_write_before` (this call's own pre-command repo_manifest) and
-    `command_write_ignore` (`ignore`, unchanged) across, so that job's own post-command scan
-    (supervisor.verify_job, scan_command_writes) judges the identical baseline and the identical excused roots
-    this call would have."""
+    report also carries `command_write_before` (this call's own pre-command repo_manifest),
+    `command_write_ignore` (`ignore`, unchanged) and `command_write_started` (the moment that baseline was
+    taken) across, so that job's own post-command scan (supervisor.verify_job, scan_command_writes) judges the
+    identical baseline this call would have, and can re-ask which roots another job owns for the window that
+    opens here."""
     missing = [f for f in files if not (layout.root / f).exists()]
     if missing:
         return Outcome(False, "missing artifacts: " + ", ".join(missing))
@@ -894,7 +932,10 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
         return Outcome(False, "writes outside owned paths: " + ", ".join(violations))
     if before and before.get("error"):
         return Outcome(False, f"pre-dispatch snapshot failed: {before['error']}")
+    window_open = ""                  # when the post-command scan's own window opens: before its baseline is read
     if before:
+        from .store import now_iso
+        window_open = now_iso()
         try:
             after = snapshot(layout, task)
         except OSError as exc:
@@ -936,7 +977,8 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
             return Outcome(True, "artifacts present; commands pending",
                            report={"pending_commands": to_run, "fixed": fixed,
                                     "command_write_before": (after.get("repo") or {}) if before else None,
-                                    "command_write_ignore": list(ignore)})
+                                    "command_write_ignore": list(ignore),
+                                    "command_write_started": window_open})
         lim = limits(layout)              # the inline path clamps the two time limits (G3): it holds state/.lock
         ok, results = run_declared_tests(layout.root, to_run, allowed_test_commands(layout), tag=f"verify_{task.id}",
                                          roots=tuple(task.test_roots), timeout_s=min(lim["per_command_timeout_s"], TEST_TIMEOUT_S),
@@ -944,6 +986,7 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
                                          layout=layout)
         outcome = commands_outcome(ok, results, fixed, bool(checks), environment=declared_environment(layout))
         if before:
-            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore)
+            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore,
+                                          task_id=task.id, started=window_open)
         return outcome
     return Outcome(True, "artifacts present" if files else "no artifacts declared")
