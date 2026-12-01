@@ -44,6 +44,27 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   ask history what such a file held, each refusal also leaves it exactly as found, with its reason on the task
   and one owner item, on every verification until the glob is added.
 
+- **Fixed: a declared test root's own virtual environment could be rewritten before the interpreter it
+  chooses ever started.** The previous release's own stated limit was that where a declared command names its
+  own working directory, the interpreter it is re-run under is that directory's own virtual environment when
+  one exists — and that virtual environment is pruned from every undeclared-write scan at any depth, so a
+  write arming it, landing before the declared commands run, was invisible to every check this project makes.
+  Verification now records, for each of a task's own `test_roots` that carries its own virtual environment, the
+  digest of the handful of files that run when that environment's interpreter starts — the interpreter binary
+  itself, every `*.pth` file in its site-packages, and the two startup-customisation modules read by name if
+  either is present, `sitecustomize.py` and `usercustomize.py` — and compares that recording at verification,
+  refusing outright and naming the one file, not the whole environment, the moment any of them differs between
+  dispatch and verification. A test_roots entry with no virtual environment of its own costs nothing here and
+  is unaffected; an ordinary dependency installed into that environment's site-packages is not one of the four
+  kinds this hashes and is left alone, so a sub-project whose suite needs its own dependencies keeps working
+  exactly as it does today. The route this closes is pre-existing, not new to this release; what is new is that
+  it is now refused rather than only named as a limit.
+
+  **Migration:** none. Nothing a project already declares writes into its own `test_roots`'s `.venv` during an
+  honest verification re-run, so no delivery accepted before this release is refused by it; the refusal reaches
+  only an attempt that rewrites one of these four files before the declared commands using that interpreter
+  run.
+
 ## 2.10.0 — 2026-11-29
 
 **No state or config shape change.** No stored document's shape moved in this release, so `supervisor migrate`
