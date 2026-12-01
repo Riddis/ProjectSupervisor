@@ -136,17 +136,38 @@ def test_idle_alert_is_not_raised_for_an_owner_hold_alone(layout):
 
 def test_idle_alert_is_not_raised_for_a_capacity_held_dispatch(layout):
     """A job record the launch gate itself is holding for lack of capacity will resume on its own once the
-    window resets; that is a deferred dispatch, not a stall, and must never be read as idle."""
+    window resets; that is a deferred dispatch, not a stall, and must never be read as idle while the reset it
+    names is still ahead -- the exact shape of the bug this guards: fired 20 minutes into a 29-minute hold."""
     _in_status(layout, "A", "IN_PROGRESS")
     jobs.prepare(layout, "A", "A.a1", "claude_cli", {})
-    jobs.set_phase(layout, "A.a1", "PREPARED", held="capacity: no capacity available until later")
+    now = time.time()
+    jobs.set_phase(layout, "A.a1", "PREPARED", held="capacity: no capacity available until later",
+                   held_reset_epoch=now + 29 * 60)
 
     sup = Supervisor(layout, sleep_s=0)
-    now = time.time()
-    for bump in (0, 60, 3600, 2 * 3600):
+    for bump in (0, 60, 20 * 60):
         assert sup.alert_if_idle(now=now + bump) is None, (
-            "a dispatch deferred for capacity must never raise the idle alert by itself"
+            "a dispatch deferred for capacity must never raise the idle alert while its own named reset is "
+            "still ahead"
         )
+
+
+def test_capacity_hold_past_its_named_reset_alerts_once(layout):
+    """A capacity hold with no expiry would make a real stall permanently invisible: once the reset it named
+    has passed (plus the stall grace) and the record is still held, it is a stall again, exactly as any other
+    held reason already is, and the idle alert -- its only other watcher -- becomes eligible once more."""
+    _in_status(layout, "A", "IN_PROGRESS")
+    jobs.prepare(layout, "A", "A.a1", "claude_cli", {})
+    now = time.time()
+    jobs.set_phase(layout, "A.a1", "PREPARED", held="capacity: no capacity available until later",
+                   held_reset_epoch=now - 2 * 3600)                # named reset already long past
+
+    sup = Supervisor(layout, sleep_s=0)
+    grace = sup._stall_grace()
+    assert sup.alert_if_idle(now=now) is None                      # idle clock starts: the hold no longer exempts it
+    item = sup.alert_if_idle(now=now + 2 * grace)
+    assert item is not None, "a capacity hold whose named reset has passed must alert, the same as any stall"
+    assert sup.alert_if_idle(now=now + 2 * grace + 1) is None, "the same stuck set raises exactly one alert"
 
 
 def test_open_idle_alert_closes_when_a_named_task_moves_and_a_later_one_can_still_open(layout):
