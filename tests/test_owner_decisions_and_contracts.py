@@ -102,7 +102,7 @@ def test_a_task_blocked_for_the_owner_reaches_the_inbox_once_and_requeue_resumes
 def write_seed(layout, artifacts):
     doc = yaml.safe_load((layout.tasks / "T.yaml").read_text(encoding="utf-8"))
     seed = {k: v for k, v in doc.items() if k in tasks.CONTRACT_FIELDS or k in ("id", "status")}
-    seed.update(artifacts=artifacts, owned_paths=["."])
+    seed.update(artifacts=artifacts, owned_paths=["out"])
     extra = dict(seed, id="NEW", status="NOT_STARTED")
     (layout.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [seed, extra]}), encoding="utf-8")
 

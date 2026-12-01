@@ -371,6 +371,20 @@ def _matches_on_disk(root: Path | None, a: str) -> bool:
         return False
 
 
+def _store_scope_allowed(rel: str) -> bool:
+    """True for anything not under `state/`, and for the one shape a contract may declare there: a decision
+    record under `state/decisions/`, or a seed file sitting directly at the store root
+    (`state/<name>_seed.yaml`). Shared by `protected_scope_problems` (`owned_paths` and `artifacts` both,
+    refused) and `artifact_problems` (`artifacts` only, where a path outside this one shape is refused as a run's
+    own evidence rather than a deliverable) so the two checks agree about the same path."""
+    segs = re.split(r"[\\/]", rel)
+    if segs[0] != "state":
+        return True
+    decision_record = len(segs) >= 3 and segs[1] == "decisions"
+    root_seed = len(segs) == 2 and segs[1].endswith("_seed.yaml")
+    return decision_record or root_seed
+
+
 def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[list[str], list[str]]:
     """(errors, warnings) for artifact entries. loop._expand_artifacts reads each entry as a file path relative to the
     root, or a glob when it contains *?[.
@@ -378,8 +392,8 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     Errors — structurally no file can ever satisfy the entry, so it would fail every delivery forever and a new or
     re-imported contract carrying one is refused: empty or padded entries, absolute or escaping paths, directories
     ("cycle_N/", or with `root` an existing directory), characters no file name can hold ("<id>"), and a path under
-    `runs/` or under `state/` outside `AUTHORED_STATE` — the loop keeps both as a run's own evidence and never
-    as a deliverable, so no artifact entry there can ever be satisfied.
+    `runs/` or under `state/` outside the one shape `_store_scope_allowed` permits — the loop keeps both as a
+    run's own evidence and never as a deliverable, so no artifact entry there can ever be satisfied.
 
     Warnings — the spelling looks like prose or a placeholder ("runs contact sheets", "S1..S6", "EXP-1xx",
     "round_N") but is a legal file name, and real projects do name files "Final Report.md" or "out/xx.json". The
@@ -401,8 +415,9 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
             elif a.endswith(("/", "\\")) or (root is not None and not any(c in a for c in "*?[")
                                                 and (root / a).is_dir()):
                 why = "is a directory — list its files or a glob such as dir/*"
-            elif a.startswith("runs/") or (a.startswith("state/") and not a.startswith(AUTHORED_STATE)):
-                why = "is under runs/ or state/ (outside state/decisions/) — a run's evidence, never a deliverable"
+            elif a.startswith("runs/") or (a.startswith("state/") and not _store_scope_allowed(a)):
+                why = ("is under runs/ or state/ (outside state/decisions/ or a seed file at the store root) — "
+                       "a run's evidence, never a deliverable")
             elif _ILLEGAL.search(a):
                 why = "has a placeholder or a character no file name can hold (<...>, \", |) — use a glob such as out/*/summary.json"
             if why:
@@ -440,6 +455,70 @@ def owned_path_problems(tasks: Iterable[Task]) -> list[str]:
             if p.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", p) or ".." in re.split(r"[\\/]", p):
                 errors.append(f"{t.id}: owned_paths {p!r} must be a path relative to the project root")
     return errors
+
+
+def protected_scope_problems(tasks: Iterable[Task]) -> list[str]:
+    """Errors for an `owned_paths` or `artifacts` entry naming a path no contract may claim: anywhere under the
+    secrets folder or the version-control folder (never a deliverable, never even visible to verification — a
+    write there must be refused outright, not merely kept off the allow-list), or under the store outside the
+    one shape a contract may legitimately declare there: a decision record under `state/decisions/`, or a seed
+    file directly at the store root (`state/<name>_seed.yaml`). Every other path under the store is runtime
+    state a command writes, never a contract's own scope. The traversal segment is split on either separator,
+    the same reading `owned_path_problems` gives a patched write scope, so a `\\`-joined entry hides nothing a
+    POSIX worker would otherwise miss. Checked wherever a contract is created or changed: `check_new` and
+    `import_seed`'s own create and update branches."""
+    errors = []
+    for t in tasks:
+        for field, entries in (("owned_paths", t.owned_paths), ("artifacts", t.artifacts)):
+            for p in entries:
+                segs = re.split(r"[\\/]", p)
+                top = segs[0]
+                if top == "secrets":
+                    errors.append(f"{t.id}: {field} {p!r} is under the secrets folder — credentials are never a "
+                                  f"contract's deliverable or write scope")
+                elif top == ".git":
+                    errors.append(f"{t.id}: {field} {p!r} is under the version-control folder — no contract may "
+                                  f"own version history")
+                elif top == "state" and not _store_scope_allowed(p):
+                    errors.append(f"{t.id}: {field} {p!r} is under the store outside the one shape a "
+                                  f"contract may declare there — a decision record under state/decisions/, "
+                                  f"or a seed file directly at the store root")
+    return errors
+
+
+_WARNED_SCOPE_FOLDERS = ("config", "runs")
+
+
+def _scope_warning_hit(p: str) -> bool:
+    if p in (EXCLUSIVE, "*"):
+        return True
+    return re.split(r"[\\/]", p)[0] in _WARNED_SCOPE_FOLDERS
+
+
+_SCOPE_WARNING_TAIL = "review what this contract can reach before accepting it"
+
+
+def _protected_scope_warning(t: Task) -> str | None:
+    """One warning, naming the first matching entry, for a contract whose `owned_paths` or `artifacts` cover the
+    configuration folder, the run folder, or the whole root (declared as `.` or `*`): each is legitimate and in
+    routine use, but each also reaches the project's own configuration or an attempt's own run directory, which
+    is worth a human's look before the import is accepted. Warning, never an error, and at most one per
+    contract regardless of how many entries match."""
+    for field, entries in (("owned_paths", t.owned_paths), ("artifacts", t.artifacts)):
+        for p in entries:
+            if _scope_warning_hit(p):
+                return (f"{t.id}: {field} {p!r} covers the project's configuration, an attempt's run directory, "
+                       f"or the whole root — {_SCOPE_WARNING_TAIL}")
+    return None
+
+
+def is_protected_scope_warning(message: str) -> bool:
+    """True for the one `contract_warnings` entry that must never be promoted to a plan refusal: the warning for
+    a scope covering the configuration folder, the run folder, or the whole root. Every other entry
+    `contract_warnings` returns names something that would actually park or fail the task, which is what a
+    plan's own RF-18 exists to refuse (`plans.py`'s two call sites); this one is a human's own judgement call on
+    an otherwise legal contract and must stay a warning on every route, including the plan one."""
+    return message.endswith(_SCOPE_WARNING_TAIL)
 
 
 NEW_ROW_STATUSES = frozenset({TaskStatus.NOT_STARTED.value, TaskStatus.READY.value, TaskStatus.BLOCKED.value})
@@ -522,6 +601,9 @@ def contract_warnings(tasks: Iterable[Task], layout: Layout) -> list[str]:
             if not verify.permitted(check.command, allowed):
                 out.append(f"{t.id}: check {check.command!r} is not in verification.allowed_test_commands; "
                            f"verification would refuse it")
+        scope_warning = _protected_scope_warning(t)
+        if scope_warning:
+            out.append(scope_warning)
     return out
 
 
@@ -672,6 +754,7 @@ def check_new(layout: Layout, doc: dict, combined: dict[str, Task] | None = None
     combined[task.id] = task
     art_errors, warnings = artifact_problems([task], root=layout.root)
     art_errors += owned_path_problems([task])
+    art_errors += protected_scope_problems([task])
     art_errors += status_errors
     warnings += contract_warnings([task], layout)
     job_errors, job_warnings = job_schema_problems(layout, task.job)
@@ -760,6 +843,7 @@ def import_seed(layout: Layout, seed_path: Path, update_ids: Iterable[str] = (),
 
     art_errors, warnings = artifact_problems(changed, root=layout.root)
     art_errors += owned_path_problems(changed)
+    art_errors += protected_scope_problems(changed)
     art_errors += new_row_errors
     warnings += contract_warnings(changed, layout)
     from . import needs as needs_mod

@@ -98,14 +98,16 @@ def test_seed_import_refuses_a_store_path_outside_the_one_shape(tmp_path, bad):
 
 def test_create_accepts_a_decision_record_and_a_root_seed_file(tmp_path):
     lay = project(tmp_path)
-    out = tasks.create(lay, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"]),
+    out = tasks.create(lay, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"],
+                                     artifacts=["state/decisions/D-900-example.md", "state/a_seed.yaml"]),
                        actor="owner")
     assert out["id"] == "T1"
     assert "warnings" not in out
 
 
 def test_seed_import_accepts_a_decision_record_and_a_root_seed_file(tmp_path):
-    lay = project(tmp_path, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"]))
+    lay = project(tmp_path, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"],
+                                     artifacts=["state/decisions/D-900-example.md", "state/a_seed.yaml"]))
     out = tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")
     assert out["created"] == ["T1"]
     assert "warnings" not in out

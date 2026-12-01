@@ -627,6 +627,8 @@ def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task],
                                         "paths": []})
         refusals = tasks_mod.contract_warnings([task_obj], layout)
         for w in refusals:
+            if tasks_mod.is_protected_scope_warning(w):
+                continue
             out.append(_rf("RF-18", i, "task", _safe(w, layout)))
     return out
 
@@ -705,7 +707,8 @@ def _patched_contract_refusals(i: int, t: Task, fields: dict, layout: Layout) ->
         return [_rf("RF-02", i, "fields.artifacts", _safe(art_errors[0], layout))]
     before = set(tasks_mod.contract_warnings([t], layout))
     return [_rf("RF-18", i, "fields", _safe(w, layout))
-            for w in tasks_mod.contract_warnings([patched], layout) if w not in before]
+            for w in tasks_mod.contract_warnings([patched], layout)
+            if w not in before and not tasks_mod.is_protected_scope_warning(w)]
 
 
 def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> list[Refusal]:
