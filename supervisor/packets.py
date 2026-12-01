@@ -91,7 +91,13 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
                 "chosen here — that directory's `.venv` if it has one, otherwise the supervisor's own — so what "
                 "you write as the first word of the command does not select it.\n"
                 '`{"command": "python -m pytest tests/test_widget.py", "cwd": ' + json.dumps(example) + ', "exit_code": 0}`'
-                f"\nFor a command with no `cwd` of its own: {pinned}")
+                f"\nFor a command with no `cwd` of its own: {pinned}"
+                "\n\n**Shell envelope for this work.** Your own work (not only a declared test) also reaches one "
+                "of the roots above, outside the project root a session's sandbox defaults to: run one plain "
+                "command per call there, its own argv, not a string a shell re-parses — no `&&`/`;`/`|` chain, "
+                "no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` wrapper. Only that bare form is "
+                "guaranteed to reach a root outside the project; chain steps as separate calls, never as separate "
+                "clauses of one shell command.")
     return (f"\n\nVerification re-runs each command from `{layout.root}` with the supervisor's own interpreter. "
             f"{pinned}")
 
@@ -547,12 +553,13 @@ OWNER_LINE_MARKER = "owner:"
 MANDATORY_LINE_MARKERS = (BLOCKING_LINE_MARKER, REPORT_LINE_MARKER, OWNER_LINE_MARKER)
 
 
-def _drop_note(dropped: int, shortened: int, report_ref: str | None) -> str:
+def _drop_note(dropped: int, shortened: int, wrapped: int, report_ref: str | None) -> str:
     """The one line cap_detail appends wherever it removed something, so a brief never comes back quietly
     short: what went, how much of it, and where the whole thing can still be read. The two other caps on this
     path (the text snapshot and the quoted diff) already say so in their own text; this is the same courtesy."""
     what = [part for part in (f"{dropped} line(s) left out" if dropped else "",
-                              f"{shortened} over-long line(s) shortened" if shortened else "") if part]
+                              f"{shortened} over-long line(s) shortened" if shortened else "",
+                              f"{wrapped} over-long line(s) wrapped" if wrapped else "") if part]
     where = f"the whole text is in {report_ref}" if report_ref else "read the whole text at its source"
     return f"\n... ({', '.join(what)} at this brief's size cap; {where})\n"
 
@@ -577,10 +584,13 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
     running total still fits in `cap`.
 
     `hard_cap` is the ceiling on the result, and is what the mandatory class degrades against: a single
-    mandatory line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the reader sees it), and
-    once the ceiling is reached the mandatory lines still to come are left out too. Both bounds can only ever
-    reach the blocking list after the droppable class is already gone, so the ordering of loss is unchanged —
-    what is new is that there is an end to it.
+    blocking-finding or report line longer than `MANDATORY_LINE_CAP` is shortened in place (marked, so the
+    reader sees it); an owner's own line is wrapped into several marked lines, none of them over the per-line
+    cap, instead — the whole instruction is still there, just no longer one line, since it is acted on directly
+    rather than re-derived the way a finding's own report is — and once the ceiling is reached the
+    mandatory lines still to come are left out too. Both bounds can only ever reach the blocking list after the
+    droppable class is already gone, so the ordering of loss is unchanged — what is new is that there is an end
+    to it.
 
     Whatever was removed, the returned text ends with a note (`_drop_note`) naming how many lines went and the
     review report's own path when the text carried one — the path is named even when its own line was past the
@@ -592,7 +602,7 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
         return detail
     ceiling = max(cap, hard_cap - _DROP_NOTE_RESERVE)
     out: list[str] = []
-    total = dropped = shortened = 0
+    total = dropped = shortened = wrapped = 0
     report_ref: str | None = None
     for line in detail.splitlines(keepends=True):
         stripped = line.lstrip()
@@ -600,23 +610,31 @@ def cap_detail(detail: str, cap: int = DETAIL_CAP, hard_cap: int = DETAIL_HARD_C
             report_ref = stripped[len(REPORT_LINE_MARKER):].strip()[:_REPORT_REF_CAP] or None
         if stripped.startswith(MANDATORY_LINE_MARKERS):
             body = line.rstrip("\r\n")
+            eol = line[len(body):]
             kept = line
-            if len(body) > MANDATORY_LINE_CAP:
-                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + line[len(body):]
+            is_owner_line = stripped.startswith(OWNER_LINE_MARKER)
+            if len(body) > MANDATORY_LINE_CAP and is_owner_line:
+                pieces = [body[i:i + MANDATORY_LINE_CAP] for i in range(0, len(body), MANDATORY_LINE_CAP)]
+                kept = ("\n".join([pieces[0]] + [f"{OWNER_LINE_MARKER} {p}" for p in pieces[1:]])) + eol
+            elif len(body) > MANDATORY_LINE_CAP:
+                kept = body[:MANDATORY_LINE_CAP] + MANDATORY_LINE_TRUNCATION + eol
             if total + len(kept) > ceiling:
                 dropped += 1
                 continue
             out.append(kept)
             total += len(kept)
             if kept is not line:
-                shortened += 1
+                if is_owner_line:
+                    wrapped += 1
+                else:
+                    shortened += 1
         elif total + len(line) <= cap:
             out.append(line)
             total += len(line)
         else:
             dropped += 1
-    if dropped or shortened:
-        out.append(_drop_note(dropped, shortened, report_ref))
+    if dropped or shortened or wrapped:
+        out.append(_drop_note(dropped, shortened, wrapped, report_ref))
     return "".join(out)
 
 

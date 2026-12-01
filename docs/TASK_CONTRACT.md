@@ -132,9 +132,9 @@ artifacts), `result`, `paths`, `notes`, `guidance` (from a diagnosis requeue or 
 
 ```
 NOT_STARTED/READY ─dispatch─▶ IN_PROGRESS ─delivery+verify ok─▶ WAITING_FOR_REVIEW ─all ACCEPT─▶ WAITING_FOR_HUMAN ─owner ACCEPT─▶ COMPLETE
-                                   │                                   │ REVISE/REJECT                 │ MODIFY/REJECT
-                                   │ verify fails                      ▼                               ▼
-                                   ▼                            IN_PROGRESS (revision)          IN_PROGRESS (revision)
+                                   │                                   │ REVISE/REJECT                 │ MODIFY        │ REJECT
+                                   │ verify fails                      ▼                               ▼               ▼
+                                   ▼                            IN_PROGRESS (revision)          IN_PROGRESS (revision)  held (owner)
                                 FAILED ─retry budget─▶ BLOCKED (diagnosis → requeue / defer / architect / owner)
 ```
 
@@ -142,6 +142,12 @@ Only `tasks.advance()` reaches COMPLETE: verification ok ∧ every required revi
 (no approval needed ∨ owner ACCEPT for this digest). A new delivery digest supersedes older verification, reviews and
 approvals. An owner may force a status with a note (`supervisor task set-status --force --actor owner`); it is
 persisted and rendered as *(forced)*.
+
+An owner's answer on a pending approval forks the same way a reviewer's own verdict does, but not identically: MODIFY
+(or REDO) takes the revision route REVISE already takes (`escalation.dispatch_revision`, the owner named as its
+source); REJECT is a verdict on the approach, not a list of repairs, and holds the task for the owner instead
+(`tasks.hold`) — the same durable, visible stop a deliberate Hold always is, never a revision and never left
+IN_PROGRESS with nothing in flight.
 
 Retry budget: automatic revisions by cause (`substance`, `infra`, `stall`, `review`, plus a `total` across all of
 them; limits and the cause table are data in `routing.yaml escalation.budget`), the second revision of a distinct
@@ -190,6 +196,15 @@ is swept like any other stall. When the whole pipeline is idle (nothing
 running, nothing eligible, nothing waiting on the owner, work remaining) for twice the grace period, one
 **Pipeline idle — nothing can run** item lists the stuck tasks and what each waits for (once per stuck set).
 
+The loop itself also stops, separately from any one task: five loop errors inside ten minutes trips its own
+breaker, which logs `loop_blocked`, opens a **Loop stopped: repeated error** owner item naming the last error, and
+exits — never just a heartbeat left at BLOCKED with the cause inferred from a gap in the log.
+
+A COMPLETE task's checkpoint commit that fails stays `failed` and is retried automatically, within its own bound;
+past that bound, or a `refused` digest mismatch, it needs a person — the owner clears the record, or forces one
+more attempt right away with `supervisor checkpoint retry <task_id>` (`checkpoint.retry`), bypassing the automatic
+bound.
+
 ### Verification (2.4.0)
 
 A delivery's `tests` entries (`{command, exit_code, cwd?, timeout_s?}`) may each carry a `cwd` naming one of the
@@ -224,8 +239,11 @@ PASSED **and** its declared requirements are met: `evidence_required: true` need
 to false when absent. `supervisor gate set G0 PASSED --evidence path1,path2 --actor owner` and `supervisor gate ack
 G0` (or the Control Center's *Acknowledge gate* button) record it; the set is refused with a clear error when the
 evidence is missing or when a non-owner actor (an agent, the default `cli`) tries to pass an owner gate — an owner's
-own PASSED doubles as the acknowledgement. Gates are not necessarily linear — a phase may require a gate from a
-non-adjacent phase.
+own PASSED doubles as the acknowledgement. `gate set` is refused the same way, naming the gate id, for a status
+word outside the declared set, for a gate id the gate record never defined (`gate set` only records a status, it
+never creates one), and for a second PASSED on a gate already PASSED (move it to OPEN or FAILED first if it
+genuinely needs to be passed again — a replay of the exact same command is treated as a no-op, not a second
+refusal). Gates are not necessarily linear — a phase may require a gate from a non-adjacent phase.
 
 ## Decisions (`state/decisions/D-nnn-<slug>.md`)
 

@@ -82,3 +82,9 @@ release's contract) and G3 (Linux and Windows) on every push to `main` and every
 settings, not in a file (Settings → Branches → `main`: require a pull request and the status checks
 `G1 boundary check`, `G2 plugin API`, `G3 suite (ubuntu-latest)`, `G3 suite (windows-latest)`). A new check is
 added there once it has passed on a pull request.
+
+The same workflow also runs a `lint` job, the error-class subset of `ruff check` (unused imports, redefinitions,
+unused variables and their pyflakes neighbours, never a style rule) at a pinned version — narrow on purpose, so a
+contributor's formatting taste never blocks a merge. It is not its own branch-protection context; the workflow's
+`all_gates` job (rendered name `all gates`, the one fixed-name context the per-package matrix needs) names it in
+`needs`, so a failing lint job fails that one required context too.
