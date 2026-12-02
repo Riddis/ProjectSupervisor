@@ -56,12 +56,17 @@ def test_write_scope_emits_both_a_relative_and_an_absolute_rule(layout):
     from supervisor.adapters.claude_cli import write_scope
     run_dir = layout.runs / "T" / "T.a1"
     rules = write_scope(layout, run_dir, "run_dir")
-    assert rules == ["runs/T/T.a1/**", "//" + run_dir.resolve().as_posix() + "/**"]
+    resolved = run_dir.resolve().as_posix()
+    drive, rest = resolved[0], resolved[2:]
+    assert rules == ["runs/T/T.a1/**", f"//{drive.lower()}{rest}/**"]
     assert write_scope(layout, run_dir, None) is None
     assert write_scope(layout, run_dir, "custom/path/**") == ["custom/path/**"]
 
 
-def test_review_lane_command_allows_both_write_scope_forms(layout):
+def test_review_lane_command_emits_edit_rules_for_both_write_scope_forms(layout):
+    """A probe against the real CLI found the Write tool is governed by `Edit(<path>)` permission rules, never
+    by a `Write(<path>)` rule in any spelling: the confined review lane's own HANDOFF.md write was denied in
+    every one of three shipped versions until the allow rule named `Edit`, not `Write`."""
     make_task(layout, "R", reviewer=())
     def fn(doc):
         doc["job"] = {"adapter": "claude_cli", "role": "code_review", "write_scope": "run_dir", "tools": "reviewer"}
@@ -71,8 +76,9 @@ def test_review_lane_command_allows_both_write_scope_forms(layout):
     assert isinstance(spec["write_scope"], list)             # the persisted spec carries the list form
     argv = ad.command(spec)
     allow = argv[argv.index("--allowedTools") + 1:]
-    assert any(a.startswith("Write(runs/R/R.a1") for a in allow)
-    assert any(a.startswith("Write(//") for a in allow)
+    assert any(a.startswith("Edit(runs/R/R.a1") for a in allow)
+    assert any(a.startswith("Edit(//") for a in allow)
+    assert not any(a.startswith("Write(") for a in allow)   # never matches a real Write call on this CLI version
 
 
 def test_command_tolerates_a_stale_string_write_scope_from_a_pre_fix_job_record(layout):
@@ -88,8 +94,8 @@ def test_command_tolerates_a_stale_string_write_scope_from_a_pre_fix_job_record(
     spec["write_scope"] = spec["write_scope"][0]              # simulate the pre-fix persisted shape
     argv = ad.command(spec)
     allow = argv[argv.index("--allowedTools") + 1:]
-    write_rules = [a for a in allow if a.startswith("Write(")]
-    assert write_rules == [f"Write({spec['write_scope']})"]  # exactly one rule for the whole scope, not one per char
+    edit_rules = [a for a in allow if a.startswith("Edit(")]
+    assert edit_rules == [f"Edit({spec['write_scope']})"]  # exactly one rule for the whole scope, not one per char
 
 
 def test_command_shape(layout):

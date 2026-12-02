@@ -43,6 +43,44 @@ def test_delivery_brief_contains_the_contract_and_result_block(layout):
     assert task.objective in brief and task.acceptance in brief and '"kind":"delivery"' in brief
 
 
+def test_round_instruction_is_round_1_or_later_round(layout):
+    assert packets.round_instruction(1) == packets.ROUND_1_INSTRUCTION
+    assert packets.round_instruction(2) == packets.LATER_ROUND_INSTRUCTION
+    assert packets.round_instruction(5) == packets.LATER_ROUND_INSTRUCTION
+
+
+def test_delivery_brief_carries_no_round_block_when_the_job_names_no_round(layout):
+    """An ordinary delivery task (no `job.review_round`) is not a round of anything; the brief must not
+    carry a '## Round' heading at all."""
+    make_task(layout, "N")
+    task = tasks.load(layout, "N")
+    brief = packets.delivery_brief(layout, task)
+    assert "## Round" not in brief
+
+
+def test_delivery_brief_carries_the_first_round_instruction_for_a_round_1_review_task(layout):
+    """A delivery task whose own deliverable IS a review (a release review's own first round) is marked with
+    `job.review_round`. Round 1 gets the first-pass framing, not the later-round one."""
+    make_task(layout, "RR1", job={"adapter": "claude_cli", "role": "code_review", "review_round": 1})
+    task = tasks.load(layout, "RR1")
+    brief = packets.delivery_brief(layout, task)
+    assert "## Round 1" in brief
+    assert packets.ROUND_1_INSTRUCTION in brief
+    assert packets.LATER_ROUND_INSTRUCTION not in brief
+
+
+def test_delivery_brief_carries_the_later_round_instruction_for_a_later_round_review_task(layout):
+    """The later-round review instruction never reached a release review's own later rounds: nothing above
+    round 1 ever called `release_review_round_block`. A task whose `job.review_round` is 3 must get the
+    later-round framing, not the first-pass one."""
+    make_task(layout, "RR3", job={"adapter": "claude_cli", "role": "code_review", "review_round": 3})
+    task = tasks.load(layout, "RR3")
+    brief = packets.delivery_brief(layout, task)
+    assert "## Round 3" in brief
+    assert packets.LATER_ROUND_INSTRUCTION in brief
+    assert packets.ROUND_1_INSTRUCTION not in brief
+
+
 def test_review_brief_carries_the_digest_and_artifacts_never_the_producers_notes(layout):
     make_task(layout, "T")
     def fn(doc):
