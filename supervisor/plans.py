@@ -1978,6 +1978,30 @@ def _refuse_forged_resumption(layout: Layout, plan_id: str, doc: dict) -> dict:
     return out
 
 
+def _refuse_unapproved_resumption(layout: Layout, plan_id: str, doc: dict, current_class: str) -> dict:
+    refusal = {"code": "plan-resume-unapproved", "op_index": None, "field": "approval",
+               "message": f"this plan classifies {current_class!r}, above the one class that needs no approval, "
+                          f"and carries no recorded approval naming it; refusing to execute it",
+               "rule": "a plan found applying or stuck is resumed only when its class is A or a recorded "
+                       "approval names it"}
+    out = _fail_refused(layout, plan_id, [refusal])
+    path = path_for(layout, plan_id)
+    try:
+        rel = path.relative_to(layout.root).as_posix()
+    except ValueError:
+        rel = str(path)
+    summary, detail = inbox_mod.fit(
+        f"Plan {plan_id} was found {doc.get('status')!r} classifying {current_class!r} with no recorded "
+        f"approval naming it. Its document ({rel}) was refused without anything in it being executed.")
+    try:
+        inbox_mod.create(layout, for_role="owner", subject=f"Plan {plan_id} resumed above class A with no approval",
+                         summary=summary, detail=detail, kind=inbox_mod.DECISION_KIND, allowed_responses=[],
+                         free_text=True, from_="applier", dedup_key=f"plan-unapproved:{plan_id}")
+    except inbox_mod.InboxFull:
+        _log_quiet(layout, "inbox_full", reason="plan_unapproved", plan=plan_id)
+    return out
+
+
 def _refuse_reclassified_plan(layout: Layout, plan_id: str, doc: dict, approved_class: str, current_class: str) -> dict:
     """The operations did not change (RF-35's own digest already proved that) but what they now classify as has
     risen past the class the owner's approval covers -- a routing change moved the lane a created task's role
@@ -2016,6 +2040,15 @@ def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict
     order = _execution_order(doc.get("operations") or [])
     if status in ("applying", "stuck") and not _history_carries_applying(doc):
         return _refuse_forged_resumption(layout, plan_id, doc)
+    if status in ("applying", "stuck") and not doc.get("approval"):
+        # The other half of the same "resumed only if" test: class A is the one class `_open_owner_choice` never
+        # opens an item for, so a legitimately promoted class A plan carries no approval and that is exactly
+        # honest. Anything above A found here with no recorded approval naming it was never routed through the
+        # owner's choice -- forged or not, the resumption condition this rule states is unmet either way, and it
+        # is asked before validate() for the same reason the history check already is.
+        resuming_class = authority(doc, tasks_mod.load_all(layout), layout)
+        if resuming_class != CLASS_A:
+            return _refuse_unapproved_resumption(layout, plan_id, doc, resuming_class)
 
     # Re-validated on every entry, not only at promotion: a plan whose remaining operations no longer validate
     # stops here rather than resuming on stale grounds. A Hold placed after promotion is not that:
