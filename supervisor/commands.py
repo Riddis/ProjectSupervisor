@@ -163,7 +163,7 @@ def _approve(layout, payload, actor):
     if not gates_mod.is_owner_actor(actor):
         raise tasks_mod.TaskError(f"{payload['task_id']}: the identity rule refuses task.approve from actor "
                                   f"{actor!r}, which is not an owner; the owner approves from the approval item, "
-                                  f"or with --actor owner")
+                                  f"or with --by owner")
     cid = payload.get("_id")
     t = tasks_mod.load(layout, payload["task_id"])
     already = bool(cid) and any(a.command_id == cid for a in t.delivery.approvals)
@@ -191,7 +191,7 @@ def _plan_apply(layout, payload, actor):
     if not gates_mod.is_owner_actor(actor):
         raise plans_mod.PlanError(f"the identity rule refuses plan.apply from actor {actor!r}, which is not an "
                                   f"owner; the owner applies a plan from its own apply_plan choice, or with "
-                                  f"--actor owner")
+                                  f"--by owner")
     doc = plans_mod.apply(layout, payload["plan_id"])
     return {"status": doc.get("status"), "done": sorted(doc.get("done") or [])}
 
