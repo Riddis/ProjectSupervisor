@@ -71,11 +71,13 @@ jobs:
         run: ruff check --select F .
 
   commit_messages:
-    # Every commit of a pull request's range, held to the same rule tests/test_project_references.py already
-    # holds the rest of this repository to (CONTRIBUTING.md, "Commit messages"). A push to main has no range of
-    # its own commits to check this way, so this job runs on pull requests only.
+    # Every commit of the range this run covers, held to the same rule tests/test_project_references.py already
+    # holds the rest of this repository to (CONTRIBUTING.md, "Commit messages"). A pull request's range is the
+    # base branch's tip to this head; a push has no pull request to read a base from, so its range is the
+    # pushed-from sha (`github.event.before`) to this head instead — a first push on a new branch history leaves
+    # `before` as the all-zero sha, so that leg runs over the one pushed commit alone. `all_gates` names this job
+    # in `needs`, so a failure here fails that required context too (CONTRIBUTING.md, CHANGELOG.md).
     name: commit messages
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -85,8 +87,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: tools/commit_message_check.py --range (every commit of this pull request)
-        run: python tools/commit_message_check.py --range "${{ github.event.pull_request.base.sha }}..${{ github.sha }}"
+      - name: tools/commit_message_check.py --range (every commit of this run's range)
+        run: |
+          BASE="${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            BASE="${{ github.sha }}~1"
+          fi
+          python tools/commit_message_check.py --range "$BASE..${{ github.sha }}"
 
   suite:
     name: G3 suite (${{ matrix.os }})
@@ -219,7 +226,7 @@ jobs:
     # protection requires this job's own name, `all gates`, instead of `packages (list)` and every `package …`
     # context.
     name: all gates
-    needs: [lint, packages, package]
+    needs: [lint, commit_messages, packages, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -227,6 +234,7 @@ jobs:
       - name: every needed job succeeded (a skipped package matrix only when there is no package)
         run: |
           test "${{ needs.lint.result }}" = "success"
+          test "${{ needs.commit_messages.result }}" = "success"
           test "${{ needs.packages.result }}" = "success"
           test "${{ needs.package.result }}" = "success" \
             || { test "${{ needs.package.result }}" = "skipped" && test "${{ needs.packages.outputs.count }}" = "0"; }

@@ -63,6 +63,8 @@ commit range against this checklist and return ACCEPT, REVISE or REJECT with fin
       an interruption, and has a stated rollback (snapshot restore or a tested reverse migration).
 - [ ] Docs updated: `FRAMEWORK_VS_PLUGIN.md` for hooks, `BOUNDARY.md` for gates, template comments.
 - [ ] Tests cover each change; the suite is green on both systems for this commit.
+- [ ] The commit-message check run over this pull request's own title and body, and over the tag message it will carry, not only the commit range.
+- [ ] No path to a record that is not in this repository.
 
 A REVISE produces a fix commit and a new review of the delta; the version stays the same until it is tagged.
 

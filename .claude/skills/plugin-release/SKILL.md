@@ -77,7 +77,12 @@ Record, for the release:
 - the framework versions it was tested against, with the results.
 
 Then tag the source commit with that record in the tag's message. The hash exists only once the wheel is built, so
-the tag comes after the build, never before.
+the tag comes after the build, never before. Before writing it:
+
+- [ ] The commit-message check run over the tag message itself (and, for a package released through a pull
+      request, over its own title and body too), not only the commit range.
+- [ ] No path to a record that is not in this repository.
+
 - A package in a repository of its own: `git tag -a vX.Y.Z -m "<the record>"`.
 - A package under the framework repository's `packages/`: `git tag -a <identity>-vX.Y.Z -m "<the record>"`
   (`text_model-v1.0.0`). A `vX.Y.Z` tag there would be a framework release. Attach the wheel and its sha256 to that

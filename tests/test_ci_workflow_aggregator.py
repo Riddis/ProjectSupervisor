@@ -77,7 +77,7 @@ def test_all_gates_runs_even_when_a_needed_job_failed():
 
 
 def run_step(packages_result: str, package_result: str, packages_count: str,
-            lint_result: str = "success") -> subprocess.CompletedProcess:
+            lint_result: str = "success", commit_messages_result: str = "success") -> subprocess.CompletedProcess:
     job = load_job()
     run_text = None
     for step in job["steps"]:
@@ -88,6 +88,7 @@ def run_step(packages_result: str, package_result: str, packages_count: str,
     script = (
         run_text
         .replace("${{ needs.lint.result }}", lint_result)
+        .replace("${{ needs.commit_messages.result }}", commit_messages_result)
         .replace("${{ needs.packages.result }}", packages_result)
         .replace("${{ needs.package.result }}", package_result)
         .replace("${{ needs.packages.outputs.count }}", packages_count)
