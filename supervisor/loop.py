@@ -496,7 +496,7 @@ class Supervisor:
         applies. Re-derive the fallback's model/effort overrides the same way plan() picked `name`, so a role's
         own task runs with the fallback's own keys whatever `flag: same_vendor` says on the block - the flag
         decides only the attempt note and the `same_vendor` extra on the record (review.dispatch() and
-        _lane_login_failed()'s reroute already work this way; an earlier review). An ordinary pick with no
+        _lane_login_failed()'s reroute already work this way). An ordinary pick with no
         overrides at all (e.g. the unattended claude_api switch, which is a different kind of lane change)
         dispatches with no job override.
 

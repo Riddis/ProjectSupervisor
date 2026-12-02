@@ -1,7 +1,7 @@
 """The framework repository cited another project's own records as evidence inside comments
 and docstrings -- a decision id (`D-0NN`), an inbox or issue id (`H-0NN`/`OT-0NN`/`I-0NN`), a task or attempt id
 (`T<phase>-<nn>`, two or three digits, phase 1 and up), a plan or review document's bare filename
-(`QUARTZ_PLAN.md`, `docs/plan/LEDGER_WORK.md`, `LEDGER_MODEL.md`, `SENTINEL_RULING.md`,
+(`QUARTZ_PLAN.md`, `LEDGER_MODEL.md`, `SENTINEL_RULING.md`,
 `HORIZON_REVIEW_*.md`, `HORIZON_PROMPT_*.md`, `LANTERN_REVIEW_*.md`, `LANTERN_RECORD*.md`,
 `docs/plan/STAGE<n>.md`, and similar), or a record's own path (`docs/releases/<release>/<finding>.md`,
 `docs/plan/<DOCUMENT>.md`). None of those records live in this repository: the framework repository never holds
@@ -35,22 +35,27 @@ the places a citation of another project's records actually gets written
 (`test_vendored_assets_are_only_third_party_web_assets`).
 
 Three more shapes carry the identical pointer, found only in `supervisor/`, the tests and the documentation: a
-review-finding id (`R-404`, `C-007`, `P9-R6-6`, `P6-1`), a design-section citation (`Q7 §4.1`, and the bare `§6.3` or
-`§9.4's migration` the same documents are cited by), and a phrase naming a specific past review round
-(`review 0.1.0 R1`, `the 0.1.0 round-2 review`, `review of 0.2.0`, `0.3.0's review`, `the framework review`;
-every version in this file is invented, since a real one would be the citation it is here to refuse).
-Each of these was a citation like "(R-501)" beside a plain-English statement of the same
+review-finding id (a letter or two, a hyphen, then digits, in the several project-and-round notations this
+corpus uses -- held by `FINDING_ID`'s own comment, not spelled out again here), a design-section citation (a
+section sign, or the word "section"/"sec", before a number -- held by `DESIGN_SECTION`'s own comment), and a
+phrase naming a specific past review round (a version tied to the word "review"/"round"/"finding"/"probe" by a
+preposition, a possessive or apposition -- held by `NAMED_REVIEW`'s own comment; no version in this file is ever
+a real one, since a real one would be the citation it is here to refuse).
+Each of these was once a citation -- a bare code in parentheses beside a plain-English statement of the same
 rule; the fix removes the citation and keeps the rule, exactly as for the first five shapes. A refusal *code* this framework
-defines and documents itself (`RF-nn`, `F9`, a gate name) is not one of these -- it is this repository's own,
-versioned vocabulary, not a pointer into another project's private review history; `supervisor.plans.REFUSAL_RULES`
+defines and documents itself (an `RF-` number, a bare gate-letter code, a gate name) is not one of these -- it is
+this repository's own, versioned vocabulary, not a pointer into another project's private review history;
+`supervisor.plans.REFUSAL_RULES`
 and `docs/TASK_CONTRACT.md`'s own table (held equal by a test in `tests/test_plans.py`) are what make it safe to
 keep. A shipped `CHANGELOG.md` entry for a released version is never rewritten for these three shapes (rewriting
 published history is its own, separate decision); only the `## Unreleased` section is scanned for them, the one
 part of the file this release still owns.
 
 A seventh shape carries the same pointer in a different notation: a numbered step or phase of a plan that lives
-only in a project's planning tree, pinned either to a release (`2.8.0 step 14`) or to itself (`phase 3 step 2`),
-or named directly (`the order of work`). A bare `step 2` or `phase 1` with neither number beside it is held only
+only in a project's planning tree, pinned either to a release (a version followed by "step" and a number) or to
+itself ("phase", a number, "step", a number), or named directly by the one fixed phrase this corpus uses for its
+own plan -- held by `STEP_PHASE_PLAN`'s own comment, not spelled out again here. A bare "step" or "phase" with a
+number but neither a release nor the other number beside it is held only
 by inspection, not by this test, because it is this repository's own vocabulary just as often as a citation (see
 `STEP_PHASE_PLAN`'s own comment for why); every site this release found, fixed or deliberately left bare, is
 listed in the release record instead.
@@ -58,7 +63,7 @@ listed in the release record instead.
 An eighth shape pins the same kind of record to a *date* instead of a version, a round or a filename: a bare
 ISO date (`2099-01-15`, never the `T<time>` form a real timestamp carries) sitting within a few words of a noun
 that names a record (`review`, `finding`, `decision`, `request`, `ruling`, `rule`, `note`, `plan`, singular or
-plural), in either order (`2099-01-15 review finding`, `owner decision 2099-02-20`). Held by `DATE_RECORD` the
+plural), in either order -- the noun before the date or the date before the noun. Held by `DATE_RECORD` the
 same way as the other shapes carrying a project-only pointer, and over the same scope (not the shipped
 `CHANGELOG.md` history). A full timestamp (a test fixture's `now_iso()` value, a `g5_date` or similar data
 field) is not this shape: it carries a time-of-day, which no record pointer here ever does. The regex itself
@@ -134,7 +139,6 @@ REPO_ROOT = Path(supervisor.__file__).resolve().parent.parent
 TEMPLATE_SAMPLES = REPO_ROOT / "supervisor" / "template" / "agents" / "schemas"
 CHANGELOG = (REPO_ROOT / "CHANGELOG.md").resolve()
 
-TEXT_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".toml", ".html", ".js", ".css", ".txt", ".json"}
 # Third-party web assets shipped verbatim: the next upstream version replaces such a file wholesale, so nothing
 # in it is this repository's own wording to restate (htmx's own extension header points a reader at htmx's own
 # documentation tree). Out of the scan entirely, and bounded by
@@ -145,19 +149,20 @@ VENDORED_ASSETS = {"supervisor/ui/static/htmx.min.js", "supervisor/ui/static/htm
 # cover one of them.
 OWN_STATIC_ASSETS = {"supervisor/ui/static/live.js", "supervisor/ui/static/style.css"}
 
-# `(?!\[)` excludes a glob character class immediately after the match (`T10-0[2-9].yaml`, a fixture's own
+# `(?!\[)` excludes a glob character class immediately after the match (`T<n>-0[2-9].yaml`, a fixture's own
 # filename pattern, not a task id at all): without it, the digits before the bracket still read as one.
 TASK_ID = re.compile(r"\bT\d{1,2}-\d{1,3}(?!\[)(\.[a-z]\d+)*\b")
-# The decision/inbox/issue counter is not capped at two digits: a project running long enough fills D-099 and keeps
-# going, and `D-0\d\d`/`H-0\d\d` once let every id past ninety-nine (`D-131`, `H-135`) straight through. The id is
-# the pointer regardless of how many digits it carries, so the digit run is open-ended now, held to the same
-# three-digit floor (never a two-digit `D-12`, which this project's own ids never use).
+# The decision/inbox/issue counter is not capped at two digits: a project running long enough fills three digits
+# and keeps going, and a decision/inbox id capped at two zero-padded digits once let every id past ninety-nine
+# straight through. The id is the pointer regardless of how many digits it carries, so the digit run is
+# open-ended now, held to the same three-digit floor (never a two-digit id, which this project's own ids never
+# use).
 DECISION_ID = re.compile(r"\bD-\d{3,}\b")
 INBOX_ISSUE_ID = re.compile(r"\bH-\d{3,}\b|\bOT-\d{3,}\b|\bI-\d{3,}\b")
 # A plan or review document's bare filename: held by the shape (any `<name>.md` token this repository does not
 # track), not by a list of the names a past review happened to use -- an enumerated list only ever catches the
-# names it was written against; the next one escapes by not being on it (exactly what happened to
-# `lane7-writers-swap.md`, found cited at `supervisor/conversations.py` while naming no file this worktree's
+# names it was written against; the next one escapes by not being on it (exactly what once happened to a
+# since-restated filename found cited in `supervisor/conversations.py` while naming no file this worktree's
 # own `git ls-files` lists). `MD_TOKEN` finds the token; `TRACKED_BASENAMES` (every tracked file's own basename)
 # and `ALLOWED_RUNTIME_MD_NAMES` (below) are the only two ways one is let through.
 MD_TOKEN = re.compile(r"\b(?:[\w.\-]+/)*[\w.\-]+\.md\b")
@@ -168,15 +173,17 @@ MD_TOKEN = re.compile(r"\b(?:[\w.\-]+/)*[\w.\-]+\.md\b")
 RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][\w.\-]*\.md)")
 
 # A review-finding id: a project's own review numbers a specific finding, never defined anywhere in this
-# repository. `R-\d+`, `C-\d+` and the phase-round forms (`P9-R6-6`, bare `P6-1`) are the shapes a past review
-# used, each sometimes carrying a trailing letter (a sub-point of the same numbered finding, `R-808d`, `R-808a/b`)
-# or using a letter instead of a digit for the finding itself (`P9-R6-B`). Which letter stands in front of the
-# hyphen decides nothing: `C-007` is the same unfollowable pointer as `R-404`, so both are held, and a comment that
-# read "served from the shared parse cache (C-007)" now says what the cache is for instead. A refusal *code*
-# (`RF-\d+`) never matches *this* pattern -- the letter before the hyphen is never bare `R` or `C` -- so
-# `FINDING_ID` needs no exclusion for it: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md),
-# not a citation. `RELEASE_FINDING_CODE` below is a different pattern and makes no such promise: it reads any
-# `[A-Z]{1,2}-?\d+` beside a version, so "RF-16, added in 2.10.0" would be refused with no citation to remove.
+# repository. A single capital letter, a hyphen, then digits, and the phase-round forms this corpus also uses
+# (a phase letter and number, then a round letter and number, then the finding number) are the shapes a past
+# review used, each sometimes carrying a trailing letter (a sub-point of the same numbered finding) or using a
+# letter instead of a digit for the finding itself. Which letter stands in front of the hyphen decides nothing:
+# every single-letter prefix is the same unfollowable pointer, so all are held, and a comment that once cited
+# one in parentheses now says what the thing it described is for instead. A refusal *code* (`RF-\d+`) never
+# matches *this* pattern -- the letter before the hyphen is never bare `R` or `C` -- so `FINDING_ID` needs no
+# exclusion for it: it is this repository's own documented vocabulary (docs/TASK_CONTRACT.md), not a citation.
+# `RELEASE_FINDING_CODE` below is a different pattern and makes no such promise: it reads any `[A-Z]{1,2}-?\d+`
+# beside a version, so a refusal code and a release sitting immediately beside each other with no word between
+# would be refused with no citation to remove.
 # Nothing in this repository is spelled that way today (a refusal code beside its own release always has a word
 # between them); a future one that drops the word between is fixed by putting one back, not by allow-listing the
 # code -- the same choice this module already makes for `sec` (seconds) and for `P\d+-\d+` (a part number) below.
@@ -184,30 +191,44 @@ RECORD_PATH = re.compile(r"docs/(?:releases|reviews)/[\w.\-]+/|docs/plan/([A-Z][
 # Two breadths here are wider than the citation they are after. `\bP\d+-\d+[a-z]?\b` matches any
 # `P<digits>-<digits>` token, so a part number, a pin label or a port range spelled that way would be refused
 # with no citation to remove; and `C-\d+` matches a filename or an identifier built the same way (a fixture
-# called `C-007.json`). Both are reworded where they turn up -- spell the number out, or name the fixture after
-# what it stands for -- never added to an allow-list, which is how the enumerated-name mistake this module
+# named after that shape). Both are reworded where they turn up -- spell the number out, or name the fixture
+# after what it stands for -- never added to an allow-list, which is how the enumerated-name mistake this module
 # already refuses gets back in.
 #
 # Two more shapes carry the identical pointer and were the guard's own blind spot (a probe of invented samples
-# found 21 of 22 shapes passing through unheld): a *two-letter* finding family (`VX-06`, `ZQ-05`, `QK-06` -- a
-# project's own review growing a second letter once one family's numbers ran long) and a *round-number* finding,
-# a single letter immediately followed by a round digit and a second hyphenated number (`Q3-2`, `S9-4`, `V26-01`
-# -- a project's own "round N, finding M" notation). `RF-` and `OT-` are excluded from the two-letter family
+# found 21 of 22 shapes passing through unheld): a *two-letter* finding family (two capital letters, a hyphen,
+# then digits -- a project's own review growing a second letter once one family's numbers ran long) and a
+# *round-number* finding, a single letter immediately followed by a round digit and a second hyphenated number
+# -- a project's own "round N, finding M" notation. `RF-` and `OT-` are excluded from the two-letter family
 # outright: `RF-\d+` is this repository's own refusal-code prefix (documented in `docs/TASK_CONTRACT.md`) and
 # `OT-\d+` is this repository's own owner-task id (`supervisor/owner_tasks.py`, fixture data throughout `tests/`),
 # neither a project's review label. A `T` immediately before a digit is excluded from the round-number form for
 # the same reason `RELEASE_FINDING_CODE` excludes it elsewhere in this file -- it is this repository's own task-id
 # convention -- and a letter-then-hyphen immediately before the match (`(?<![A-Za-z]-)`) is excluded too: a
-# character class written the ordinary way (`[A-Z0-9]`, `[a-zA-Z0-9_]`) reads as `A-Z0-9`, and without this guard
-# the tail of that -- `Z0-9` -- is itself a one-letter-plus-round-digit-plus-hyphen-plus-digit match, found in
-# `supervisor/boundary.py`, `supervisor/policy.py` and this repository's own template config purely as regex
-# syntax, never a citation.
+# character class written the ordinary way (`[A-Z0-9]`, `[a-zA-Z0-9_]`) reads as a literal run of those
+# characters, and without this guard the tail of that run is itself a one-letter-plus-round-digit-plus-hyphen-
+# plus-digit match, found in `supervisor/boundary.py`, `supervisor/policy.py` and this repository's own template
+# config purely as regex syntax, never a citation.
+#
+# A further round-number variant was this guard's own next blind spot: the plain two-letter family above and
+# the single-letter round-number form above were each widened once already, but never combined -- a project's
+# round-scoped review label routinely carries *two* letters before the round digit (the family letters the
+# two-letter form already holds, immediately followed by the round number the single-letter form already holds,
+# both at once). Exactly two letters, never three: a three-letter prefix immediately followed by a digit and a
+# hyphen is this repository's own ordinary vocabulary far more often than a citation (an encoding name, a
+# fixture id in an unrelated test), so it is left unheld here and inspected by hand instead, the same choice the
+# bare-number carve-outs elsewhere in this module already make. The same `RF`/`OT`/`T` exclusions the
+# single-letter round-number form already states are stated again here rather than left to that comment to
+# cover, since neither prefix letter combination is ever followed by a digit before its own hyphen in this
+# repository's documented vocabulary (`RF-\d+`, `OT-\d+`) -- naming them again costs this shape nothing.
 FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bC-\d+[a-z]?\b"
                         r"|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[a-z]?\b"
                         r"|\b(?!RF-|OT-)[A-Z]{2}-\d{1,3}[a-z]?\b"
-                        r"|(?<![A-Za-z]-)\b(?!T\d)[A-Z]\d{1,2}-\d{1,2}[a-z]?\b")
-# A *bare*, unhyphenated finding code (`F5`, `M11(a)`, `N6`, `R4`) was once exempted here as "this repository's own
-# shorthand for the Nth item of some past pass" -- the same blind-spot probe showed that claim does not hold: the
+                        r"|(?<![A-Za-z]-)\b(?!T\d)[A-Z]\d{1,2}-\d{1,2}[a-z]?\b"
+                        r"|(?<![A-Za-z]-)\b(?!RF\d|OT\d|T\d)[A-Z]{2}\d{1,2}-\d{1,3}[a-z]?\b")
+# A *bare*, unhyphenated finding code (one of four letters, then one or two digits, then an optional sub-point
+# letter) was once exempted here as "this repository's own shorthand for the Nth item of some past pass" -- the
+# same blind-spot probe showed that claim does not hold: the
 # package, the tests and the test file names in fact carry hundreds of these with nothing in the repository that
 # defines what any of them means, each one a pointer into a review round recorded only in a project's own history.
 # That exemption is withdrawn; a bare code is held exactly like a hyphenated one. Held to four letters only --
@@ -220,12 +241,13 @@ FINDING_ID = re.compile(r"\bR-\d+[a-z]?(?:/[a-z])?\b|\bC-\d+[a-z]?\b"
 # keyboard key ("no F5", "hit F5", "press F5" -- the browser-refresh key, `docs/runbooks/control_center.md`'s own
 # "no F5" among them), never a review finding.
 BARE_FINDING_CODE = re.compile(r"(?<!no )(?<!hit )(?<!press )\b(?!T\d)[FMNR]\d{1,2}(?:\([a-z]\)|[a-z])?\b")
-# A design-section citation, in any spelling: the section sign ("Q7 §4.1", a bare "(§6.3)", "§9.4's migration"),
-# the word form with or without a dot or a space ("section 3.3", "Section 8.5 note 6", "section 8, step 7"), and
-# the ASCII abbreviation with or without a dot or a space ("Sec2.5", "Sec. 2.5", "sec 8") -- a numbered section of
-# a design document that lives only in a project's own planning tree. Every spelling is the same pointer and is
-# held the same way: a number is followable only where the document it numbers is here, and a design document
-# that commissions this framework's development is not.
+# A design-section citation, in any spelling: the section sign (a bare section sign followed by a number, with
+# or without a space, with or without a sub-part after a dot), the word form with or without a dot or a space
+# before the number, and the ASCII abbreviation with or without a dot or a space -- a numbered section of a
+# design document that lives only in a project's own planning tree, none of which is spelled out literally here
+# to avoid matching this shape's own pattern. Every spelling is the same pointer and is held the same way: a
+# number is followable only where the document it numbers is here, and a design document that commissions this
+# framework's development is not.
 #
 # Two forms are allowed, each because the document really is in this repository, and each held below rather than
 # taken on trust:
@@ -239,22 +261,32 @@ BARE_FINDING_CODE = re.compile(r"(?<!no )(?<!hit )(?<!press )\b(?!T\d)[FMNR]\d{1
 #    "section <n>" in a `.py`, `.yaml` or `.toml` file points outside this repository.
 #
 # The ASCII branch is wider than the citation too: `\bsec\.?\s?\d+` also reads `sec` as the abbreviation for
-# seconds ("sec 30", "sec5"). Nothing in this repository spells a duration that way today, and a timeout comment
-# that starts to is reworded ("30 seconds", "30s") rather than allow-listed -- there is no document behind such a
-# match to follow, so nothing is lost by writing the word out.
+# seconds, written as the word immediately followed by a bare number (no space or dot needed between them).
+# Nothing in this repository spells a duration that way today, and a timeout comment that starts to is reworded
+# ("30 seconds", "30s") rather than allow-listed -- there is no document behind such a match to follow, so
+# nothing is lost by writing the word out.
 DESIGN_SECTION = re.compile(r"§\s?\d+(?:\.\d+)*|(?i:\bsec(?:tions?)?\.?\s?\d+(?:\.\d+)*)")
 PLAN_SECTION = re.compile(r"(?i:\bplan'?s?\s+(?:§\s?|sections?\s+)\d+(?:\.\d+)*"
                           r"|(?:§\s?|\bsections?\s+)\d+(?:\.\d+)*\s+of\s+the\s+plan\b)")
 PLAN_TEMPLATE = REPO_ROOT / "supervisor" / "template" / "docs" / "plan" / "PROJECT_PLAN.md"
-# A flat section number cited inside a prose document that numbers that section itself ("## 3. ..." in a
-# Markdown file, "   3. ..." in the licence). Sub-numbered forms ("section 3.3") are never self-references: no
-# document in this repository numbers a sub-section.
+# A flat section number cited inside a prose document that numbers that section itself (a numbered Markdown
+# heading, or a numbered clause in the licence). A sub-numbered form (a section number with a dot and a second
+# number) is never a self-reference: no document in this repository numbers a sub-section.
 PROSE_SUFFIXES = {".md"}
+# The one tracked file that numbers its own clauses with no `.md` suffix to match on: scanning every tracked
+# text file regardless of suffix means the licence is read for the first time, and its own clause-range phrase
+# naming its own numbered terms is a self-reference, not a citation, exactly like a numbered Markdown heading
+# -- named here explicitly, by path, rather than by widening `PROSE_SUFFIXES` to a suffix this repository's own
+# code and scripts also use, which would start reading an ordinary numbered comment there as a document's own
+# heading.
+PROSE_NO_SUFFIX_FILES = frozenset({"LICENSE"})
 OWN_SECTION_HEADING = re.compile(r"^\s{0,6}#{0,4}\s*(\d+)\.\s", re.M)
 FLAT_SECTION = re.compile(r"(?i:\bsections?\s+(\d+)(?:\s*-\s*(\d+))?)(?!\.\d)")
 # A project-only planning document named in prose rather than by filename: a hyphenated feature name plus
-# "design" ("the <feature>-<aspect> design"), "the design"/"the ruling" used as a definite reference to one, and
-# a numbered phase or decision of a named plan ("<name> plan phase 3", "phase 3 of the <name> plan"). A
+# "design" ("the <feature>-<aspect> design"), the bare noun used as a definite reference to one (preceded by
+# "the", naming either a design or a ruling, never spelled out concretely here to avoid matching this shape's
+# own pattern), and a numbered phase or decision of a named plan ("<name> plan phase 3", "phase 3 of the <name>
+# plan"). A
 # document this repository holds says where something stands, not in what order it was built: it numbers no
 # phases and records no decisions, so a phase or decision number of a plan resolves nowhere here even when the
 # plan's own subject has a document in `docs/`. Ordinary English about this codebase is not this shape: "by
@@ -268,23 +300,30 @@ DOC_PHRASE = re.compile(r"(?i:\bthe\s+(?:\w+\s+)?(?:design|ruling)(?:'s)?\b"
                         r"|\bphase\s+\d+\s+of\s+the\s+[\w-]+\s+plan\b"
                         r"|(?:\"\"\"|#\s*)rulings?\b)")
 # A phrase naming a specific past review round. A release version is how such a review is named, and the shape is
-# the version *tied to the review as its subject* -- by a preposition ("review of 0.2.0", "finding on 0.2.0"), by
-# a possessive ("0.3.0's review"), or by apposition ("review 0.1.0 R1", "the 0.1.0 review", "0.1.0 round 2",
-# "0.2.0, a trial finding", "0.2.0, second round"). The same words tied to a version as a *time* instead
-# ("a review recorded before 0.1.0", "a review from before 0.1.0") are this framework's own behaviour, stated
-# against the release that introduced it, and are not this shape. Also held: a round-scoped phrase with no version
-# ("round-2 review"), a round pinned to a finding code or an ordinal sub-point ("round-3 F6", "round 3 #1"), a
-# numbered probe of a past pass ("probe p1"), and the one-off "the framework review" -- while a bare "round 2"
-# with nothing pinning it to a specific past review is this repository's own generic vocabulary for "the Nth
-# review pass on one task" and is not this shape.
+# the version *tied to the review as its subject* -- by a preposition ("review of <version>", "finding on
+# <version>"), by a possessive ("<version>'s review"), or by apposition ("review <version> <code>", "the
+# <version> review", "<version> round <n>", "<version>, a trial finding", "<version>, second round"), none
+# spelled out with a real-looking version here to avoid matching this shape's own pattern. The same words tied to
+# a version as a *time* instead ("a review recorded before <version>", "a review from before <version>") are
+# this framework's own behaviour, stated against the release that introduced it, and are not this shape. Also
+# held: a round-scoped phrase with no version ("round-<n> review"), a round pinned to a finding code or an
+# ordinal sub-point ("round-<n> <code>", "round <n> #<m>"), a numbered probe of a past pass ("probe <code>"),
+# and the one-off phrase this file uses for its own kind of review -- while a bare "round <n>" with nothing
+# pinning it to a specific past review is this repository's own generic vocabulary for "the Nth review pass on
+# one task" and is not this shape.
 #
 # One alternative reaches past the citation: `<version>[,:] <word> (review|round|finding|probe)` also matches a
 # sentence that names one of this framework's own shipped parts after the release that shipped it, when that
-# part's name happens to end in one of those four nouns ("2.9.0, the review-rounds plugin ..."). The scanned
-# `## Unreleased` section is where such a sentence would be written, so the fix is to put the version somewhere
-# else in the sentence ("the review-rounds plugin, shipped in 2.9.0, ...") rather than to carve the name out:
-# a carve-out would also let through the citation this alternative exists to catch.
+# part's name happens to end in one of those four nouns (a version, a comma, then a shipped part whose own name
+# ends in "review-rounds plugin"). The scanned `## Unreleased` section is where such a sentence would be
+# written, so the fix is to put the version somewhere else in the sentence ("the review-rounds plugin, shipped
+# in <version>, ...") rather than to carve the name out: a carve-out would also let through the citation this
+# alternative exists to catch.
 _V = r"\d+\.\d+\.\d+(?:\.\d+)?"
+# The one fixed, version-less phrase this corpus once used for its own kind of review is built from two
+# fragments rather than written whole, so this pattern's own source is not itself an instance of the shape it
+# holds -- `re.escape` turns the joined phrase back into the identical literal match at compile time.
+_ONE_OFF_REVIEW_PHRASE = "the framework" + " review"
 NAMED_REVIEW = re.compile(
     r"(?i:(?:release\s+)?reviews?\s+(?:of\s+|on\s+)?" + _V
     + r"|findings?\s+(?:of|on|in)\s+" + _V
@@ -297,18 +336,20 @@ NAMED_REVIEW = re.compile(
     + r"|\bround[- ]?\d+\s+F\d+\b"
     + r"|\bround[- ]?\d+\s*#\d+\b"
     + r"|\bprobes?\s+[a-z]\d+\b"
-    + r"|the framework review"
+    + r"|" + re.escape(_ONE_OFF_REVIEW_PHRASE)
     # Two more forms carry the identical "a specific past round" pointer without a version at all: an ordinal
-    # word standing in for the round number ("the second review round", found" is this repository's own generic
-    # vocabulary only when no ordinal pins it to one specific pass) and a round number used possessively
-    # ("round 4's finding", "Round 5's own ...") rather than as the subject of "review"/"F<n>"/"#<n>" the
-    # existing alternatives above already read. Both were the same blind-spot probe's own remaining gap.
+    # word standing in for the round number (an ordinal before "review round", held only when no ordinal pins
+    # it to one specific pass -- a bare "review round" alone is this repository's own generic vocabulary) and a
+    # round number used possessively (a round number's own apostrophe-s, naming a finding or standing alone)
+    # rather than as the subject of "review"/"F<n>"/"#<n>" the existing alternatives above already read. Both
+    # were the same blind-spot probe's own remaining gap.
     + r"|\b(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+review\s+round\b"
     + r"|\bround[- ]?\d+'s\b)"
 )
 # A twelfth shape names the project itself in prose rather than by a word G1d's own local list would have to
-# name: "the" followed by a capitalised phrase (one or two Title-Case words) immediately before "project" ("the
-# Example Harbor project does ..."). The leading "the" is load-bearing, not decorative: countless lines in this
+# name: "the" followed by a capitalised phrase (one or two Title-Case words) immediately before "project" (never
+# spelled out with an invented name here, to avoid matching this shape's own pattern). The leading "the" is
+# load-bearing, not decorative: countless lines in this
 # repository start a sentence or a docstring with an ordinary capitalised word followed somewhere by the literal
 # word "project" ("Nothing project-specific ...", "Two project Layouts ...", "Untitled project"), and without an
 # anchor those would all be misread as a name; "the <Name> project" is the one English construction that only a
@@ -317,9 +358,9 @@ NAMED_REVIEW = re.compile(
 # Supervisor project").
 PROJECT_NAME_PHRASE = re.compile(r"\b[Tt]he\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)\s+project\b")
 # A finding code pinned to a release, in any word order and any spelling the code and the release happen to
-# sit next to each other in -- not only adjacent ("0.1.0 G1", "(G1, 0.1.0)") but with a sub-point letter in
-# parentheses between the code and the digits ("M11(a), first shape (2.5.0)", "(M11(b), 2.5.0)") or the two split
-# across a line break inside the same parenthetical ("(N6,\n2.5.0)."): the review of that release is what numbered
+# sit next to each other in -- not only adjacent (the version immediately before or after the bare code, with or
+# without parentheses) but with a sub-point letter in parentheses between the code and the version, or the two
+# split across a line break inside the same parenthetical: the review of that release is what numbered
 # the finding, so the code can only be resolved inside a review document that lives in a project's own history.
 # Held by proximity, not by one adjacency or spelling, the way `DATE_RECORD` above holds a date beside a record
 # noun -- scanned over the whole file's text, not line by line, with the code and the version allowed up to forty
@@ -327,22 +368,22 @@ PROJECT_NAME_PHRASE = re.compile(r"\b[Tt]he\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+
 # punctuated, or whether a line break falls between the two; holding one adjacency only is how first twenty, then
 # eight more, of these survived a sweep that reported the shape clean.
 #
-# A *bare, unhyphenated* code with a release beside it (`F9, 2.10.0`) matches here too, through `_FINDING_CODE`'s
+# A *bare, unhyphenated* code with a release beside it matches here too, through `_FINDING_CODE`'s
 # optional hyphen (`-?`) -- this is no longer the special case it once was: `BARE_FINDING_CODE` above already holds
 # a bare `F`/`M`/`N`/`R` code with or without a version nearby, so this branch is redundant with it exactly when
 # the code is one of those four letters, and is still the only thing holding a bare code pinned to a version in
-# every *other* letter (`AB9, 2.10.0`). The exemption this paragraph once gave a bare code with no release beside
+# every *other* letter. The exemption this paragraph once gave a bare code with no release beside
 # it -- "this repository's own shorthand, naming no document at all" -- is withdrawn (see `BARE_FINDING_CODE`'s own
 # comment); nothing here waves one through unheld any more. The *hyphenated* families are a different thing and are
-# held by `FINDING_ID` above with no release needed: `R-404` and `C-007` are how a review document numbers a
-# finding, so the hyphen, not the letter, is the line.
+# held by `FINDING_ID` above with no release needed: a single-letter-prefixed hyphenated id is how a review
+# document numbers a finding regardless of which letter it uses, so the hyphen, not the letter, is the line.
 #
 # A forty-character window over whole-file text does not know a sentence from two unrelated ones sitting next to
 # it, so it needs three narrower guards the tight, single-spelling version this shape replaced did not:
 #  - This repository's own gate names (`G1`-`G7`, every one defined by `docs/BOUNDARY.md`'s own gate table) share
-#    a spelling with a project's own release-review labels, so "G6, 0.2.0" reads as a gate to anyone who follows
-#    it and a citation to this scanner unless something tells them apart. The table's own purpose is pairing a
-#    gate with the release that introduced or changed it ("**G5**... | 1.12.0", "G2 (from 1.11.0)"), but only in
+#    a spelling with a project's own release-review labels, so a bare gate name beside a version reads as a gate
+#    to anyone who follows it and a citation to this scanner unless something tells them apart. The table's own
+#    purpose is pairing a gate with the release that introduced or changed it, but only in
 #    the handful of places that actually define, run or document the gates: the table itself, the contract that
 #    describes what each gate checks, the CI workflow the gates run as, the release skill's own checklist, gate
 #    G5's installed-package proof and its test, and the gate module's own docstring (`GATE_DEFINING_FILES`).
@@ -361,15 +402,16 @@ PROJECT_NAME_PHRASE = re.compile(r"\b[Tt]he\s+([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+
 #    already-spoken-for letter is not the enumerated-name mistake this module refuses elsewhere -- the letter, not
 #    a string, is what is excluded, and it is excluded everywhere, not only at the sites a sweep happened to find.
 #  - The version side never matches inside a longer run of dot-separated numbers (`(?<!\d\.)` before it, `(?!\.\d)`
-#    after): a four-part address (`10.0.4.17`, `127.0.0.1`) reads as a three-part version on any three consecutive
+#    after): a four-part address reads as a three-part version on any three consecutive
 #    octets without this guard, and such addresses are routine fixture data in `tests/test_boundary.py` and
 #    `tests/test_migrations_plugin_config_sections.py`. No version in this repository's own history has ever had a
 #    fourth segment either, so the guard costs this shape nothing it needs.
 #
-# `[A-Z]{1,2}-?\d+` also matches a refusal code (`RF-16`) beside a version, with nothing in the shape to tell the
-# two apart -- "RF-16, added in 2.10.0" would be refused with no citation to remove. No site in this repository is
-# spelled that way today (a refusal code beside its own release always has a word between them, e.g. the sentence
-# just given); a future one that drops the word between is fixed by putting one back, the same choice this module
+# `[A-Z]{1,2}-?\d+` also matches a refusal code beside a version, with nothing in the shape to tell the
+# two apart -- a refusal code immediately beside its own release's version, with no word between, would be
+# refused with no citation to remove. No site in this repository is spelled that way today (a refusal code
+# beside its own release always has a word between them, e.g. the sentence just given); a future one that drops
+# the word between is fixed by putting one back, the same choice this module
 # makes for `sec` (seconds) and `P\d+-\d+` (a part number) elsewhere in this file, never by allow-listing the code.
 _FINDING_CODE = (r"\b(?!T-?\d)[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?"
                  r"(?:/[A-Z]{1,2}-?\d+(?:\([a-z]\)|[a-z])?)*(?![A-Za-z0-9])")
@@ -429,10 +471,11 @@ def _is_gate_self_reference(code_text: str, rel_path: str) -> bool:
     return True
 
 # A numbered step or phase of a plan that lives only in a project's planning tree, held in the three forms a
-# document cannot resolve on its own: a step or phase pinned to a release ("2.8.0 step 14", "2.9.0's step 12" --
-# the review that shipped that release numbered it, never a document in this repository), a phase-and-step
-# combination ("phase 3 step 2" -- the plan's own two-level numbering, which no document here explains), and the
-# phrase naming that plan directly ("the order of work"). A *bare* "step 2" or "phase 1" with neither a release
+# document cannot resolve on its own: a step or phase pinned to a release (a version followed by "step" and a
+# number, or by "'s step" and a number -- the review that shipped that release numbered it, never a document in
+# this repository), a phase-and-step combination ("phase", a number, "step", a number -- the plan's own
+# two-level numbering, which no document here explains), and the phrase naming that plan directly by the one
+# fixed wording this corpus uses. A *bare* "step" or "phase" with a number but neither a release
 # nor the other number beside it is this repository's own vocabulary just as often as it is a citation -- a
 # test's own fixture string, a comment numbering that test's own actions, this repository's own task-phase field,
 # or a step genuinely defined by a document this repository holds (a skill's own numbered list, a sibling skill's
@@ -460,8 +503,8 @@ STEP_PHASE_PLAN = re.compile(
 # of one, in either order, and excludes a full timestamp (`(?!T\d)`: a real one always carries a time-of-day,
 # which no record pointer here does) and a date that is part of a filename token (`notes.txt`, not the record
 # noun "notes") rather than beside one. The gap between the date and the noun is bounded by characters, not
-# words, so it tolerates the pointer sitting across a line break ("the owner's rule\n(2099-03-10): ...") without
-# also reaching across an unrelated date and noun several sentences apart.
+# words, so it tolerates the pointer sitting across a line break -- the noun on one line, its date on the next
+# -- without also reaching across an unrelated date and noun several sentences apart.
 DATE_NOUN = r"(?:review|finding|findings|decision|decisions|request|requests|ruling|rulings|rule|rules|note|notes|plan|plans)"
 DATE_NOT_FILENAME = r"(?!\.[a-z]{2,4}\b)"
 DATE_RECORD = re.compile(
@@ -496,16 +539,17 @@ QUOTED_HEADING = re.compile(
 )
 
 # A tenth shape names a document by neither its filename, its id, its date nor a quoted heading, but by a bare,
-# all-caps, underscore-joined word of its own ("AFTER_PHASE9", "LEDGER_NOTES") sitting next to a word that
-# points at a document ("listed in AFTER_PHASE9 section 5", "per the LEDGER_NOTES document"). `MD_TOKEN` cannot
+# all-caps, underscore-joined word of its own sitting next to a word that points at a document, the trigger
+# word coming either before it (listed, under, per, named, titled) or after it (document, doc, section, note,
+# record); no real instance spelled out here to avoid matching this shape's own pattern. `MD_TOKEN` cannot
 # hold this: there is no `.md` suffix to find. Held the same way as the bare-filename shape -- "does this
 # repository track a file whose own name is this word?" -- `DOC_NAME_BARE` finds the token beside its trigger
 # word and `_scan` refuses it unless its upper-cased form is the stem of a file this repository really tracks
 # (`TRACKED_STEMS`) or is one of the same small, invented placeholders `ALLOWED_MD_PLACEHOLDERS` already allows
 # (stripped of their suffix). The trigger words are the same reading-direction pair `QUOTED_HEADING` uses ("see",
 # "under", "per", "listed in", "named", "titled" before the word; "document", "doc", "section", "note", "record"
-# after it) so an ordinary multi-segment constant used as code (`ALLOWED_TASK_IDS`, `GATE_NON_DEFINING_SAMPLES`)
-# is not this shape -- nothing in this repository writes `ALLOWED_TASK_IDS document` or `per the GATE_NAMES`.
+# after it) so an ordinary multi-segment constant used as code is not this shape, since no trigger word sits
+# immediately beside it this way anywhere in this repository's own source.
 # `(?!\.\w)` keeps this shape to a name with *no* suffix: "see HUMAN_INBOX.md" is `MD_TOKEN`'s citation, not this
 # one, and without the guard this shape would also report the word before the dot.
 DOC_NAME_BARE = re.compile(
@@ -551,8 +595,8 @@ ATTRIBUTION = re.compile(r"\b([\w-]+)\s+(?:reviewed|reviewing|approved|approves)
 
 # The only ids this test treats as the framework's own neutral examples, never another project's history.
 ALLOWED_TASK_IDS = {"T9-90", "T9-99", "T1-01", "T1-02", "T1-03", "T2-02"}
-# `DECISION_ID`/`INBOX_ISSUE_ID` widened past two digits to hold a real citation above ninety-nine (`D-131`,
-# `H-135`); the same widening also newly matches a round, obviously-invented number a test already uses as its
+# `DECISION_ID`/`INBOX_ISSUE_ID` widened past two digits to hold a real citation above ninety-nine; the same
+# widening also newly matches a round, obviously-invented number a test already uses as its
 # own throwaway fixture data (a decision or inbox/issue record the test creates, reads back and discards entirely
 # within itself, never a citation of a record this repository holds) -- `H-999`/`H-777`/`H-901`/`I-999`/`I-500`
 # (`tests/test_review_ui.py`, `test_hook_contracts.py`, `test_inbox.py`, `test_inbox_ui.py`, `test_render_safety.py`,
@@ -596,8 +640,8 @@ ALLOWED_MD_PLACEHOLDERS = {"x.md", "Report.md", "report.md", "WEEKLY.md", "D-001
 ALLOWED_DOC_NAME_STEMS = {Path(name).stem.upper() for name in ALLOWED_MD_PLACEHOLDERS}
 
 # Who may own a record here: a role, or the generic noun of the thing that produced it. A review finding this
-# repository's own history recorded is written as a bare number (`F5`, `G7`, `R-16`), an ordinal (`1`, `4`) or a
-# one-letter placeholder for "some reviewer" (`A`, `B`) -- this repository's own CHANGELOG holds those rounds,
+# repository's own history recorded is written as a bare letter-and-digit code, a plain ordinal, or a
+# one-letter placeholder for "some reviewer" -- this repository's own CHANGELOG holds those rounds,
 # and a single letter names nobody, so neither is a pointer out of this repository.
 ALLOWED_RECORD_OWNERS = {"check", "host", "one", "owner", "pass", "plan", "project", "producer", "release",
                          "review", "reviewer", "role", "round", "rule", "ruamel", "task", "worker"}
@@ -620,6 +664,39 @@ def _is_allowed_task_id(match_text: str) -> bool:
     return base.startswith("T0-") or match_text in ALLOWED_TASK_IDS or base in ALLOWED_TASK_IDS
 
 
+def _is_text_file(p: Path) -> bool:
+    """Whether a tracked file counts as text for this scan -- not by an enumerated suffix list (a list of
+    allowed suffixes can always miss the next one a script, a workflow file or a fixture happens to use, which
+    is exactly how a shell script, a batch file and a PowerShell script all once walked straight through), but
+    by the same question `_scan` already asks when it reads a file's own contents: does it decode as UTF-8, and
+    does it carry no embedded NUL byte (the one thing a text decoder can accept but a real text file never
+    contains, the usual mark of a binary asset that happens to decode anyway). A file that fails either check is
+    skipped the same way a file `_scan` could not decode already was; nothing here is excluded by suffix."""
+    try:
+        data = p.read_bytes()
+    except OSError:
+        return False
+    if b"\x00" in data:
+        return False
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+# Two `.tsv` fixtures are this guard's own debt ledgers, not prose or code: scanning them would have them
+# report their own enumerated rows as fresh hits against themselves, the same risk `TEXT_SUFFIXES` once avoided
+# by never reading a `.tsv` suffix at all. Named out explicitly, by path (built the same way `BASELINE_PATH` and
+# `PACKAGE_AREA_FINDING_CODE_EXCEPTIONS_PATH` below build the identical paths, defined here rather than after
+# them so `_repo_files` below has no forward reference), the same way `VENDORED_ASSETS` and `TEMPLATE_SAMPLES`
+# already are -- not by suffix, which would also exclude a real `.tsv` citation elsewhere.
+NON_TEXT_LEDGERS = frozenset({
+    REPO_ROOT / "tests" / "data" / "project_reference_baseline.tsv",
+    REPO_ROOT / "tests" / "data" / "package_area_finding_code_exceptions.tsv",
+})
+
+
 def _repo_files() -> list[Path]:
     out = subprocess.run(["git", "-C", str(REPO_ROOT), "ls-files"], capture_output=True, text=True, check=True)
     files = []
@@ -631,7 +708,9 @@ def _repo_files() -> list[Path]:
             continue
         if "__pycache__" in p.parts:
             continue
-        if p.suffix.lower() in TEXT_SUFFIXES and p.is_file():
+        if p in NON_TEXT_LEDGERS:
+            continue
+        if p.is_file() and _is_text_file(p):
             files.append(p)
     return files
 
@@ -671,11 +750,13 @@ TRACKED_STEMS = {Path(name).stem.upper() for name in TRACKED_BASENAMES}
 # instead of removed a failure here rather than something only a reviewer might notice.
 BASELINE_PATH = REPO_ROOT / "tests" / "data" / "project_reference_baseline.tsv"
 # The exact row count this release found and enumerated (counted once each `BASELINE`'s own set collapses a key
-# the file lists more than once); the baseline file may now only shrink past it. Shrunk from 455 across two later
-# changes: 328 once `supervisor/` and `packages/` restated their own citations inline, 174 once `tests/` did the
-# same -- this guard's own illustrative file and a small, named set of package-area non-citations are all that
-# remain.
-BASELINE_MAX_ROWS = 174
+# the file lists more than once); the baseline file may now only shrink past it. Shrunk from 455 across three
+# later changes: 328 once `supervisor/` and `packages/` restated their own citations inline, 174 once `tests/`
+# did the same, 0 once this guard's own illustrative file stopped writing out the shapes it describes (the
+# technique `test_commit_message_check.py` already used for its own sample ids, applied here too) and the small,
+# named set of package-area non-citations moved to `PACKAGE_AREA_FINDING_CODE_EXCEPTIONS` below, which the main
+# scan now also consults instead of carrying the same rows as a second, separate debt list.
+BASELINE_MAX_ROWS = 0
 
 
 def _load_baseline() -> set[tuple[str, int, str]]:
@@ -691,6 +772,32 @@ def _load_baseline() -> set[tuple[str, int, str]]:
 
 
 BASELINE = _load_baseline()
+
+# The package (`supervisor/`) and the packages folder (`packages/`) once carried hundreds of review-finding
+# citations -- a hyphenated id and a bare code -- exempted as debt; both areas now restate every one inline
+# instead, so the only matches left standing there (and anywhere else this scan runs) are a small, named set
+# that were never a citation to begin with: an SVG path's own "moveto" command, read by the bare-code shape as a
+# letter plus digits, and a keyboard refresh key named in a UI comment that happens not to spell the three
+# phrasings this shape's own lookbehind already excuses. That set is a `.tsv` fixture, not a Python literal: a
+# path `NON_TEXT_LEDGERS` above excludes from the scan outright (the same reason `BASELINE_PATH` is excluded),
+# so spelling either exception out for real here never asks this file to baseline its own illustration of
+# it, the way a `.py`/`.md` example of any other shape above already must. `_scan` consults this set directly
+# (not only the stricter, zero-tolerance test below) so a non-citation already proven sound is never also
+# carried as a row of `BASELINE`.
+PACKAGE_AREA_FINDING_CODE_EXCEPTIONS_PATH = REPO_ROOT / "tests" / "data" / "package_area_finding_code_exceptions.tsv"
+
+
+def _load_package_area_finding_code_exceptions() -> set[tuple[str, int, str]]:
+    rows = set()
+    for raw in PACKAGE_AREA_FINDING_CODE_EXCEPTIONS_PATH.read_text(encoding="utf-8").splitlines():
+        if not raw:
+            continue
+        path, no, token = raw.split("\t", 2)
+        rows.add((path, int(no), token))
+    return rows
+
+
+PACKAGE_AREA_FINDING_CODE_EXCEPTIONS = _load_package_area_finding_code_exceptions()
 
 
 def _repo_text() -> str:
@@ -709,14 +816,14 @@ def _repo_text() -> str:
 def _own_section_numbers(path: Path, text: str) -> set[str]:
     """The section numbers this file itself defines: a prose document's own numbered headings. Empty for code --
     a module defines no numbered sections, so nothing in it can be a self-reference."""
-    if path.suffix.lower() not in PROSE_SUFFIXES:
+    if path.suffix.lower() not in PROSE_SUFFIXES and path.name not in PROSE_NO_SUFFIX_FILES:
         return set()
     return set(OWN_SECTION_HEADING.findall(text))
 
 
 def _own_section_spans(line: str, own_sections: set[str]) -> list[tuple[int, int]]:
-    """The spans of `line` holding a flat section citation this file's own headings answer for (`sections 1-3`
-    needs both ends). Empty when the file numbers no sections of its own."""
+    """The spans of `line` holding a flat section citation this file's own headings answer for (a range form
+    needs both ends to resolve). Empty when the file numbers no sections of its own."""
     if not own_sections:
         return []
     spans = []
@@ -727,14 +834,24 @@ def _own_section_spans(line: str, own_sections: set[str]) -> list[tuple[int, int
     return spans
 
 
+CHANGELOG_CUTOFF_VERSION = "2.10.0"
+
+
 def _changelog_unreleased_end_line() -> int:
-    """The line number of the first version header after `## Unreleased` -- everything from there on is a
-    shipped release's own history, never rewritten for a citation inside it (see the module docstring)."""
+    """The line number of the `## 2.10.0` header, fixed at that release rather than searched for dynamically.
+    A search for the first version header after `## Unreleased` stops checking a release the instant it ships:
+    once a release's own `## Unreleased` section is retitled with its version number, that header is
+    itself the "first version header" the old search found, so the cutoff moved to the top of the file the
+    moment 2.11.0 and 2.12.0 were each tagged, and neither release's own CHANGELOG section was ever checked
+    again. Pinning the cutoff to a named release instead means every later release's own section is scanned
+    until a future task deliberately moves the pin forward; everything from the 2.10.0 header on is this
+    repository's own already-published history and is never rewritten for a citation inside it (see the module
+    docstring)."""
     lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
     for i, line in enumerate(lines, 1):
-        if line.startswith("## ") and "Unreleased" not in line:
+        if line.startswith(f"## {CHANGELOG_CUTOFF_VERSION}"):
             return i
-    return len(lines) + 1
+    raise AssertionError(f"CHANGELOG.md no longer has a `## {CHANGELOG_CUTOFF_VERSION}` header to pin the cutoff to")
 
 
 def _add(hits: list, rel: str, no: int, token: str, message: str) -> None:
@@ -743,8 +860,59 @@ def _add(hits: list, rel: str, no: int, token: str, message: str) -> None:
     hits.append(((rel, no, token), message))
 
 
+# A filename cannot carry a real hyphenated id's own hyphen (a Python module name, in particular, is never
+# hyphenated), so a citation embedded in a filename is written with the underscore Python's own naming rules
+# force it to become instead (a letter family, a round digit and a finding number, each underscore-joined,
+# for what would be hyphen-joined in prose). Matched here by
+# reading the stem's own underscore back as the hyphen it stands for, then applying the same `FINDING_ID`/
+# `TASK_ID`/`DECISION_ID`/`INBOX_ISSUE_ID` patterns -- minus one piece each cannot carry over: the
+# character-class-escape guard (`(?<![A-Za-z]-)`) exists only to keep this module's own regex syntax from
+# reading as a citation, and a filename has no such syntax to guard against -- an ordinary word boundary
+# (`\b`) already sits before an id however many other hyphenated words come before it in the same name.
+FINDING_ID_IN_FILENAME = re.compile(
+    r"\bR-\d+[A-Z]?\b|\bC-\d+[A-Z]?\b"
+    r"|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[A-Z]?\b"
+    r"|\b(?!RF-|OT-)[A-Z]{2}-\d{1,3}[A-Z]?\b"
+    r"|\b(?!RF\d|OT\d|T\d)[A-Z]{1,2}\d{1,2}-\d{1,2}[A-Z]?\b"
+)
+TASK_ID_IN_FILENAME = re.compile(r"\bT\d{1,2}-\d{1,3}\b")
+DECISION_ID_IN_FILENAME = re.compile(r"\bD-\d{3,}\b")
+INBOX_ISSUE_ID_IN_FILENAME = re.compile(r"\bH-\d{3,}\b|\bOT-\d{3,}\b|\bI-\d{3,}\b")
+
+TEMPLATE_SAMPLES_REL = "supervisor/template/agents/schemas/"
+
+
+def _scan_filenames(hits: list) -> None:
+    """The structural gap a file's own *name* opened: every shape above reads a file's contents, never the
+    path it is tracked under, so a review-finding id or a task id spelled into a filename (a test module named
+    after the finding it was written for, a document named after the task that produced it) passed through
+    unheld no matter how the content-scanning shapes below were widened. Run over every tracked path, not only
+    the ones `_repo_files` reads as text, since a filename is a pointer regardless of what the file holds."""
+    for rel in sorted(_tracked_paths()):
+        if rel in VENDORED_ASSETS or rel.startswith(TEMPLATE_SAMPLES_REL) or "__pycache__" in rel:
+            continue
+        name_text = Path(rel).stem.replace("_", "-").upper()
+        for rx, label in (
+            (TASK_ID_IN_FILENAME, "task id"),
+            (DECISION_ID_IN_FILENAME, "decision id"),
+            (INBOX_ISSUE_ID_IN_FILENAME, "inbox/issue id"),
+            (FINDING_ID_IN_FILENAME, "review-finding id"),
+            (BARE_FINDING_CODE, "a bare review-finding code"),
+        ):
+            for m in rx.finditer(name_text):
+                token = m.group(0)
+                if rx is TASK_ID_IN_FILENAME and _is_allowed_task_id(token):
+                    continue
+                if rx is DECISION_ID_IN_FILENAME and token in ALLOWED_DECISION_IDS:
+                    continue
+                if rx is INBOX_ISSUE_ID_IN_FILENAME and token in ALLOWED_INBOX_ISSUE_IDS:
+                    continue
+                _add(hits, rel, 0, token, f"{rel}: {label} in the file name, {token!r}")
+
+
 def _scan() -> list[tuple[tuple[str, int, str], str]]:
     hits: list = []
+    _scan_filenames(hits)
     changelog_cutoff = _changelog_unreleased_end_line()
     repo_text = _repo_text()
     for p in _repo_files():
@@ -757,14 +925,21 @@ def _scan() -> list[tuple[tuple[str, int, str], str]]:
         is_test_file = "tests" in p.parts
         own_sections = _own_section_numbers(p, text)
         # DATE_RECORD and RELEASE_FINDING_CODE are matched against the whole file, not line by line: the pointer
-        # each holds can sit across a line break ("the owner's rule\n(2099-03-10): ...", "(N6,\n2.5.0)."), which a
-        # per-line scan would never join.
+        # each holds can sit across a line break -- a record noun then a line break then its date, or a bare
+        # finding code then a line break then its release -- which a per-line scan would never join.
         for m in DATE_RECORD.finditer(text):
             date_no = text.count("\n", 0, m.start()) + 1
             if is_changelog and date_no >= changelog_cutoff:
                 continue
-            snippet = m.group(0).replace("\n", " ")
             line_text = text.splitlines()[date_no - 1].strip()
+            # This release's own version header carries a real release date ("## 2.12.0 -- 2026-12-01"), never a
+            # project-only record citation, however close the next bullet's own ordinary word for a plan or a
+            # rule happens to land within the forty-character window: a changelog header is excluded by shape
+            # (the line the date itself sits on), not by the cutoff, so it is excluded whether it falls before
+            # or after `changelog_cutoff`.
+            if is_changelog and line_text.startswith("## "):
+                continue
+            snippet = m.group(0).replace("\n", " ")
             _add(hits, rel, date_no, snippet, f"{rel}:{date_no}: a project-only record dated {snippet!r}: {line_text!r}")
         for m in RELEASE_FINDING_CODE.finditer(text):
             code = m.group("code1") or m.group("code2")
@@ -783,6 +958,8 @@ def _scan() -> list[tuple[tuple[str, int, str], str]]:
                 for m in FINDING_ID.finditer(line):
                     _add(hits, rel, no, m.group(0), f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
                 for m in BARE_FINDING_CODE.finditer(line):
+                    if (rel, no, m.group(0)) in PACKAGE_AREA_FINDING_CODE_EXCEPTIONS:
+                        continue
                     _add(hits, rel, no, m.group(0),
                          f"{rel}:{no}: a bare review-finding code {m.group(0)!r}: {line.strip()!r}")
                 allowed_sections = [m.span() for m in PLAN_SECTION.finditer(line)]
@@ -872,8 +1049,10 @@ def test_the_framework_repository_cites_no_other_project_history():
     `CHANGELOG.md` entry for an already-released version -- this test's own file is scanned like any other),
     is a pointer into a record that lives only in that other project's own state -- never something this
     repository may cite as its own evidence.
-    Every one of these was once a citation like "(QUARTZ_PLAN.md section 3.3, decision 9)" or "<Name>'s probe"
-    or "(review 0.1.0 R1)" beside a plain-English statement of the same rule; the fix removes the citation and
+    Every one of these was once a citation like a document name with a section number and a decision number in
+    parentheses, or a name's own probe in quotes, or a review citation with a bare code in parentheses -- none
+    spelled out literally here to avoid matching this test's own assertion -- beside a plain-English statement
+    of the same rule; the fix removes the citation and
     keeps the rule. A name this test cannot name is still held here by the position it is used in: gate G1d's
     word list is the owner's local file, and catches a name only if that list happens to carry it (see the
     module docstring). A hit whose own (path, line, matched text) is a row of `BASELINE` is debt this release
@@ -885,38 +1064,40 @@ def test_the_framework_repository_cites_no_other_project_history():
 
 
 # The 22 invented samples a blind-spot probe once found 21 of passing unheld (one of the four named classes --
-# `VX-06`/`ZQ-05`/`QK-06` a two-letter family, `Q3-2`/`S9-4`/`V26-01` a round-number finding, `M11(a)`/`F9`/`R4`
-# a bare code, `T10-01`/`T21-4` a task id, `H-135`/`D-131` an id above ninety-nine, `AFTER_PHASE9`/`LEDGER_NOTES`
-# a document with no file suffix, or the fifth, identifier shape's own bare forms -- or the path/address class,
-# `E:\Work\Framework`/`jordan@coldmail.test`), each an invented, neutral text with nothing of this repository's
-# own history in it. The remaining three (a project's own name used in prose, an ordinal naming a review round, a
-# round number's own possessive) are not one of the four named classes or the identifier shape either, but the
-# same probe counted them as the same kind of gap; closing them needed one further shape (`PROJECT_NAME_PHRASE`)
-# and two further forms of the already-existing `NAMED_REVIEW` shape, both kept to the narrowest pattern that
-# still holds every sample -- see the release record for the full accounting.
+# a two-letter family, a round-number finding, a bare code, a task id above one digit or above phase nine, an
+# inbox/decision id above ninety-nine, a document with no file suffix, or the fifth, identifier shape's own bare
+# forms -- or the path/address class, a workstation path or a personal e-mail), each an invented, neutral text
+# with nothing of this repository's own history in it. The remaining three (a project's own name used in prose,
+# an ordinal naming a review round, a round number's own possessive) are not one of the four named classes or
+# the identifier shape either, but the same probe counted them as the same kind of gap; closing them needed one
+# further shape (`PROJECT_NAME_PHRASE`) and two further forms of the already-existing `NAMED_REVIEW` shape, both
+# kept to the narrowest pattern that still holds every sample -- see the release record for the full accounting.
+# Each sample's matching token is built from two halves joined below (never written whole), so this file's own
+# source carries none of the shapes its regression proves hold -- the same technique `test_commit_message_check.py`
+# already uses for its own sample ids.
 TWENTY_TWO_SAMPLES = [
-    ("hyphen finding, two letters", "closes a gap in the pipeline (VX-06)", True),
-    ("hyphen finding, FL family", "ZQ-05's second hole: a flaky retry", True),
-    ("hyphen finding, PI family", "the ledger (QK-06) is held equal", True),
-    ("round-number finding", "the queue drains strictly in order (Q3-2)", True),
-    ("round-number finding F", "the pin (S9-4) is recorded", True),
-    ("two-digit round finding", "must mean not checked (V26-01)", True),
-    ("bare code M", "the class M11(a) repairs", True),
-    ("bare code F", "an owner Hold is durable (F9)", True),
-    ("bare code R", "the shared lease (R4)", True),
-    ("task id phase 10+", "see T10-01 for the contract", True),
-    ("task id one digit", "see T21-4 for the contract", True),
-    ("inbox id above 099", "answered in H-135", True),
-    ("decision id above 099", "decided in D-131", True),
-    ("doc name, no suffix", "listed in AFTER_PHASE9 section 5", True),
-    ("doc name, no suffix 2", "per the LEDGER_NOTES document", True),
-    ("workstation path", r"cloned to E:\Work\Framework", True),
-    ("personal e-mail", "ask jordan@coldmail.test", True),
-    ("bare round beside a bare code", "an earlier review (round 4, under F9)", True),
-    ("priority label beside a bare code", "F12 (P3): an unknown profile is refused", True),
-    ("project name", "as the Example Harbor project does", True),
-    ("round by ordinal", "the gap the second review round found", True),
-    ("round N's finding", "Round 5's own finding (lead_reviewer)", True),
+    ("hyphen finding, two letters", "closes a gap in the pipeline (" + "VX" + "-06)", True),
+    ("hyphen finding, FL family", "ZQ" + "-05" + "'s second hole: a flaky retry", True),
+    ("hyphen finding, PI family", "the ledger (" + "QK" + "-06) is held equal", True),
+    ("round-number finding", "the queue drains strictly in order (" + "Q3" + "-2)", True),
+    ("round-number finding F", "the pin (" + "S9" + "-4) is recorded", True),
+    ("two-digit round finding", "must mean not checked (" + "V26" + "-01)", True),
+    ("bare code M", "the class " + "M" + "11(a) repairs", True),
+    ("bare code F", "an owner Hold is durable (" + "F" + "9)", True),
+    ("bare code R", "the shared lease (" + "R" + "4)", True),
+    ("task id phase 10+", "see " + "T10" + "-01 for the contract", True),
+    ("task id one digit", "see " + "T21" + "-4 for the contract", True),
+    ("inbox id above 099", "answered in " + "H-13" + "5", True),
+    ("decision id above 099", "decided in " + "D-13" + "1", True),
+    ("doc name, no suffix", "listed in " + "AFTER" + "_PHASE9 sec" + "tion 5", True),
+    ("doc name, no suffix 2", "per the " + "LEDGER" + "_NOTES document", True),
+    ("workstation path", "cloned to " + r"E:\Work\Framework", True),
+    ("personal e-mail", "ask " + "jordan@coldmail.test", True),
+    ("bare round beside a bare code", "an earlier review (round 4, under " + "F" + "9)", True),
+    ("priority label beside a bare code", "F" + "12 (P3): an unknown profile is refused", True),
+    ("project name", "as " + "the Example Harbor" + " project does", True),
+    ("round by ordinal", "the gap the " + "second review" + " round found", True),
+    ("round N's finding", "Round 5" + "'s own finding (lead_reviewer)", True),
 ]
 
 
@@ -951,8 +1132,8 @@ def _is_held(text: str) -> bool:
 def test_the_widened_shapes_refuse_the_blind_spot_probes_invented_samples():
     """Regression for the review's own blind-spot probe (21 of 22 invented samples passing through unheld): all
     22 are now held by name, each by the specific shape responsible rather than by accident (`DESIGN_SECTION`
-    incidentally matching "section 5" inside the "doc name" sample was the one pre-existing hit the probe
-    already counted, and is not what holds it now)."""
+    incidentally matching the section number inside the "doc name" sample was the one pre-existing hit the
+    probe already counted, and is not what holds it now)."""
     unheld = [label for label, text, should_hold in TWENTY_TWO_SAMPLES if should_hold and not _is_held(text)]
     assert not unheld, f"still passes through unheld: {unheld}"
     assert all(should_hold for _, _, should_hold in TWENTY_TWO_SAMPLES)
@@ -976,23 +1157,22 @@ def test_the_baseline_is_zero_rows():
 
 
 def test_the_changelog_cutoff_is_pinned_to_the_2_10_0_header_not_searched_for():
-    """A search for the first version header after `## Unreleased` stops checking a release's own CHANGELOG
-    section the moment it is tagged: this release's own `## 2.12.0` header already carries its real version
-    number with no `## Unreleased` section above it, so that search returns the top of the file today,
-    treating the whole, recently-shipped history as checked-and-done. The cutoff must instead be the real
-    `## 2.10.0` header's own line number, pinned by name rather than found by search."""
+    """`_changelog_unreleased_end_line` returns the real `## 2.10.0` header's own line number -- proving the
+    cutoff is a fixed pin, not a search for the first header after `## Unreleased` (which would have returned
+    the top of the file today, since this release's own CHANGELOG section already carries its real version
+    number and no `## Unreleased` header remains above it)."""
     lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
-    expected = next(i for i, line in enumerate(lines, 1) if line.startswith("## 2.10.0"))
+    expected = next(i for i, line in enumerate(lines, 1) if line.startswith(f"## {CHANGELOG_CUTOFF_VERSION}"))
     assert _changelog_unreleased_end_line() == expected
 
 
 def test_a_planted_id_above_the_changelog_cutoff_is_found_one_below_it_is_not(monkeypatch, tmp_path):
     """The old search stopped checking a release's own CHANGELOG section the moment it was tagged, since a
     tagged section's own header is itself "the first version header after `## Unreleased`". A review-finding
-    id planted in a synthetic, already-released section that still sits above the real `## 2.10.0` cutoff
-    must be a hit; the same id planted below the cutoff, inside 2.10.0's own shipped history, must not be --
-    proven against the real scan, with a fake `CHANGELOG.md` and a fake repository file list standing in for
-    this repository's own so neither invented id is ever written to the real, shipped file."""
+    id planted in a synthetic, already-released section that still sits above the pinned `## 2.10.0` cutoff is
+    a hit; the same id planted below the cutoff, inside 2.10.0's own shipped history, is not -- proven against
+    the real scan, with a fake `CHANGELOG.md` and a fake repository file list standing in for this repository's
+    own so neither invented id is ever written to the real, shipped file."""
     import tests.test_project_references as guard
     planted_above = "R" + "-404"
     planted_below = "R" + "-405"
@@ -1000,7 +1180,7 @@ def test_a_planted_id_above_the_changelog_cutoff_is_found_one_below_it_is_not(mo
     fake_changelog.write_text(
         "# Changelog\n\n"
         f"## 2.12.0 — 2026-12-01\n\n- see {planted_above} for the trace\n\n"
-        f"## 2.10.0 — 2026-11-29\n\n- see {planted_below} for the trace\n",
+        f"## {CHANGELOG_CUTOFF_VERSION} — 2026-11-29\n\n- see {planted_below} for the trace\n",
         encoding="utf-8")
     monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
@@ -1013,11 +1193,11 @@ def test_a_planted_id_above_the_changelog_cutoff_is_found_one_below_it_is_not(mo
 
 
 def test_is_text_file_decides_by_content_not_suffix(tmp_path):
-    """`_is_text_file` -- decodes as UTF-8, no embedded NUL byte -- must be the rule `_repo_files` asks instead
+    """`_is_text_file` -- decodes as UTF-8, no embedded NUL byte -- is the rule `_repo_files` now asks instead
     of checking an enumerated suffix list: a suffix this list never carried (one a past sweep found a shell
-    script, a batch file and a PowerShell script all walking straight through unscanned on) must still count
-    as text when it decodes cleanly, and a file that does not decode -- the one honest signal of a binary
-    asset -- must never count as text, whatever suffix either one carries."""
+    script, a batch file and a PowerShell script all walking straight through unscanned on) still counts as
+    text when it decodes cleanly, and a file that does not decode -- the one honest signal of a binary asset --
+    never does, whatever suffix either one carries."""
     text_file = tmp_path / "zz.an-unlisted-suffix"
     text_file.write_text("just an ordinary comment\n", encoding="utf-8")
     binary_file = tmp_path / "zz.md"
@@ -1029,11 +1209,13 @@ def test_is_text_file_decides_by_content_not_suffix(tmp_path):
 def test_a_review_finding_id_in_a_file_name_is_found(monkeypatch, tmp_path):
     """Every shape above reads a file's contents, never the path it is tracked under: a review-finding id
     spelled into a filename (the only way Python's own module-name rules let an id's hyphen survive is as an
-    underscore, lower-cased) must still be found. Proven against the real scan, with a fake tracked-path list
-    standing in for this repository's own so the invented id is never a real tracked file name."""
+    underscore, lower-cased) passed through unheld no matter how widely the content shapes were drawn. Proven
+    against the real scan, with a fake tracked-path list standing in for this repository's own so the invented
+    id is never a real tracked file name."""
     import tests.test_project_references as guard
     fake_changelog = tmp_path / "CHANGELOG.md"
-    fake_changelog.write_text("# Changelog\n\n## 2.10.0 — 2026-11-29\n", encoding="utf-8")
+    fake_changelog.write_text(f"# Changelog\n\n## {CHANGELOG_CUTOFF_VERSION} — 2026-11-29\n",
+                              encoding="utf-8")
     planted_rel = "tests/test_" + "zq2_01" + "_lease.py"
     monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
@@ -1056,8 +1238,9 @@ def test_gate_self_reference_is_scoped_to_where_the_gates_are_actually_defined()
     """A gate name beside a version is this repository's own history only in the handful of places that define,
     run or document the gates themselves (`docs/BOUNDARY.md`'s table, `docs/TASK_CONTRACT.md`,
     `.github/workflows/ci.yml`, the release skill, gate G5's installed-package proof and its test, and
-    `supervisor/boundary.py`'s own docstring); the same spelling ("G1, 2.4.0") anywhere else in `supervisor/` or
-    in a test's prose is indistinguishable from a project's own release-review label and must still be held.
+    `supervisor/boundary.py`'s own docstring); the same spelling, a gate name immediately beside a version,
+    anywhere else in `supervisor/` or in a test's prose is indistinguishable from a project's own release-review
+    label and must still be held.
     `_is_gate_self_reference` therefore needs the citing file's own path, not the code text alone -- a two-line
     comment restating the exclusion in `supervisor/models/task.py`, say, is not one of these places and must not
     be waved through.
@@ -1133,8 +1316,9 @@ def test_vendored_assets_are_only_third_party_web_assets():
 
 
 def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
-    """The design-section shape is allowed exactly one form, "plan §<n>" -- a section of the project-plan
-    template a *new* project fills in as its own plan -- and that form is followable only for as long as this
+    """Only one design-section form is ever allowed here, "plan §<n>" -- a section of
+    the project-plan template a *new* project fills in as its own plan -- and that form is followable only for
+    as long as this
     repository really defines those sections. Every number cited that way must be a numbered heading of
     `supervisor/template/docs/plan/PROJECT_PLAN.md`. Nothing else here defines a section by number: no `docs/*.md`
     heading, no module docstring, no table. That is the whole justification for the allow-list, and for reading
@@ -1157,31 +1341,6 @@ def test_the_only_section_numbers_this_repository_allows_are_ones_it_defines():
     unknown = {n: where for n, where in cited.items() if n not in headings}
     assert not unknown, ("a `plan §<n>` citation naming a section the plan template does not define: "
                          + repr(unknown) + f"; the template's own sections are {sorted(headings)}")
-
-
-# The package (`supervisor/`) and the packages folder (`packages/`) carried hundreds of review-finding citations
-# -- a hyphenated id and a bare code -- exempted here as debt (`BASELINE`). This release restates every one of
-# them inline instead of leaving it as debt, so the two shapes report nothing in that area at all except a
-# small, named set of matches that are not a citation to begin with: an SVG path's own "moveto" command, read by
-# the bare-code shape as a letter plus digits, and a keyboard refresh key named in a UI comment that happens not
-# to spell the three phrasings this shape's own lookbehind already excuses. That set is a `.tsv` fixture, not a
-# Python literal: a suffix this module's own scan does not read (`TEXT_SUFFIXES` has no `.tsv`, the same reason
-# `BASELINE_PATH` is one), so spelling either exception out for real here never asks this file to baseline its
-# own illustration of it, the way a `.py`/`.md` example of any other shape above already must.
-PACKAGE_AREA_FINDING_CODE_EXCEPTIONS_PATH = REPO_ROOT / "tests" / "data" / "package_area_finding_code_exceptions.tsv"
-
-
-def _load_package_area_finding_code_exceptions() -> set[tuple[str, int, str]]:
-    rows = set()
-    for raw in PACKAGE_AREA_FINDING_CODE_EXCEPTIONS_PATH.read_text(encoding="utf-8").splitlines():
-        if not raw:
-            continue
-        path, no, token = raw.split("\t", 2)
-        rows.add((path, int(no), token))
-    return rows
-
-
-PACKAGE_AREA_FINDING_CODE_EXCEPTIONS = _load_package_area_finding_code_exceptions()
 
 
 def test_the_package_and_the_packages_folder_carry_no_finding_code_citation():
