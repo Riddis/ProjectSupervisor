@@ -103,6 +103,7 @@ def test_cmd_verbs_default_actor_is_enough_for_a_job_tagged_forced_set_status_an
     [outcome] = commands.apply_all(layout)
     assert outcome["ok"] is False
     assert "route rule" in outcome["error"] and "A.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    assert "owner runs it interactively instead" in outcome["error"]
     t = tasks.load(layout, "A")
     assert t.status.value == "NOT_STARTED" and t.forced is None
     assert len(list(layout.issues.glob("I-*.yaml"))) == 1
@@ -121,6 +122,7 @@ def test_task_set_status_cli_verb_job_tagged_with_force_is_refused_for_an_explic
     [outcome] = commands.apply_all(layout)
     assert outcome["ok"] is False
     assert "route rule" in outcome["error"] and "A.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    assert "owner runs it interactively instead" in outcome["error"]
     t = tasks.load(layout, "A")
     assert t.status.value == "NOT_STARTED" and t.forced is None
     assert len(list(layout.issues.glob("I-*.yaml"))) == 1

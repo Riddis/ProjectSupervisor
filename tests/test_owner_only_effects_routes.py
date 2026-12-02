@@ -105,6 +105,7 @@ def test_a_job_tagged_set_status_with_force_is_refused_from_a_job_route_naming_i
     [outcome] = commands.apply_all(layout)
     assert outcome["ok"] is False
     assert "route rule" in outcome["error"] and "T5.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    assert "owner runs it interactively instead" in outcome["error"]
     after = tasks_mod.load(layout, "T5").model_dump()
     assert after == before and after["forced"] is None
     issues = list(layout.issues.glob("I-*.yaml"))
