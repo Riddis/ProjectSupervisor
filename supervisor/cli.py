@@ -365,14 +365,18 @@ def task_deliver(task_id: str, digest: str, result: str = "", paths: str = "", a
 
 
 @task_app.command("verify")
-def task_verify(task_id: str, digest: str, ok: bool = True, report: str = "", detail: str = ""):
+def task_verify(task_id: str, digest: str, ok: bool = True, report: str = "", detail: str = "", actor: str = "owner"):
+    """`--actor` names who ran this by hand (default `owner`: the verb that writes an authority record names who
+    wrote it); a job's own command never reaches this -- see the route rule in commands.py."""
     _echo_cmd(commands_mod.submit_or_apply(_layout(), "task.verify", {"task_id": task_id, "digest": digest, "ok": ok,
-                                                                   "report": report or None, "detail": detail}, "verify",
+                                                                   "report": report or None, "detail": detail}, actor,
                                            job_id=_job_id()), task_id)
 
 
 @task_app.command("review")
-def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str = "", report: str = ""):
+def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str = "", report: str = "",
+                actor: str = "owner"):
+    """`--actor` names who ran this by hand (default `owner`, for the same reason `task verify` takes one)."""
     from . import tasks as tasks_mod
     layout = _layout()
     sha = tasks_mod.report_file_sha256(layout, report) if report else None     # the report as submitted, not as applied
@@ -382,7 +386,7 @@ def task_review(task_id: str, digest: str, role: str, verdict: str, vendor: str 
     _echo_cmd(commands_mod.submit_or_apply(layout, "task.review", {"task_id": task_id, "digest": digest, "role": role,
                                                                    "verdict": verdict, "vendor": vendor or None,
                                                                    "report": report or None, "report_sha256": sha},
-                                           "review", job_id=_job_id()), task_id)
+                                           actor, job_id=_job_id()), task_id)
 
 
 @task_app.command("approve")
@@ -417,7 +421,17 @@ def inbox_list(for_role: str = ""):
 
 @inbox_app.command("answer")
 def inbox_answer(item_id: str, response: str, note: str = "", by: str = "owner"):
-    """Record an answer (one of the item's allowed responses, or free text) and render HUMAN_INBOX.md."""
+    """Record an answer (one of the item's allowed responses, or free text) and render HUMAN_INBOX.md. Calls
+    `inbox.answer()` directly, with no command ever queued, so the route rule (`commands.py`'s own refusal for a
+    job-tagged `inbox.answer`) never sees this verb at all -- a session carrying the job's own attempt marker
+    must be refused here, before `_writer()`'s lock check, the same way a queued answer to an approval or a typed
+    choice already is; an unmarked interactive session is untouched."""
+    job_id = _job_id()
+    if job_id:
+        raise typer.BadParameter(f"a session submitting attempt {job_id} cannot answer an inbox item with this "
+                                 "in-process verb and sign it as the owner; run `supervisor cmd inbox.answer "
+                                 "--payload ...` instead, so the route rule judges it, or answer it interactively "
+                                 "with SUPERVISOR_ATTEMPT unset")
     item = inbox_mod.answer(_writer(), item_id, response, note, by)
     render.render_all(_layout())
     typer.echo(f"{item_id}: {item.get('status')}")
@@ -519,21 +533,26 @@ def plan_validate(file: str, as_json: bool = typer.Option(False, "--json", help=
 
 
 @plan_app.command("apply")
-def plan_apply(plan_id: str, as_json: bool = typer.Option(False, "--json", help="machine-readable report")):
-    """Progress the named plan as far as it can go: proposes nothing (use `plan validate` plus
-    `supervisor.plans.propose` to write one first) — this is the plan's own applier, called
-    directly here rather than through the approval lane: a human running this command is the
-    approval, exactly as the owner's own `apply_plan` choice is. Exit 0 unless the plan ends `stuck`."""
-    from . import plans as plans_mod
-    try:
-        doc = plans_mod.apply(_layout(), plan_id)
-    except plans_mod.PlanError as exc:
-        raise typer.BadParameter(str(exc)) from exc
+def plan_apply(plan_id: str, as_json: bool = typer.Option(False, "--json", help="machine-readable report"),
+               by: str = "owner"):
+    """Queue `plan.apply` (proposes nothing: use `plan validate` plus `supervisor.plans.propose` to write one
+    first) — applied by whichever process holds state/.lock: the loop, on its next iteration, when one is
+    running it, or this invocation itself, inside the same lock, when none is. A human running this command is
+    still the approval, exactly as the owner's own `apply_plan` choice is -- `--actor` defaults to `owner` for
+    that reason, not to a role label. Needs an owner identity; refused from a job's own command. Exit 0 unless
+    an immediately-applied plan ends `stuck` (a merely queued one is always 0: the loop decides its own exit)."""
+    outcome = commands_mod.submit_or_apply(_layout(), "plan.apply", {"plan_id": plan_id}, by, job_id=_job_id())
+    if outcome.get("queued"):
+        typer.echo(f"{plan_id}: queued ({outcome['id']}) — the running supervisor applies it within one iteration")
+        raise typer.Exit(0)
+    if not outcome.get("ok", True):
+        raise typer.BadParameter(f"{plan_id}: {outcome.get('error')}")
+    result = outcome.get("result") or {}
     if as_json:
-        typer.echo(json.dumps(doc, indent=2, ensure_ascii=False, default=str))
+        typer.echo(json.dumps(outcome, indent=2, ensure_ascii=False, default=str))
     else:
-        typer.echo(f"{plan_id}: {doc['status']} (done {sorted(doc.get('done') or [])})")
-    raise typer.Exit(1 if doc["status"] == "stuck" else 0)
+        typer.echo(f"{plan_id}: {result.get('status')} (done {result.get('done') or []})")
+    raise typer.Exit(1 if result.get("status") == "stuck" else 0)
 
 
 @plan_app.command("show")

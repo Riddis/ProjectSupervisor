@@ -310,15 +310,78 @@ def _plan_doc(layout, plan_id, ops):
 
 
 def test_the_apply_plan_effect_applies_the_named_plan_through_the_plan_applier(layout):
+    """The ordinary route: `_open_owner_choice` is what actually offers this effect in production, and it
+    always bakes the operations digest in -- a hand-built choice naming no digest at all is the pre-release
+    shape test_a_pre_release_apply_plan_choice_is_stamped_and_reopened_once_then_applies owns."""
     from supervisor import tasks as tasks_mod
     make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
     proposed = plans.propose(layout, _plan_doc(layout, "P1", [{"op": "resume", "task": "T1", "as": "ready"}]))
     assert proposed["status"] == "awaiting_approval", proposed
-    item = inbox.create(layout, for_role="owner", subject="s", summary="body", task_id="T1",
-                        choices=[{"id": "apply", "effect": {"op": "apply_plan", "plan": "P1"}}])
-    inbox.answer(layout, item["id"], choice="apply", choices_digest=item["choices_digest"])
+    doc = plans._open_owner_choice(layout, "P1", proposed)
+    item = inbox.load(layout, doc["owner_item"])
+    inbox.answer(layout, item["id"], choice="apply_plan", choices_digest=item["choices_digest"])
     applied = inbox.load(layout, item["id"])["choice_applied"]
     assert applied["ok"], applied
+    assert plans.load_plan(layout, "P1")["status"] == "applied"
+    assert tasks_mod.load(layout, "T1").status.value == "READY"
+
+
+# ------------------------------------------------------------------ the approval binds to the operations, not
+# only the plan's name
+
+def test_apply_plan_choice_refuses_when_the_plans_operations_changed_since_it_was_offered(layout):
+    """The "at the inbox" half of the equality: the digest baked into the effect when the owner's item was
+    opened (`plans._open_owner_choice`) is re-checked against the plan's own current operations before the
+    applier is ever asked, reusing RF-25's own staleness refusal — not a second rule — and the owner is left
+    with a fresh item naming the mismatch rather than a silently half-applied plan."""
+    from supervisor import store
+    from supervisor import tasks as tasks_mod
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
+    plans.propose(layout, _plan_doc(layout, "P1", [{"op": "patch_contract", "task": "T1",
+                                                     "fields": {"tests": ["t"]}},
+                                                    {"op": "resume", "task": "T1", "as": "ready"}]))
+    doc = plans._open_owner_choice(layout, "P1", plans.load_plan(layout, "P1"))
+    item = inbox.load(layout, doc["owner_item"])
+    assert item["choices"][0]["effect"]["operations_digest"]
+
+    store.update(plans.path_for(layout, "P1"),
+                lambda d: {**d, "operations": [{**d["operations"][0], "fields": {"tests": ["t", "evil"]}},
+                                               d["operations"][1]]})
+
+    inbox.answer(layout, item["id"], choice="apply_plan", choices_digest=item["choices_digest"])
+    answered = inbox.load(layout, item["id"])
+    applied = answered["choice_applied"]
+    assert applied["ok"] is False
+    assert "RF-25" in applied["error"]
+    assert applied.get("reopened")
+    assert plans.load_plan(layout, "P1")["status"] == "awaiting_approval"
+    assert tasks_mod.load(layout, "T1").status.value == "BLOCKED"
+
+
+def test_a_pre_release_apply_plan_choice_is_stamped_and_reopened_once_then_applies(layout):
+    """The forward-only route for an item opened before this release: its `apply_plan` effect carries no
+    `operations_digest` at all. The first answer stamps the plan's own `approval` from what is on disk right
+    now and refuses so the owner re-confirms — nothing applies and nothing is created — the second answer, on
+    the item that refusal reopened, applies cleanly."""
+    from supervisor import tasks as tasks_mod
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
+    plans.propose(layout, _plan_doc(layout, "P1", [{"op": "resume", "task": "T1", "as": "ready"}]))
+    item = inbox.create(layout, for_role="owner", subject="s", summary="body", task_id="T1",
+                        choices=[{"id": "apply_plan", "effect": {"op": "apply_plan", "plan": "P1"}}])
+    assert "operations_digest" not in item["choices"][0]["effect"]
+
+    inbox.answer(layout, item["id"], choice="apply_plan", choices_digest=item["choices_digest"])
+    first = inbox.load(layout, item["id"])["choice_applied"]
+    assert first["ok"] is False
+    assert "digest" in first["error"]
+    assert plans.load_plan(layout, "P1")["approval"]["operations_digest"]
+    assert plans.load_plan(layout, "P1")["status"] == "awaiting_approval"
+    assert tasks_mod.load(layout, "T1").status.value == "BLOCKED"
+
+    reopened = inbox.load(layout, first["reopened"])
+    inbox.answer(layout, reopened["id"], choice="apply_plan", choices_digest=reopened["choices_digest"])
+    second = inbox.load(layout, reopened["id"])["choice_applied"]
+    assert second["ok"], second
     assert plans.load_plan(layout, "P1")["status"] == "applied"
     assert tasks_mod.load(layout, "T1").status.value == "READY"
 

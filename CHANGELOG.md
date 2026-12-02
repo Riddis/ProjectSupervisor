@@ -3,6 +3,122 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.12.0 — 2026-12-01
+
+- **Fixed: a plan's own applier now re-checks what it is about to run, every time, and the owner's approval
+  binds to the operations it approved, not only the plan's name.** A document found `applying` or `stuck` with
+  no history entry showing the applier itself promoted it there is refused outright, before anything on it is
+  executed; the same resumption is also refused, opening a fresh owner item naming it and executing nothing,
+  when the document classifies above the one class that needs no approval and carries no recorded approval
+  naming it (`plan-resume-unapproved`) — a class A plan never carries an approval to begin with, so this never
+  catches one of those. A resumed plan's remaining operations are re-validated against the current store on
+  every entry,
+  not only once at promotion, so a plan that has gone stale while parked stops rather than finishing on stale
+  grounds — a plan whose own prior effects already landed, by contrast, still finishes past this check, since
+  its own `done` journal and `expected_rev` already account for them. A Hold the owner places on the subject
+  after the plan was promoted defers that one re-validation (a pause is not a defect in the plan, and the
+  `resume` operation re-reads the subject itself and stalls visibly rather than releasing it); it never defers
+  the approval-digest comparison below, which runs on every entry whatever the subject's state. Two
+  `create_task` operations naming the same task id are now refused at proposal, before any item is
+  opened, since the class a duplicate would be approved under otherwise depends on which of the two the
+  applier happens to create. And the `apply_plan` choice the owner answers now carries the digest of the
+  operations it approves: editing a plan's operations after the owner's item was opened is refused as a
+  staleness mismatch — at the inbox, reusing the existing stale-choice refusal, which reopens the item naming
+  the mismatch; for a direct apply, which has no owner item to reopen, by the applier's own equality check
+  against the approval it recorded, leaving the refusal on the plan's own record and in the log. Either route,
+  nothing is created. **Migration:** an `apply_plan` item still open from before this release carries no such
+  digest and is stale by construction; rather than require `supervisor migrate` before the loop may start, it
+  is handled forward-only — the first time it is answered, the plan's current operations are re-read, the
+  digest is stamped onto the plan, and the answer is refused once so the owner re-confirms under the new rule;
+  `supervisor migrate` stamps the same still-open plan the same way, idempotently, and — while the item it was
+  opened on is still open — the item's own effect too, so running it ahead of the next answer skips that one
+  extra confirmation. Two new refusal codes (`RF-34`, `RF-35`); one existing table row (`RF-15`) corrected to
+  what the code already did.
+
+- **Fixed: a queued command tagged as a job's own attempt, or an actor that is not the owner, could carry a
+  task through verification, review and approval to COMPLETE, force a status straight to COMPLETE with nothing
+  delivered, or apply one of the six owner-only plan effects, with no human at the keyboard.** A command whose
+  own submitting route is tagged as a job's is now refused for `task.deliver`, `task.verify`, `task.review`,
+  `task.approve`, and a `task.set_status` whose own payload carries `force` — the same kind with no `force` is
+  unaffected, since every ordinary manual transition a job makes is still legitimate traffic. A queued
+  `inbox.answer` from a job is refused when its payload names a choice — by the `choice` key or by a response
+  equal to a choice the item carries — or when the item is an approval, naming the kind and the submitting
+  attempt, and opening the same owner issue a failed job command already opens; the same kinds run interactively,
+  a job's free-text answer to a plain question put to its own role, and a keyword an item's own choices do not
+  carry, are unaffected. Independently,
+  `task.approve`, an inbox answer that resolves into an approval, and each of `apply_plan`/`cancel_plan`/
+  `cancel_task`/`hold`/`release_hold`/`diagnose_now` now require an owner actor and are refused before anything
+  is written. **Neither check is a boundary against a deliberate actor:** a session that clears its own job tag
+  and claims an owner identity satisfies both and still reaches a terminal status with nothing delivered — what
+  the two checks raise is the cost of the accidental path, not the deliberate one, and that residual is not
+  closed here. Every
+  verification, review, delivery and approval record now also names the route it arrived by (`loop` or
+  `interactive`, never `job`) and its actor's identity class, and `supervisor task verify`/`review` grow their
+  own `--actor`, defaulting to `owner`, so the record no longer carries a bare role label.
+
+- **Fixed: a recognised acceptance word on an item that was never an approval no longer signs a delivery.**
+  Whether an answered item could ever complete a task's approval was decided by looking up the answer's own
+  first word before asking what kind of item it was, so a bare `OK`/`ACCEPT`/`YES`/`APPROVE`/`LGTM` on a plain
+  question or a decision item — opened by the loop or by the escalation path, never by the owner's own approval
+  card — signed whatever delivery that task happened to be waiting on, while the very same word's absence on
+  the same item was correctly kept as a note. The item's own declared kind is now read first: only an item of
+  the approval kind can ever be read as a verdict; a recognised word on any other kind is kept as the note it
+  is, and the task stays waiting for a human. Nothing is stamped onto an item at creation to make this work —
+  the digest an approval item binds to is still resolved only when the item is answered, from the task as it
+  stands at that moment, exactly as before. The owner approves a delivery from its own approval card, opened
+  for every verified, reviewed delivery that needs one; answering a question an agent asks is now just an answer.
+
+- **Fixed: a plan's own class now reads the lane a created task's role would actually run on, re-derives it on
+  every resumption, and the three places a plan's authority lives are watched for a change the command queue
+  never recorded; applying a plan is now a queued command.** `authority()`'s own class for a `create_task` was
+  the declared `cost_category` label alone; it is now the higher of that label's class and the class of the
+  lane `scheduler.adapter_name` resolves for the role, read from the project's own routing configuration — a
+  role may legitimately sit on a lane its label does not read as, in either direction, and the mismatch itself
+  is never refused. `apply()` re-derives this class on every entry an already-open approval covers, not only
+  the operations the earlier digest check already re-validates: a class that has risen past what the stored
+  approval names stops the plan, clears that approval and opens a fresh item at today's class, rather than
+  finishing under a class the owner never saw. One applier at a time, per plan — a non-blocking lock held for
+  the whole of `apply()`, so a second concurrent call on the same plan is refused outright instead of left
+  waiting behind the first. **Operator habit:** `supervisor plan apply` now queues `plan.apply` (reporting
+  "queued" when a running loop will pick it up, applying at once only when nothing currently holds the lock)
+  and needs an owner actor; refused outright from a job's own command. Beside `before_manifest.json`, a
+  dispatched job's own before-snapshot now also covers `state/plans/`, the pending half of `state/commands/`
+  and `state/gates.yaml` — pruned from the ordinary repo-wide scan because `state/` is rewritten every turn,
+  and the only three places this release lets an attempt move what decides what else may run; a change to any
+  of them with nothing in the event log to explain it fails that attempt's own verification, naming the file,
+  while a gate set through the queue during the same attempt still passes. **What this does not do:** the
+  store is not made tamper-proof by any of it — `state/tasks/`, `state/inbox/` and `state/issues/` stay
+  writable by anything that can write a file, outside the repo-wide scan, and a file dropped straight into the
+  owner's inbox is a later subject for detection, not something this closes.
+
+- **Fixed: a delivery that owns `config/routing.yaml` could widen what counts as proof it worked after the
+  work was dispatched, and a contract could declare a write scope that is never a deliverable or is invisible
+  to verification.** The allow-listed test commands, the three limits (`per_command_timeout_s`, `budget_s`,
+  `max_commands`), the environment base names, the declared-environment triple and the post-command write
+  scan's own permitted-write globs are now resolved once, at dispatch, beside the attempt's own baseline
+  manifest — both the loop's own inline read and the tracked verify job's own later, separate read judge the
+  delivery, and what its own declared commands were permitted to overwrite, from that stored record, never from
+  the live file, and a missing or unreadable record, or one written before this release that carries the first
+  four values but not the fifth, falls back to the live configuration and says so in the outcome's own detail
+  rather than passing silently on the delivery's own terms; the record's own digest is carried on the
+  verification record and into the tracked job's input, so a reader can see which conditions a round was
+  actually judged by. Independently, a contract may not own the project's own `secrets/`, `.git` or `state/`
+  folder — `state/` except a decision record and a seed at the store root — and the refusal reads the path
+  the way the platform does: a leading `./` and a differing case name the same folder. Checked at both the
+  direct creation path and a seed import, naming the folder and the rule — no contract here has ever declared
+  one; declaring the configuration folder, the run folder, the whole root (`.`) or a bare wildcard (`*`)
+  stays legal but now warns exactly once, naming the entry, in both the creation path's own warnings and the
+  store-wide reader, and stays merely warned, never refused, on a plan's own create/patch route too.
+
+- **Fixed: an in-process `inbox answer` from a session running inside an attempt no longer signs as the owner.**
+  This CLI verb writes an answer directly, with no command ever queued, so the route rule that already refuses a
+  job-tagged `inbox.answer` sent through the command queue never saw it — only the single-writer lock stood in
+  its way, and a session carrying the job's own attempt marker, with no loop holding that lock, could still sign
+  an approval and carry a task to COMPLETE. Such a session is now refused outright, naming the marker it saw and
+  pointing at `supervisor cmd inbox.answer --payload ...`, the queued form the route rule already judges. An
+  unmarked interactive session, and the loop's or a test's own direct call to the same answer function, are both
+  unaffected.
+
 ## 2.11.0 — 2026-12-01
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`

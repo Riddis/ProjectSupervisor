@@ -88,7 +88,7 @@ holds this same table in code; a test holds the two equal.
 | RF-12 | a `set_job` names a task that is neither the plan's subject nor one this same plan creates |
 | RF-13 | an operation names a task outside the scope its kind may touch (the subject, a created task, or a direct neighbour) |
 | RF-14 | an operation edits a task that has already reached a terminal status |
-| RF-15 | a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set |
+| RF-15 | a `create_task` sets one of the four fields a created task always inherits from its subject (`human_approval`, `escalation`, `phase`, `priority`), omits one of the four it must itself declare (`title`, `objective`, `owner_role`, `cost_category`), or a `patch_contract` touches any of the eight authority fields a plan may never set or revise |
 | RF-16 | a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, `test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never revise |
 | RF-17 | the dependency graph a plan's edits would produce has a cycle, or leaves `resume.as: blocked_on_dependencies` waiting on nothing unfinished |
 | RF-18 | a created or patched task's contract would park it with a warning (an unconfigured role, a check outside the allow-list) |
@@ -107,6 +107,8 @@ holds this same table in code; a test holds the two equal.
 | RF-31 | a plan selects a resource the project has not opened to a plan (`may_be_claimed_by` excludes `plan`) |
 | RF-32 | an `agent.extend` command's result would push a job's total runtime past the lane's resolved ceiling |
 | RF-33 | a task and its job's template both declare `needs.resource`, and the two disagree |
+| RF-34 | two `create_task` operations in the same plan name the same task id |
+| RF-35 | a plan's current operations no longer match the digest recorded when the owner's approval was sought for it |
 
 ### Typed choices (inbox)
 

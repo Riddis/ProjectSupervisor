@@ -109,6 +109,10 @@ class VerificationRecord(BaseModel):
     at: str
     report: Optional[str] = None       # path to the verification report
     detail: str = ""
+    route: Optional[str] = None        # "loop" (the running loop's own ingestion) or "interactive" (a queued
+                                         # command applied outside a job's own attempt) -- never "job": a job-tagged
+                                         # task.verify is refused before this is ever recorded (see commands.py)
+    actor_class: Optional[str] = None  # "owner" (gates.is_owner_actor(actor)) or "other"
 
 
 class ReviewRecord(BaseModel):
@@ -130,6 +134,8 @@ class ReviewRecord(BaseModel):
                                                       # `contract_rev` the task moved to when it did
     superseded_fields: list[str] = Field(default_factory=list)   # the judged fields that changed, naming what a
                                                                     # reader (packets.prior_round_block) should say
+    route: Optional[str] = None        # see VerificationRecord.route
+    actor_class: Optional[str] = None  # see VerificationRecord.actor_class
 
 
 class ApprovalRecord(BaseModel):
@@ -142,6 +148,8 @@ class ApprovalRecord(BaseModel):
     superseded: bool = False
     superseded_contract_rev: Optional[int] = None   # see ReviewRecord.superseded_contract_rev
     superseded_fields: list[str] = Field(default_factory=list)
+    route: Optional[str] = None        # see VerificationRecord.route
+    actor_class: Optional[str] = None  # see VerificationRecord.actor_class
 
 
 class Delivery(BaseModel):
@@ -150,6 +158,8 @@ class Delivery(BaseModel):
     verification: Optional[VerificationRecord] = None
     reviews: list[ReviewRecord] = Field(default_factory=list)
     approvals: list[ApprovalRecord] = Field(default_factory=list)
+    route: Optional[str] = None        # the current delivery's own submitting route; see VerificationRecord.route
+    actor_class: Optional[str] = None  # see VerificationRecord.actor_class
 
 
 EXCLUSIVE = "."          # owned_paths: ["."] — "may touch anything, so nothing else may write meanwhile"

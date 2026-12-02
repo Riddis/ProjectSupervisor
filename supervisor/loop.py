@@ -431,6 +431,14 @@ class Supervisor:
             spec["attempt"] = job_attempt           # process.job_identity_env: SUPERVISOR_ATTEMPT_NO, no id parse
         if gate.owned_for(task, adapter_name, kind):          # every writing job: declared roots or exclusive
             atomic_json(Path(spec["run_dir"]) / "before_manifest.json", verify_mod.snapshot(self.layout, task))
+            atomic_json(Path(spec["run_dir"]) / "authority_before.json",
+                       {"snapshot": verify_mod.authority_surfaces_snapshot(self.layout),
+                        "since_offset": verify_mod.log_offset(self.layout)})
+            # The conditions this attempt is promised it will be judged by: the allow-list, the three limits,
+            # the environment base names and the declared-environment triple, resolved once here and read from
+            # this record at both points that judge the delivery later, never from config/routing.yaml as the
+            # attempt leaves it.
+            atomic_json(Path(spec["run_dir"]) / "conditions.json", verify_mod.resolved_conditions(self.layout))
         if extra and extra.get("review_frozen") is not None and spec.get("run_dir"):
             atomic_json(Path(spec["run_dir"]) / "frozen_inputs.json", extra["review_frozen"])   # audit trail
         if run_dir_payload.get("prior_round") is not None and spec.get("run_dir"):
@@ -836,6 +844,30 @@ class Supervisor:
             return None
         p = Path(run_dir) / "before_manifest.json"
         return read_json(p) if p.exists() else None
+
+    def _authority_before(self, rec: dict) -> dict | None:
+        run_dir = (rec.get("spec") or {}).get("run_dir")
+        if not run_dir:
+            return None
+        p = Path(run_dir) / "authority_before.json"
+        return read_json(p) if p.exists() else None
+
+    def _resolved_conditions(self, rec: dict) -> dict | None:
+        """The dispatch-time conditions record beside this attempt's own before_manifest.json, or None when it
+        is missing or unreadable (an old attempt from before this record existed, or a corrupted file) — caught
+        explicitly, unlike `_before_manifest`'s own bare read, because a missing conditions record must fall
+        back to the live configuration and say so (verify.conditions_or_fallback), never raise and never pass
+        silently on whatever the file last held."""
+        run_dir = (rec.get("spec") or {}).get("run_dir")
+        if not run_dir:
+            return None
+        p = Path(run_dir) / "conditions.json"
+        if not p.exists():
+            return None
+        try:
+            return read_json(p)
+        except (OSError, ValueError):
+            return None
 
     def _revert_residue(self, task_id: str, residue: dict[str, dict], run_dir: str | None) -> None:
         """Restore the unowned paths a rejected attempt changed, now, before the retry's
@@ -1254,7 +1286,16 @@ class Supervisor:
                                             self._before_manifest(rec),
                                             require_tests=task.requires_commands(model_lane),
                                             ignore=self._concurrent_owned(rec),
-                                            checks=[c.model_dump() for c in task.checks], run_commands=not tracked)
+                                            checks=[c.model_dump() for c in task.checks], run_commands=not tracked,
+                                            conditions=self._resolved_conditions(rec))
+                authority_before = self._authority_before(rec)
+                if outcome.ok and authority_before:
+                    surface_violations = verify_mod.authority_surface_violations(
+                        self.layout, authority_before.get("snapshot") or {}, authority_before.get("since_offset") or 0)
+                    if surface_violations:
+                        outcome = verify_mod.Outcome(
+                            False, "an authority surface changed during the attempt with nothing in the command "
+                                  "queue's own record explaining it: " + ", ".join(surface_violations))
                 if outcome.ok and outcome.report.get("pending_commands"):
                     # the file checks passed now; the commands run in a tracked process job so the loop stays
                     # responsive and PAUSE/DRAIN/STOP apply while tests run. Verification is recorded when it returns.
@@ -1264,7 +1305,7 @@ class Supervisor:
                     # re-ask who owns what at the far end of it, which only the job itself is there to see.
                     self.dispatch_verify(task, rec, dg, outcome.report["pending_commands"], outcome.report.get("fixed") or [],
                                          outcome.report.get("command_write_before"), outcome.report.get("command_write_ignore") or [],
-                                         outcome.report.get("command_write_started") or "")
+                                         outcome.report.get("command_write_started") or "", outcome.report.get("conditions"))
                     jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso())
                     tasks_mod.log(self.layout, "job_done", "loop", task=task_id, attempt=rec["attempt_id"], result=result.status,
                                   error=result.error, verification="pending")
@@ -1377,7 +1418,7 @@ class Supervisor:
 
     def dispatch_verify(self, task: Task, delivery_rec: dict, dg: str, commands: list[dict], fixed: list[str],
                         command_write_before: dict | None = None, command_write_ignore: list[str] | None = None,
-                        command_write_started: str = "") -> dict:
+                        command_write_started: str = "", conditions: dict | None = None) -> dict:
         """Queue the tracked verify job for one delivery digest: a `process` job running supervisor.verify_job
         on an input file written next to the delivery's run. It owns nothing and passes the gate under DRAIN too, so a
         drain finishes verifying what was delivered before stopping. `command_write_before` is the pre-command
@@ -1385,7 +1426,11 @@ class Supervisor:
         the same moment) - carried into the job's own input so its post-command write scan judges the identical
         baseline the inline path would have, not a fresh one taken whenever this job happens to start.
         `command_write_started` is when that baseline was taken: the job re-asks which roots another job owns as
-        of its own end of that window, since a neighbour dispatched after this call is in no set written here."""
+        of its own end of that window, since a neighbour dispatched after this call is in no set written here.
+        `conditions` is this delivery's own dispatch-time conditions record (or None, when it was missing or
+        unreadable) carried into the job's input exactly as given, so its own call to `verify.conditions_or_fallback`
+        reads from the same stored record this call did, or falls back and says so on its own terms - never a
+        fresh read of config/routing.yaml as the file stands when this job happens to start."""
         run_dir = Path((delivery_rec.get("spec") or {}).get("run_dir") or (self.layout.runs / task.id / delivery_rec["attempt_id"]))
         run_dir.mkdir(parents=True, exist_ok=True)
         input_path = run_dir / "verify_input.json"
@@ -1393,7 +1438,7 @@ class Supervisor:
                                  "fixed": fixed, "delivery_attempt": delivery_rec["attempt_id"],
                                  "roots": list(task.test_roots), "command_write_before": command_write_before,
                                  "command_write_ignore": command_write_ignore or [],
-                                 "command_write_started": command_write_started})
+                                 "command_write_started": command_write_started, "conditions": conditions})
         # The child runs with the task root as cwd, which need not contain the supervisor package: import it by path.
         pkg_parent = str(Path(verify_mod.__file__).resolve().parents[1])
         code = (f"import sys; sys.path.insert(0, {pkg_parent!r}); from supervisor.verify_job import main; "
@@ -2036,7 +2081,10 @@ class Supervisor:
                 continue
             answered = [i for i in items if i.get("status") == "answered"]
             if answered:
-                inbox_mod.apply_approval(self.layout, answered[-1], by="loop")
+                # Self-heal re-applies the item's own already-durable answer (a crash between the two writes),
+                # never a new one: the identity rule must see who actually answered it, not this re-driver.
+                healed_by = (answered[-1].get("answer") or {}).get("by") or "loop"
+                inbox_mod.apply_approval(self.layout, answered[-1], by=healed_by)
                 continue
             reviews = ", ".join(f"{r.role} {r.verdict.value}" for r in task.delivery.reviews
                                 if r.digest == digest and not r.superseded) or "none required"

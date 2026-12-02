@@ -21,7 +21,7 @@ ROUTING = {"roles": {"engineer": {"adapter": "python"}, "auditor": {"adapter": "
 
 def contract(tid: str, **fields) -> dict:
     doc = {"id": tid, "phase": 0, "title": tid, "objective": "o", "owner_role": "engineer", "depends_on": [],
-           "actions": ["a"], "artifacts": [f"{tid}.txt"], "tests": ["t"], "checks": [], "owned_paths": ["."],
+           "actions": ["a"], "artifacts": [f"{tid}.txt"], "tests": ["t"], "checks": [], "owned_paths": ["out"],
            "reviewer": [], "acceptance": "a", "escalation": "e", "human_approval": "none",
            "cost_category": "deterministic", "job": {"adapter": "python", "fn": "noop"}}
     doc.update(fields)

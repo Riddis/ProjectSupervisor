@@ -613,8 +613,55 @@ def _plugins_rename(layout: Layout, dry_run: bool) -> list[str]:
     return notes
 
 
+def _plan_approval_digest(layout: Layout, dry_run: bool) -> list[str]:
+    """A plan's `apply_plan` approval now binds to the operations it approves, not only the plan's name
+    (2.12.0): an owner item opened before this release carries neither the plan document's own `approval`
+    record nor the digest inside its `apply_plan` effect, so it is stale by construction. Stamped once, from the
+    plan's own operations as they stand right now, onto the plan document and — only while the item is still
+    `open`, so nothing the owner has already been shown is rewritten underneath them — onto the item's own
+    effect too. An item already answered, or a plan with no `owner_item` at all, is left for the applier's own
+    forward-only path (`inbox._apply_plan_effect`) to stamp and re-open on its own next attempt. Idempotent: a
+    plan already carrying `approval` is left alone."""
+    from . import inbox as inbox_mod
+    from . import plans as plans_mod
+    notes = []
+    plans_dir = layout.state / "plans"
+    if not plans_dir.exists():
+        return notes
+    for p in sorted(plans_dir.glob("*.yaml")):
+        try:
+            doc = store.read(p)
+        except Exception:                                   # noqa: BLE001 - the doctor's own job
+            continue
+        if doc.get("approval") or not doc.get("owner_item") or doc.get("status") not in (
+                "awaiting_approval", "applying", "stuck"):
+            continue
+        item_path = inbox_mod.path_for(layout, doc["owner_item"])
+        item = store.read(item_path) if item_path.exists() else None
+        if item is None or item.get("status") != "open":
+            continue                                    # answered, or missing: the applier's own route handles it
+        digest = plans_mod.operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
+        stamped_item = False
+        for c in item.get("choices") or []:
+            effect = c.get("effect") if isinstance(c, dict) else None
+            if (isinstance(effect, dict) and effect.get("op") == "apply_plan"
+                    and effect.get("plan") == doc["id"] and "operations_digest" not in effect):
+                effect["operations_digest"] = digest
+                stamped_item = True
+        if stamped_item:
+            item["choices_digest"] = plans_mod.choices_digest(item["choices"])
+        if not dry_run:
+            doc["approval"] = {"item": doc["owner_item"], "operations_digest": digest}
+            store.rewrite_text(p, store.dump(doc))
+            if stamped_item:
+                store.rewrite_text(item_path, store.dump(item))
+        notes.append(f"{p.relative_to(layout.root).as_posix()}: approval stamped with the current operations "
+                     f"digest" + (" (and its open item)" if stamped_item else ""))
+    return notes
+
+
 MIGRATIONS: list[Migration] = [_plugins_rename, _routing_limits_rename, _tasks_cost_category, _approval_responses,
-                               _resources_gpu, _plugin_config]
+                               _resources_gpu, _plugin_config, _plan_approval_digest]
 
 
 def run(layout: Layout, dry_run: bool = False) -> list[str]:

@@ -321,6 +321,8 @@ def test_create_task_owned_paths_inside_the_root_is_accepted(layout, good):
                                                          "owner_role": "engineer", "cost_category": "deterministic",
                                                          "owned_paths": good, "artifacts": ["x"]}}])
     _, refusals = plans.validate(doc, layout)
+    # "." is the whole-root scope: contract_warnings warns on it, but that warning class is exempt from RF-18
+    # on both plan routes, so the whole-root shape validates exactly as clean as the other four.
     assert refusals == [], refusals
 
 
@@ -830,6 +832,18 @@ def test_rf18_a_warning_the_task_already_carried_is_not_a_refusal(layout):
     assert refusals == []
 
 
+def test_rf18_patch_contract_scope_warning_is_not_a_refusal(layout):
+    """The same exemption `create_task` gets, on the patch route: a patch adding a path `contract_warnings`
+    only warns about (the configuration folder, here) never becomes RF-18 -- matching the "warned, never
+    refused" scope-warning class, not the parked-role/out-of-allow-list class RF-18 exists for."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1",
+                         "fields": {"artifacts": ["x", "config/routing.yaml"]}}])
+    _, refusals = plans.validate(doc, layout)
+    assert refusals == []
+
+
 def test_rf18_contract_refused_on_a_patch_to_a_task_this_plan_creates(layout):
     """The gap this closes: `patch_contract` on a task the same plan creates found no task in the live store
     (`t is None`) and returned before RF-18, before monotonicity and before the RF-02 shape check — so a
@@ -971,6 +985,43 @@ def test_a_non_string_reason_carrying_a_secret_is_screened_the_same_way_as_a_str
     item = inbox_mod.load(layout, out["owner_item"])
     text = item["summary"] + (item.get("detail") or "")
     assert SECRET not in text, "a list-shaped reason reached the owner's inbox item"
+
+
+# ------------------------------------------------------------------ RF-34: two creates, one id
+
+def test_rf34_two_create_task_operations_naming_the_same_id(layout):
+    """authority() keys a create_task's class by its own id (created_class), so two creates naming the same id
+    would let the second op's class quietly stand in for the first's -- refused at propose(), before any item
+    names either one."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[
+        {"op": "create_task", "task": {"id": "T9", "title": "free one", "objective": "o",
+                                        "owner_role": "engineer", "cost_category": "deterministic"}},
+        {"op": "create_task", "task": {"id": "T9", "title": "paid one", "objective": "o",
+                                        "owner_role": "engineer", "cost_category": "paid",
+                                        "owned_paths": ["out"]}},
+    ])
+    _, refusals = plans.validate(doc, layout)
+    assert_only(refusals, "RF-34")
+
+
+def test_rf34_is_refused_at_propose_before_any_item_opens(layout):
+    from tests.conftest import make_task
+    from supervisor import inbox
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[
+        {"op": "create_task", "task": {"id": "T9", "title": "a", "objective": "o", "owner_role": "engineer",
+                                        "cost_category": "deterministic"}},
+        {"op": "create_task", "task": {"id": "T9", "title": "b", "objective": "o", "owner_role": "engineer",
+                                        "cost_category": "deterministic"}},
+    ])
+    doc["id"] = "T1.dup"
+    result = plans.propose(layout, doc)
+    assert result["status"] == "refused"
+    assert any(r["code"] == "RF-34" for r in result["refusals"])
+    assert inbox.all_items(layout) == []
+    assert not (layout.tasks / "T9.yaml").exists()
 
 
 # ------------------------------------------------------------------ the refusal-code table: every code this

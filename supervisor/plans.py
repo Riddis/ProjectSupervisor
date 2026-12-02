@@ -45,6 +45,7 @@ from . import inbox as inbox_mod
 from . import policy as policy_mod
 from . import store
 from . import tasks as tasks_mod
+from .locks import FileLock, LockHeld
 from .models.task import Check, Task, TaskStatus
 from .paths import Layout
 
@@ -213,7 +214,10 @@ REFUSAL_RULES: dict[str, str] = {
     "RF-13": "an operation names a task outside the scope its kind may touch (the subject, a created task, or a "
              "direct neighbour)",
     "RF-14": "an operation edits a task that has already reached a terminal status",
-    "RF-15": "a `create_task`/`patch_contract` sets or omits one of the authority fields only the owner may set",
+    "RF-15": "a `create_task` sets one of the four fields a created task always inherits from its subject "
+             "(`human_approval`, `escalation`, `phase`, `priority`), omits one of the four it must itself "
+             "declare (`title`, `objective`, `owner_role`, `cost_category`), or a `patch_contract` touches any "
+             "of the eight authority fields a plan may never set or revise",
     "RF-16": "a `patch_contract` loosens a field that may only ever add, never remove or weaken (`checks`, "
              "`test_roots`, `evidence`, `owned_paths`), or touches `acceptance` at all, which a plan may never "
              "revise",
@@ -239,6 +243,9 @@ REFUSAL_RULES: dict[str, str] = {
     "RF-32": "an `agent.extend` command's result would push a job's total runtime past the lane's resolved "
              "ceiling",
     "RF-33": "a task and its job's template both declare `needs.resource`, and the two disagree",
+    "RF-34": "two `create_task` operations in the same plan name the same task id",
+    "RF-35": "a plan's current operations no longer match the digest recorded when the owner's approval was "
+             "sought for it",
 }
 
 
@@ -620,6 +627,8 @@ def _check_create_task(i: int, op: dict, layout: Layout, tasks: dict[str, Task],
                                         "paths": []})
         refusals = tasks_mod.contract_warnings([task_obj], layout)
         for w in refusals:
+            if tasks_mod.is_protected_scope_warning(w):
+                continue
             out.append(_rf("RF-18", i, "task", _safe(w, layout)))
     return out
 
@@ -698,7 +707,8 @@ def _patched_contract_refusals(i: int, t: Task, fields: dict, layout: Layout) ->
         return [_rf("RF-02", i, "fields.artifacts", _safe(art_errors[0], layout))]
     before = set(tasks_mod.contract_warnings([t], layout))
     return [_rf("RF-18", i, "fields", _safe(w, layout))
-            for w in tasks_mod.contract_warnings([patched], layout) if w not in before]
+            for w in tasks_mod.contract_warnings([patched], layout)
+            if w not in before and not tasks_mod.is_protected_scope_warning(w)]
 
 
 def _monotonicity_refusals(i: int, t: Task, fields: dict, layout: Layout) -> list[Refusal]:
@@ -1019,13 +1029,21 @@ def _envelope_refusals(doc: Any) -> list[Refusal]:
     return out
 
 
-def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) -> tuple[PlanReport, list[dict]]:
+def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None,
+            done: frozenset[int] | set[int] = frozenset()) -> tuple[PlanReport, list[dict]]:
     """(report, refusals) for `doc` (a plan document, already loaded from YAML). `tasks` defaults to the live
     store (`tasks_mod.load_all`); passing a snapshot lets a caller validate against the graph as it will be after
     an earlier step of the same turn, exactly as `tasks.check_new` already allows. Never raises on a malformed
     document — malformed is RF-02, not an exception — and never writes anything, anywhere: there is no applier in
     this module. A plan tripping any refusal is reported refused whole: `refusals` is non-empty and nothing in
-    `report.graph_diff` should be read as describing an applied change."""
+    `report.graph_diff` should be read as describing an applied change.
+
+    `done`: operation indices the applier has already run (the re-validation on a resumed plan,
+    `_revalidate_pending` below). Skipped for their own, per-operation checks — a done `create_task`'s id now
+    really is in the store, and re-checking it would refuse an operation that already succeeded — while scope
+    and `created_tasks` are still built from every operation, done or not, so a later op naming what a done
+    `create_task` created still resolves. The plan-level checks (exactly one `resume`, the limits, RF-34's
+    duplicate id) are unaffected either way: they read the whole document, as they always have."""
     tasks = tasks_mod.load_all(layout) if tasks is None else tasks
     refusals = _envelope_refusals(doc)
     if refusals:
@@ -1039,12 +1057,20 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
     # scope["narrow"] carries every create_task id named, whether or not that op itself is a valid create (an id
     # already in the store is refused on its own ground, RF-02's own check); excluding what the store already
     # knows keeps set_job's RF-11 identity block closed on its own, not only as a side effect of that refusal.
-    created = (scope["narrow"] - {subject_id}) - set(tasks)
+    # A done create_task's own id is put back: by the time a resumed plan is re-validated, this same plan's
+    # earlier operation really did put it in the store, and that is progress, not a collision with a task this
+    # plan never asked to create.
+    done_create_ids = {ops[i].get("task", {}).get("id") for i in done
+                       if i < len(ops) and isinstance(ops[i], dict) and ops[i].get("op") == "create_task"
+                       and isinstance(ops[i].get("task"), dict)}
+    created = ((scope["narrow"] - {subject_id}) - set(tasks)) | (done_create_ids & scope["narrow"])
     created_tasks = _build_created_tasks(normalised_doc, tasks)
 
     out: list[Refusal] = []
     preflight_entries: list[dict] = []
     for i, op in enumerate(ops):
+        if i in done:
+            continue
         if not isinstance(op, dict) or not isinstance(op.get("op"), str):
             out.append(_rf("RF-02", i, "op", "every operation must be an object naming op"))
             continue
@@ -1090,6 +1116,13 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
         out.append(_rf("RF-02", None, "operations", "a plan must carry exactly one resume operation"))
     set_job_ops = [op for op in ops if isinstance(op, dict) and op.get("op") == "set_job"]
     creates = [op for op in ops if isinstance(op, dict) and op.get("op") == "create_task"]
+    # RF-34: the class a create_task op is given is keyed by its own id (authority()'s created_class), so two
+    # creates naming the same id would let the second op's class quietly stand in for the first's -- refused
+    # at propose(), before any item names either one.
+    create_ids = [op.get("task", {}).get("id") for op in creates if isinstance(op.get("task"), dict)]
+    dupes = sorted({tid for tid in create_ids if tid and create_ids.count(tid) > 1})
+    if dupes:
+        out.append(_rf("RF-34", None, "operations", f"create_task names {', '.join(dupes)} more than once"))
     cfg = _plan_limits(layout)
     if len(ops) > cfg["max_ops"]:
         out.append(_rf("RF-10", None, "operations", f"{len(ops)} operations exceeds plan.max_ops ({cfg['max_ops']})"))
@@ -1098,7 +1131,7 @@ def validate(doc: dict, layout: Layout, tasks: dict[str, Task] | None = None) ->
     if len(set_job_ops) > 1:
         out.append(_rf("RF-10", None, "operations", "more than one set_job in a plan"))
     out += _graph_refusals(normalised_doc, tasks, created_tasks)
-    out += _subject_refusals(normalised_doc, layout, tasks)
+    out += _subject_refusals(normalised_doc, layout, tasks, resume_ops[0] if resume_ops else None)
 
     refusal_dicts = [r.as_dict() for r in out]
     report = PlanReport(normalised=normalised, scope=sorted(scope["dependency"]), preflight=preflight_entries)
@@ -1115,7 +1148,14 @@ def _plan_limits(layout: Layout) -> dict:
             "max_resumes": int(doc.get("max_resumes") or DEFAULT_MAX_RESUMES)}
 
 
-def _subject_refusals(doc: dict, layout: Layout, tasks: dict[str, Task]) -> list[Refusal]:
+def _subject_refusals(doc: dict, layout: Layout, tasks: dict[str, Task],
+                      resume_op: dict | None = None) -> list[Refusal]:
+    """`resume_op` is this plan's own resume operation (there is always exactly one, or the plan is already
+    refused on that alone): proof, via `_already_released`, that it already landed on an earlier call -- the
+    crash window between the effect and `done` being journalled -- means this subject is released and no longer
+    this plan's to watch. Resume is always the applier's last operation, so nothing else is still pending once it
+    has; whatever happens to the subject next (the scheduler claiming it, another plan) is the next thing's
+    staleness to judge, not a re-validation of a release this plan already made and proved."""
     from . import jobs as jobs_mod
     out = []
     subject = doc["subject"]
@@ -1123,12 +1163,17 @@ def _subject_refusals(doc: dict, layout: Layout, tasks: dict[str, Task]) -> list
     t = tasks.get(subject_id)
     if t is None:
         return [_rf("RF-19", None, "subject", f"subject {subject_id!r} no longer exists")]
-    if t.held:
-        out.append(_rf("RF-22", None, "subject", f"subject {subject_id!r} is held by the owner"))
-    if t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
-        out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} is {t.status.value}"))
-    elif any(r.get("phase") in jobs_mod.OPEN_PHASES for r in jobs_mod.for_task(layout, subject_id)):
-        out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} has an open job"))
+    released = False
+    if resume_op is not None:
+        target = TaskStatus.BLOCKED if resume_op.get("as", "ready") == "blocked_on_dependencies" else TaskStatus.READY
+        released = _already_released(t, str(doc.get("id")), target)
+    if not released:
+        if t.held:
+            out.append(_rf("RF-22", None, "subject", f"subject {subject_id!r} is held by the owner"))
+        if t.status in (TaskStatus.COMPLETE, TaskStatus.CANCELLED):
+            out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} is {t.status.value}"))
+        elif any(r.get("phase") in jobs_mod.OPEN_PHASES for r in jobs_mod.for_task(layout, subject_id)):
+            out.append(_rf("RF-20", None, "subject", f"subject {subject_id!r} has an open job"))
     expected = doc.get("expected_rev") or {}
     if subject_id not in expected:
         # A plan that declares no rev for its own subject got no staleness check at all. `expected_rev` must name
@@ -1136,11 +1181,14 @@ def _subject_refusals(doc: dict, layout: Layout, tasks: dict[str, Task]) -> list
         out.append(_rf("RF-19", None, "expected_rev",
                        f"expected_rev does not name the subject {subject_id!r}, so nothing checks it is unchanged"))
     for tid, rev in expected.items():
+        if tid == subject_id and released:
+            continue                           # this plan's own release already landed; see the docstring above
         if tid not in tasks or tasks[tid].rev != rev:
             out.append(_rf("RF-19", None, "expected_rev",
                            f"expected_rev names {tid!r} at rev {rev}, the store disagrees"))
     current = tasks_mod.current_attempt(layout, subject_id)
-    if current is not None and subject.get("attempt") is not None and current != subject["attempt"]:
+    if (not released and current is not None and subject.get("attempt") is not None
+            and current != subject["attempt"]):
         out.append(_rf("RF-19", None, "subject.attempt",
                        f"subject.attempt {subject['attempt']} is no longer the newest ({current})"))
     return out
@@ -1209,6 +1257,33 @@ def choice_stale_refusal(shown_digest: str, answered_digest: str) -> dict | None
 
 def choices_digest(choices: list[dict]) -> str:
     return hashlib.sha256(yaml.safe_dump(choices, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def operations_digest(operations: list[dict], expected_rev: dict) -> str:
+    """What an `apply_plan` approval actually binds to: the operations themselves plus the store state they were
+    read against, not the plan's own id. Two documents with the same operations and the same `expected_rev` hash
+    equal whatever their id; changing either changes the digest."""
+    payload = {"operations": operations, "expected_rev": expected_rev}
+    return hashlib.sha256(yaml.safe_dump(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def operations_stale_refusal(approved_digest: str, current_digest: str) -> dict | None:
+    """RF-35 `operations_stale`: a plan's current operations no longer hash to the digest its approval recorded."""
+    if approved_digest != current_digest:
+        return _rf("RF-35", None, "operations", "this plan's operations changed since the owner's approval was "
+                                                  "sought; re-approve it").as_dict()
+    return None
+
+
+def stamp_approval(layout: Layout, plan_id: str, item_id: str, digest: str) -> dict:
+    """Backfill `approval` onto a plan written before this release carried one: idempotent, and never overwrites
+    an approval already recorded (by this call, by `_open_owner_choice`, or by the migration), so calling it
+    twice on the same plan stamps once."""
+    def fn(d):
+        if not d.get("approval"):
+            d["approval"] = {"item": item_id, "operations_digest": digest}
+        return d
+    return store.update(path_for(layout, plan_id), fn)
 
 
 # ----------------------------------------------------------------------- a choice's label and detail, rendered
@@ -1343,14 +1418,42 @@ def _plan_duration_limit_min(layout: Layout | None, task_doc: dict) -> int | Non
     return timeouts_mod.resolve(routing, lane=lane_shape, capabilities=caps)["hard_cap_s"] // 60
 
 
+def _lane_authority_class(layout: Layout | None, task_doc: dict) -> str:
+    """`CLASS_OWNER` when the lane this `create_task` op's role would actually be dispatched on --
+    `scheduler.adapter_name`, built from the op's own `owner_role`/`cost_category`/`job` as a throwaway `Task`,
+    the same shape `_build_created_tasks` already builds -- is one a metered cost category's own current mapping
+    (built-in or a project's `cost_lanes` override) resolves to; `CLASS_B` otherwise, including when the document
+    does not even validate as a task (`validate()`'s own checks are what refuse that, not this). This is the
+    other half of `authority()`'s maximum, computed from what will run rather than from the `cost_category`
+    label the plan's author chose: a project may route a declared-unmetered category onto a metered lane, or a
+    declared-metered one onto an unmetered lane, with `cost_lanes` (`config/routing.yaml`), and either pairing
+    is read here, never refused for the mismatch."""
+    if not isinstance(task_doc, dict):
+        return CLASS_B
+    from . import scheduler as scheduler_mod
+    try:
+        task = Task.model_validate({"phase": 0, "title": "x", "objective": "x", **task_doc, "status": "NOT_STARTED",
+                                    "attempts": [], "result": None, "paths": []})
+    except Exception:
+        return CLASS_B
+    lane = scheduler_mod.adapter_name(task, layout)
+    lanes = scheduler_mod.cost_lanes(layout)
+    if any(mapped == lane and metered(layout, cat) for cat, mapped in lanes.items()):
+        return CLASS_OWNER
+    return CLASS_B
+
+
 def authority(plan: dict, tasks: dict[str, Task], layout: Layout | None = None) -> str:
     """A | B | owner: the highest class of `plan`'s own operations. Total over the closed, six-operation
     vocabulary — an operation this table does not name (a seventh operation, or one of the owner-only effects
     `validate()` already refuses as RF-26) fires the assertion rather than falling through to a default class, so
     nothing a `validate()` bug let through reaches the applier unclassified. `tasks` is accepted for the same
     shape every other reader of a plan takes, though no operation's class depends on the store today; `layout`,
-    when given, resolves a project's metered lanes and any configured tightening — omitted, every create_task is
-    judged against the built-in metered categories alone."""
+    when given, resolves a project's metered lanes, a project's configured tightening, and the lane a created
+    task's role would actually be dispatched on — omitted, every create_task is judged against the built-in
+    metered categories and the built-in cost lanes alone. A `create_task`'s own class is the higher of its
+    declared `cost_category`'s class and its resolved lane's class (`_lane_authority_class`); the mismatch
+    itself is never refused."""
     ops = [op for op in (plan.get("operations") or []) if isinstance(op, dict)]
     assert ops, "plans.authority: a plan with no operations cannot be classified"
     created_class: dict[str, str] = {}
@@ -1358,6 +1461,8 @@ def authority(plan: dict, tasks: dict[str, Task], layout: Layout | None = None) 
         if op.get("op") == "create_task" and isinstance(op.get("task"), dict):
             tid = op["task"].get("id")
             cls = CLASS_OWNER if metered(layout, op["task"].get("cost_category")) else CLASS_B
+            if _CLASS_RANK[_lane_authority_class(layout, op["task"])] > _CLASS_RANK[cls]:
+                cls = _lane_authority_class(layout, op["task"])
             duration = (op["task"].get("needs") or {}).get("duration_min")
             if isinstance(duration, int) and not isinstance(duration, bool):
                 limit = _plan_duration_limit_min(layout, op["task"])
@@ -1673,6 +1778,16 @@ def _promote_to_applying(layout: Layout, plan_id: str, order: list[int], report:
         d["order"] = order
         d["resume_count"] = 0
         d["report"] = report
+        if not d.get("approval"):
+            # Reached with no approval already recorded only by the owner's own hand-apply route (`plan.apply`,
+            # gated to an owner identity the same way `_open_owner_choice`'s button is) — a human running that
+            # command is still the approval, so promotion records here what `_open_owner_choice` would have
+            # stamped onto the owner's own click: the digest and the re-derived class, no item id, since no
+            # inbox item was ever opened for this route. Left unset for class A, which asks for none of this.
+            cls = authority(d, tasks_mod.load_all(layout), layout)
+            if cls != CLASS_A:
+                digest = operations_digest(d.get("operations") or [], d.get("expected_rev") or {})
+                d["approval"] = {"operations_digest": digest, "class": cls}
         return d
     doc = store.update(path_for(layout, plan_id), fn)
     _log_quiet(layout, "plan_applying", plan=plan_id)
@@ -1685,8 +1800,36 @@ def _append_done(layout: Layout, plan_id: str, idx: int) -> dict:
         if idx not in done:
             done.append(idx)
         d["done"] = done
+        # Absorbed in the same write, the idiom open_plan_review's own allocation uses: the only mutation
+        # between this resumption and the next that re-validation should not read back as drift nobody asked
+        # about is this plan's own effect, just journalled, so the rev it moved is folded in right here.
+        d["expected_rev"] = _advance_expected_rev(layout, d.get("expected_rev") or {})
+        # The approval's own digest is folded in the same way, for the same reason: it binds to `operations`
+        # plus `expected_rev` together (`operations_digest`), so the rev just absorbed above would otherwise
+        # make the next entry's digest check (`_apply_pending`, `if approval:`) read this plan's own
+        # just-journalled effect as if the owner's approval had gone stale — on a plan whose operations never
+        # moved. A digest changed by anything else between two resumptions (a swapped operation, an expected_rev
+        # the plan itself never advanced) is still caught there, unabsorbed, on the very next entry.
+        approval = d.get("approval")
+        if approval and approval.get("operations_digest"):
+            approval["operations_digest"] = operations_digest(d.get("operations") or [], d["expected_rev"])
         return d
     return store.update(path_for(layout, plan_id), fn)
+
+
+def _advance_expected_rev(layout: Layout, expected_rev: dict) -> dict:
+    """Refreshed to the store's current rev for every task this plan's own `expected_rev` already names, called
+    right after one of this same plan's operations just moved one of them — the only mutation between one
+    resumption and the next that re-validation (below) should not read as drift nobody asked about. A task
+    `expected_rev` names that no longer loads is left exactly as stale as it truthfully is; re-validation's own
+    RF-19 is what answers for it."""
+    out = dict(expected_rev)
+    for tid in list(out):
+        try:
+            out[tid] = tasks_mod.load(layout, tid).rev
+        except tasks_mod.TaskError:
+            continue
+    return out
 
 
 def _finish_applied(layout: Layout, plan_id: str) -> dict:
@@ -1790,7 +1933,14 @@ def apply(layout: Layout, plan_id: str) -> dict:
     is a no-op on them — calling apply() twice, or replaying the proposing job's ingest, changes nothing the
     second time. An operation's own failure (a store write that raises) is never let out of this call: it is
     recorded (`resume_count`, `last_error`) and, past `plan.max_resumes`, turned into exactly one owner item
-    (`stuck`) — never re-raised, so one bad plan can never take an entire turn down with it."""
+    (`stuck`) — never re-raised, so one bad plan can never take an entire turn down with it.
+
+    One applier at a time, per plan: a non-blocking file lock held for this whole call, so a second `apply()` on
+    the same `plan_id` -- another process's direct call, a retried queued command, a resumed sweep racing the
+    owner's own click -- is refused outright rather than left to wait behind the first (nothing here would ever
+    release it, since nothing queues a retry of this specific call). Scoped to the plan, not the store: an
+    unrelated plan's own `apply()` is untouched, and the lock is never the `store.update` lock `plans.py`'s
+    individual writes already take beneath it."""
     doc = load_plan(layout, plan_id)
     if doc is None:
         raise PlanError(f"no such plan {plan_id!r}")
@@ -1799,24 +1949,163 @@ def apply(layout: Layout, plan_id: str) -> dict:
         return doc
     if status not in ("awaiting_approval", "applying", "stuck"):
         raise PlanError(f"plan {plan_id!r} is {status!r}, not ready to apply")
+    lock_path = path_for(layout, plan_id).with_suffix(".applying.lock")
+    try:
+        lock = FileLock(lock_path, owner="plan-apply", timeout=0.0).acquire()
+    except LockHeld as exc:
+        raise PlanError(f"plan {plan_id!r} is already being applied by another call; refusing to run a second "
+                        f"applier concurrently rather than queue behind it ({exc})") from exc
     try:
         return _apply_pending(layout, plan_id, doc, status)
     except Exception as exc:                          # noqa: BLE001 - a write between operations (promotion,
         # done, applied) failed rather than an operation's own effect: recorded the same defensive way, so a
         # lock timeout here can never take the loop's own turn down with it either.
         return _record_stall(layout, plan_id, None, None, exc)
+    finally:
+        lock.release()
+
+
+def _history_carries_applying(doc: dict) -> bool:
+    """Whether this document's own `history` carries the `applying` transition only `_promote_to_applying`
+    writes. A plan found `applying` or `stuck` with no such entry was not promoted by this applier at all — it
+    is either a forgery dropped straight into the store, or a document this release's own shape no longer
+    recognises — and is refused on that alone, before `validate()` is ever asked about its operations."""
+    return any(h.get("by") == "applier" and h.get("to") == "applying" for h in (doc.get("history") or []))
+
+
+def _refuse_forged_resumption(layout: Layout, plan_id: str, doc: dict) -> dict:
+    refusal = {"code": "plan-resume-forged", "op_index": None, "field": "history",
+               "message": "no applier-written history entry promoted this plan to its current status; refusing "
+                          "to execute it",
+               "rule": "a plan found applying or stuck is resumed only when its own history carries the "
+                       "applier's own promotion to that status"}
+    out = _fail_refused(layout, plan_id, [refusal])
+    path = path_for(layout, plan_id)
+    try:
+        rel = path.relative_to(layout.root).as_posix()
+    except ValueError:
+        rel = str(path)
+    summary, detail = inbox_mod.fit(
+        f"Plan {plan_id} was found {doc.get('status')!r} with no history entry showing the applier put it "
+        f"there. Its document ({rel}) was refused without anything in it being executed.")
+    try:
+        inbox_mod.create(layout, for_role="owner", subject=f"Plan {plan_id} was not written by the applier",
+                         summary=summary, detail=detail, kind=inbox_mod.DECISION_KIND, allowed_responses=[],
+                         free_text=True, from_="applier", dedup_key=f"plan-forged:{plan_id}")
+    except inbox_mod.InboxFull:
+        _log_quiet(layout, "inbox_full", reason="plan_forged", plan=plan_id)
+    return out
+
+
+def _refuse_unapproved_resumption(layout: Layout, plan_id: str, doc: dict, current_class: str) -> dict:
+    refusal = {"code": "plan-resume-unapproved", "op_index": None, "field": "approval",
+               "message": f"this plan classifies {current_class!r}, above the one class that needs no approval, "
+                          f"and carries no recorded approval naming it; refusing to execute it",
+               "rule": "a plan found applying or stuck is resumed only when its class is A or a recorded "
+                       "approval names it"}
+    out = _fail_refused(layout, plan_id, [refusal])
+    path = path_for(layout, plan_id)
+    try:
+        rel = path.relative_to(layout.root).as_posix()
+    except ValueError:
+        rel = str(path)
+    summary, detail = inbox_mod.fit(
+        f"Plan {plan_id} was found {doc.get('status')!r} classifying {current_class!r} with no recorded "
+        f"approval naming it. Its document ({rel}) was refused without anything in it being executed.")
+    try:
+        inbox_mod.create(layout, for_role="owner", subject=f"Plan {plan_id} resumed above class A with no approval",
+                         summary=summary, detail=detail, kind=inbox_mod.DECISION_KIND, allowed_responses=[],
+                         free_text=True, from_="applier", dedup_key=f"plan-unapproved:{plan_id}")
+    except inbox_mod.InboxFull:
+        _log_quiet(layout, "inbox_full", reason="plan_unapproved", plan=plan_id)
+    return out
+
+
+def _refuse_reclassified_plan(layout: Layout, plan_id: str, doc: dict, approved_class: str, current_class: str) -> dict:
+    """The operations did not change (RF-35's own digest already proved that) but what they now classify as has
+    risen past the class the owner's approval covers -- a routing change moved the lane a created task's role
+    would actually run on, say, between the approval and this entry. Never applied under the lower class: the
+    stale approval is cleared and the plan goes back to `awaiting_approval` with a fresh owner item, at the
+    class the plan reads today, exactly as a freshly validated plan would be routed (`resume_plans`)."""
+    def fn(d):
+        d["history"] = _history(d, "applier", "awaiting_approval")
+        d["status"] = "awaiting_approval"
+        d["owner_item"] = None
+        d["approval"] = None
+        return d
+    doc = store.update(path_for(layout, plan_id), fn)
+    _log_quiet(layout, "plan_reclassified", plan=plan_id, approved_class=approved_class, current_class=current_class)
+    reason = f"this plan now classifies {current_class!r}, above the {approved_class!r} class it was approved at"
+    return _open_owner_choice(layout, plan_id, doc, reason=reason, dedup_suffix=current_class)
+
+
+def _revalidate_remaining(layout: Layout, plan_id: str, doc: dict) -> tuple[PlanReport, list[dict]]:
+    """Validate what is left to do, against the store as it stands right now — not only at promotion, which is
+    all today's applier ever re-checked. The full document is still what is validated (a later operation naming
+    what a done `create_task` created must still resolve), but `validate()`'s own `done` carries which indices
+    already ran, so an operation already in `done` is skipped for its own refusal (the id a done `create_task`
+    already claimed, chief among them) before that refusal can fire on work that already ran; the plan-level
+    checks this still carries (the subject's own staleness, the one-resume rule) are exactly the ones a resumed
+    plan must still answer to."""
+    tasks_now = tasks_mod.load_all(layout)
+    done = frozenset(doc.get("done") or [])
+    probe = {"plan_schema": doc.get("plan_schema"), "id": plan_id, "subject": doc.get("subject"),
+            "reason": doc.get("reason"), "expected_rev": doc.get("expected_rev"),
+            "operations": doc.get("operations")}
+    return validate(probe, layout, tasks=tasks_now, done=done)
 
 
 def _apply_pending(layout: Layout, plan_id: str, doc: dict, status: str) -> dict:
     order = _execution_order(doc.get("operations") or [])
-    if status == "awaiting_approval":
-        tasks_now = tasks_mod.load_all(layout)
-        probe = {"plan_schema": doc.get("plan_schema"), "id": plan_id, "subject": doc.get("subject"),
-                "reason": doc.get("reason"), "expected_rev": doc.get("expected_rev"),
-                "operations": doc.get("operations")}
-        report, refusals = validate(probe, layout, tasks=tasks_now)
+    if status in ("applying", "stuck") and not _history_carries_applying(doc):
+        return _refuse_forged_resumption(layout, plan_id, doc)
+    if status in ("applying", "stuck") and not doc.get("approval"):
+        # The other half of the same "resumed only if" test: class A is the one class `_open_owner_choice` never
+        # opens an item for, so a legitimately promoted class A plan carries no approval and that is exactly
+        # honest. Anything above A found here with no recorded approval naming it was never routed through the
+        # owner's choice -- forged or not, the resumption condition this rule states is unmet either way, and it
+        # is asked before validate() for the same reason the history check already is.
+        resuming_class = authority(doc, tasks_mod.load_all(layout), layout)
+        if resuming_class != CLASS_A:
+            return _refuse_unapproved_resumption(layout, plan_id, doc, resuming_class)
+
+    # Re-validated on every entry, not only at promotion: a plan whose remaining operations no longer validate
+    # stops here rather than resuming on stale grounds. A Hold placed after promotion is not that:
+    # `_refuse_held_subject` already answers for RF-22 before promotion, a Hold is a pause the owner lifts rather
+    # than a defect in the plan, and `_effect_resume` below already re-reads the subject fresh and stalls visibly
+    # rather than releasing it (and never clears the Hold itself) -- so a Hold placed mid-plan is left to that
+    # effect, past the first entry, rather than re-validated into a terminal refusal here.
+    subject_id = (doc.get("subject") or {}).get("task")
+    held = status != "awaiting_approval" and getattr(tasks_mod.load_all(layout).get(subject_id), "held", False)
+    report = PlanReport()
+    if not held:
+        report, refusals = _revalidate_remaining(layout, plan_id, doc)
         if refusals:
             return _fail_refused(layout, plan_id, refusals, report.as_dict())
+
+    # The approval's own binding is outside that skip, held or not. Whether the owner has paused the subject says
+    # nothing about whether these operations are still the ones the approval was given for, and a plan parked
+    # `applying` is re-entered on every sweep -- so leaving the comparison inside the skip would make holding the
+    # subject enough to walk a swapped document past its own approval.
+    approval = doc.get("approval")
+    if approval:
+        current_digest = operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
+        stale = operations_stale_refusal(approval.get("operations_digest"), current_digest)
+        if stale is not None:
+            return _fail_refused(layout, plan_id, [stale], report.as_dict())
+        # The class is re-derived the same way, and for the same reason: the operations did not move (the digest
+        # above already proved that), but `authority()` also reads the live store and routing.yaml, and either
+        # can move the lane a create_task's role would actually run on between the owner's approval and this
+        # entry. An approval recorded with no class at all predates this check (stamp_approval's own migration
+        # shape) and is left alone -- there is nothing to compare it against, and refusing it would refuse an
+        # approval the owner already gave honestly, under the only rule that existed when they gave it.
+        approved_class = approval.get("class")
+        if approved_class in _CLASS_RANK:
+            current_class = authority(doc, tasks_mod.load_all(layout), layout)
+            if _CLASS_RANK[current_class] > _CLASS_RANK[approved_class]:
+                return _refuse_reclassified_plan(layout, plan_id, doc, approved_class, current_class)
+
+    if status == "awaiting_approval":
         doc = _promote_to_applying(layout, plan_id, order, report.as_dict())
     elif status == "stuck":
         doc = _try_open_stuck_item(layout, plan_id, doc)       # retry a deferred item before trying an effect
@@ -1879,32 +2168,51 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 # the field it writes (`owner_item`), so calling either again once that field is set is a no-op — the sweep that
 # drives them may run every turn without ever opening a second item.
 
-def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None) -> dict:
+def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None,
+                       dedup_suffix: str = "") -> dict:
     """Exactly one inbox item carrying the owner-only `apply_plan` choice, the owner class's own typed
     choice — a typed button, never prose. Reached by a plan whose own class is `owner` (a metered
     `create_task`); by a class B plan for which `approver_role()` found nobody available (if none is,
     the plan goes to the owner with the reason named); by every other class B plan, until the `plan_review`
-    dispatch exists (above); and by a plan found `awaiting_approval` with a `plan_review` naming a job
-    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost."""
+    dispatch exists (above); by a plan found `awaiting_approval` with a `plan_review` naming a job
+    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost;
+    and by `_refuse_reclassified_plan` once a prior approval no longer covers the class the plan now reads at
+    (`dedup_suffix` there is the new class, so the fresh item's `dedup_key` never collides with the stale one it
+    replaces — `inbox.create`'s own dedup_key rule returns an already-answered item unchanged, which would
+    silently hand the owner yesterday's button instead of today's).
+
+    The class recorded on the approval is read fresh here, from the document plus the live store, never carried
+    in from a caller: the one case that matters is `_refuse_reclassified_plan`'s own reopen, where the caller's
+    job was only ever to notice the drift, not to re-decide it."""
     if doc.get("owner_item"):
         return doc
-    effect = {"op": "apply_plan", "plan": plan_id}
+    # The approval binds to what it approves, not to the plan's name: the digest is read off the document at
+    # the moment it is offered, carried inside the effect the owner's button renders from (never its label —
+    # a digest is provenance, never prose the owner is asked to read), and recorded here on the plan itself, so
+    # the applier can re-check it at apply time without needing the inbox item at all. The class is recorded
+    # beside it for the same reason: `apply()`'s own re-classification check (below) compares against this, not
+    # against whatever the owner happened to see rendered in the summary.
+    digest = operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
+    cls = authority(doc, tasks_mod.load_all(layout), layout)
+    effect = {"op": "apply_plan", "plan": plan_id, "operations_digest": digest}
     label, _ = render_choice(effect)
     assert label is not None, "apply_plan is in OPERATIONS/OWNER_ONLY_EFFECTS; render_choice must name it"
     why = f" ({reason})" if reason else ""
     summary, detail = inbox_mod.fit(f"Plan {plan_id} needs the owner's approval{why}. {doc.get('reason') or ''}")
     subject_id = (doc.get("subject") or {}).get("task")
+    dedup_key = f"plan-approval:{plan_id}" + (f":{dedup_suffix}" if dedup_suffix else "")
     try:
         item = inbox_mod.create(layout, for_role="owner", subject=f"Approve plan {plan_id}", summary=summary,
                                 detail=detail, kind=inbox_mod.DECISION_KIND, choices=[{"id": "apply_plan",
                                 "effect": effect}], free_text=True, from_="applier", task_id=subject_id,
-                                dedup_key=f"plan-approval:{plan_id}")
+                                dedup_key=dedup_key)
     except inbox_mod.InboxFull:
         _log_quiet(layout, "inbox_full", reason="plan_owner_approval", plan=plan_id)
         return doc
 
     def fn(d):
         d["owner_item"] = item["id"]
+        d["approval"] = {"item": item["id"], "operations_digest": digest, "class": cls}
         return d
     try:
         doc = store.update(path_for(layout, plan_id), fn)

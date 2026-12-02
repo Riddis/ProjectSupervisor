@@ -20,7 +20,7 @@ def test_a_refused_commands_message_names_the_allowed_list(layout):
     outcome = verify.verify(layout, task, [], declared_tests=[{"command": "make test", "exit_code": 0}])
     assert outcome.ok is False
     msg = str(outcome.report["tests"])
-    assert "allowed:" in msg and "pytest" in msg and "verification.allowed_test_commands" in msg
+    assert "allowed at dispatch:" in msg and "pytest" in msg and "verification.allowed_test_commands" in msg
 
 
 def test_brief_lists_the_projects_own_allowed_commands_verbatim(layout):

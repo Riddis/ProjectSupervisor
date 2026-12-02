@@ -234,7 +234,7 @@ def setup(registry):
 def test_a_built_in_lanes_own_documented_keys_draw_no_warning(layout):
     """claude_cli's documented keys (docs/TASK_CONTRACT.md) are typed by its own job_schema (one of the built-in
     lanes besides `process`), so a routine job using them is never told to check for a misspelled key."""
-    make_task(layout, "A", cost_category="deterministic", owned_paths=["."])
+    make_task(layout, "A", cost_category="deterministic", owned_paths=["out"])
 
     r = tasks.patch_task(layout, "A", {"job": {"adapter": "claude_cli", "role": "code_review",
                                                "write_scope": "run_dir"}}, actor="owner")
@@ -255,7 +255,7 @@ def test_the_review_lanes_own_confinement_keys_draw_no_refusal_on_any_review_lan
     reviews, and documents all three as data a role may override. An owner writing that shape by hand must
     therefore not be refused by the lane's own schema for a key the framework itself puts there — whichever of
     them that lane actually reads (a per-path write mode, a sandbox mode, or neither)."""
-    make_task(layout, "A", cost_category="deterministic", owned_paths=["."])
+    make_task(layout, "A", cost_category="deterministic", owned_paths=["out"])
 
     r = tasks.patch_task(layout, "A", {"job": {"adapter": adapter, "tools": "reviewer",
                                                "sandbox": "read-only", "write_scope": "run_dir"}}, actor="owner")

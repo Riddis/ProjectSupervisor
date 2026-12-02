@@ -40,6 +40,10 @@ def running(layout, attempt="T.a1", run_dir=True) -> dict:
 # ------------------------------------------------------------------ one line per action
 
 def test_extend_writes_one_log_line_carrying_the_command_id(layout):
+    """One line when it is queued (`command_queued`, the only durable record that this pending file arrived
+    through `commands.submit` rather than being dropped into `state/commands/` directly -- the three-surface
+    watch reads it) and exactly one more when its own handler logs itself (`job_extended`), never a second,
+    generic line on top of that one."""
     make_task(layout, "T")
     running(layout)
     before = len(log_lines(layout))
@@ -47,8 +51,9 @@ def test_extend_writes_one_log_line_carrying_the_command_id(layout):
     out = commands.apply_all(layout)
     assert out[0]["ok"]
     new = log_lines(layout)[before:]
-    assert [r["event"] for r in new] == ["job_extended"]
-    assert new[0]["command"] == out[0]["id"]
+    assert [r["event"] for r in new] == ["command_queued", "job_extended"]
+    assert new[0]["id"] == out[0]["id"]
+    assert new[1]["command"] == out[0]["id"]
 
 
 def test_a_failed_command_still_gets_its_generic_line(layout):

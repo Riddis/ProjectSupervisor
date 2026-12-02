@@ -455,6 +455,420 @@ def test_a_stored_order_the_applier_disagrees_with_stops_the_plan(layout, monkey
     assert _release_entries(layout) == []
 
 
+# ------------------------------------------------------------------ the applier re-checks a resumed plan's own
+# history, its remaining operations and the digest its approval was sought on, every entry
+
+def test_resuming_an_applying_plan_with_no_applier_written_history_is_refused_and_nothing_runs(layout):
+    """A document found `applying` with no history entry showing `_promote_to_applying` ever wrote it — the
+    shape a document dropped straight into state/plans/ would carry — is refused on that alone, before
+    validate() is ever asked about its operations: nothing is created, the subject's own contract is untouched,
+    and one owner item names the file."""
+    doc = _setup(layout)
+    order = plans._execution_order(doc["operations"])
+    forged = dict(doc)
+    forged.update(status="applying", done=[], order=order, resume_count=0, report={}, revisions=[],
+                  history=[{"at": store.now_iso(), "by": "owner", "from": None, "to": "awaiting_approval"}])
+    store.write_new(plans.path_for(layout, PLAN_ID), forged)
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-forged"
+    assert not (layout.tasks / "T2.yaml").exists(), "create_task ran off a forged document"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+    assert plans.path_for(layout, PLAN_ID).name in (items[0].get("detail") or items[0]["summary"])
+
+
+# ------------------------------------------------------------------ the other half of the same rule: a document
+# found `applying` whose history does carry the applier's own promotion is resumed only if its class is A or a
+# recorded approval names it -- a class above A with no approval was never asked, before this change, and the
+# loop's own sweep (`resume_plans`) applied it anyway
+
+def _forge_applying_with_genuine_history(layout, doc, plan_id=PLAN_ID):
+    """The shape a document dropped straight into state/plans/ would carry if it also copied a correctly shaped
+    promotion entry -- the one history line `_promote_to_applying` writes -- without ever having been through it:
+    passes the history check alone, which is exactly the gap this leaves open for the class/approval check to
+    close."""
+    order = plans._execution_order(doc["operations"])
+    forged = dict(doc)
+    forged.update(status="applying", done=[], order=order, resume_count=0, report={}, revisions=[],
+                  history=[{"at": store.now_iso(), "by": "diagnosis", "from": None, "to": "awaiting_approval"},
+                           {"at": store.now_iso(), "by": "applier", "from": "awaiting_approval", "to": "applying"}])
+    path = plans.path_for(layout, plan_id)
+    if path.exists():
+        store.update(path, lambda d: forged)
+    else:
+        store.write_new(path, forged)
+
+
+def test_resuming_an_applying_owner_class_plan_with_no_approval_is_refused_through_resume_plans(layout):
+    """The regression this round closes: a document found `applying`, one applier-written history line, no
+    `approval` block and a `paid` create_task (class owner) -- driven through `resume_plans` itself, the sweep's
+    own route, not a direct `apply()` call. Refused naming the rule and the document's path; one owner item
+    raised the same way; nothing created; the waiting subject never released."""
+    doc = _setup(layout)
+    doc["operations"][0]["task"]["cost_category"] = "paid"
+    doc["operations"][0]["task"]["owned_paths"] = ["docs/t2-scratch/"]
+    assert plans.authority(doc, {}, None) == plans.CLASS_OWNER
+    _forge_applying_with_genuine_history(layout, doc)
+
+    acted = plans.resume_plans(layout)
+    assert acted == [PLAN_ID]
+    result = store.read(plans.path_for(layout, PLAN_ID))
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-unapproved"
+    assert "class" in result["refusals"][0]["rule"] and "approval" in result["refusals"][0]["rule"]
+    assert not (layout.tasks / "T2.yaml").exists(), "create_task ran off a plan never asked who approved it"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED, "the waiting task was released anyway"
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+    assert plans.path_for(layout, PLAN_ID).name in (items[0].get("detail") or items[0]["summary"])
+
+
+def test_resuming_an_applying_class_b_plan_with_no_approval_is_refused_through_resume_plans(layout):
+    """The same regression for a class-B operation rather than owner: `_setup()`'s own create_task is unmetered
+    and so is already class B (`plans.authority`'s own floor for `create_task`, never A). Driven through
+    `resume_plans` the same way."""
+    doc = _setup(layout)
+    assert plans.authority(doc, {}, None) == plans.CLASS_B
+    _forge_applying_with_genuine_history(layout, doc)
+
+    acted = plans.resume_plans(layout)
+    assert acted == [PLAN_ID]
+    result = store.read(plans.path_for(layout, PLAN_ID))
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-unapproved"
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+
+
+# ------------------------------------------------------------------ controls: what the fix above must leave alone
+
+def test_control_a_class_a_plan_resumed_with_no_approval_still_applies(layout):
+    """Control: class A is the one class `_open_owner_choice` never opens an item for, so a legitimately
+    promoted class-A plan carries no approval honestly -- the case the history check (the first half of the same
+    rule) was written for, and the fix above must not ask it for an approval it was never meant to have."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
+    plan_id = "T1.classA"
+    doc = {"plan_schema": 1, "id": plan_id, "subject": {"task": "T1"}, "reason": "repair",
+           "expected_rev": {"T1": 1}, "operations": [{"op": "resume", "task": "T1", "as": "ready"}]}
+    proposed = plans.propose(layout, doc)
+    assert proposed["status"] == "awaiting_approval"
+    assert plans.authority(proposed, tasks_mod.load_all(layout), layout) == plans.CLASS_A
+    _forge_applying_with_genuine_history(layout, proposed, plan_id=plan_id)
+    assert not store.read(plans.path_for(layout, plan_id)).get("approval")
+
+    acted = plans.resume_plans(layout)
+    assert acted == [plan_id]
+    result = store.read(plans.path_for(layout, plan_id))
+    assert result["status"] == "applied"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.READY
+
+
+def test_control_a_promoted_class_b_plan_with_approval_still_resumes_with_class_rederived(layout, monkeypatch):
+    """Control: a legitimately promoted class-B plan always carries approval (`_open_owner_choice` stamps it
+    before the owner ever answers), so the fix above must not refuse the case it was not written for -- and the
+    pre-existing re-derivation (the digest-and-class comparison that runs `if approval:`) must still run
+    unchanged, confirming the class an unmoved document still classifies at."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["resume"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "resume", flaky)
+
+    plans.apply(layout, PLAN_ID)
+    assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applying"
+    doc_now = plans.load_plan(layout, PLAN_ID)
+    digest = plans.operations_digest(doc_now["operations"], doc_now["expected_rev"])
+    store.update(plans.path_for(layout, PLAN_ID),
+                lambda d: {**d, "approval": {"item": "H-test", "operations_digest": digest, "class": plans.CLASS_B}})
+
+    acted = plans.resume_plans(layout)
+    assert acted == [PLAN_ID]
+    result = store.read(plans.path_for(layout, PLAN_ID))
+    assert result["status"] == "applied"
+    assert result["approval"]["class"] == plans.CLASS_B, "an unmoved document re-derives to the same class"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.READY
+
+
+def test_control_a_concurrent_second_applier_is_still_refused(layout, monkeypatch):
+    """Control: the one-applier-at-a-time lock is untouched by the fix above -- the second call is refused
+    outright rather than reaching the approval check at all."""
+    import threading
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["create_task"]
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking(layout_, op, plan_doc):
+        entered.set()
+        assert release.wait(timeout=5), "the second applier never ran, so the first was never released"
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "create_task", blocking)
+
+    results: dict = {}
+
+    def run_first():
+        results["first"] = plans.apply(layout, PLAN_ID)
+    t = threading.Thread(target=run_first)
+    t.start()
+    assert entered.wait(timeout=5), "the first call never reached its own effect"
+    try:
+        with pytest.raises(plans.PlanError, match="already being applied"):
+            plans.apply(layout, PLAN_ID)
+    finally:
+        release.set()
+        t.join(timeout=5)
+    assert results["first"]["status"] == "applied"
+
+
+def test_control_a_stuck_document_with_no_history_is_still_refused(layout):
+    """Control: a `stuck` document with no applier-written history entry is refused by the first half of the
+    same rule exactly as an `applying` one is -- the fix above adds a second check, never replaces the first."""
+    doc = _setup(layout)
+    order = plans._execution_order(doc["operations"])
+    forged = dict(doc)
+    forged.update(status="stuck", done=[0, 1], order=order, resume_count=plans.DEFAULT_MAX_RESUMES, report={},
+                  revisions=[], last_error={"op_index": 2, "op": "patch_contract", "message": "x"},
+                  history=[{"at": store.now_iso(), "by": "owner", "from": None, "to": "awaiting_approval"}])
+    store.write_new(plans.path_for(layout, PLAN_ID), forged)
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-forged"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
+def test_control_the_frozen_forged_payloads_operations_are_still_refused_by_revalidation_once_history_is_added(layout):
+    """Control: the other case for a frozen, invalid payload. Once a genuine-looking history line clears the
+    first check, operations that do not validate are still refused by re-validation -- unmoved by the fix above.
+    Class A (a `patch_contract` alone, never a `create_task`) isolates this from the second check, the same way
+    the invalid-payload case is isolated from the digest check elsewhere in this module."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
+    plan_id = "T1.frozenops"
+    doc = {"plan_schema": 1, "id": plan_id, "subject": {"task": "T1"}, "reason": "repair",
+           "expected_rev": {"T1": 1}, "operations": [{"op": "patch_contract", "task": "T1",
+                                                        "fields": {"acceptance": "weaker"}}]}
+    assert plans.authority(doc, {}, None) == plans.CLASS_A
+    _forge_applying_with_genuine_history(layout, doc, plan_id=plan_id)
+
+    result = plans.apply(layout, plan_id)
+    assert result["status"] == "refused"
+    assert any(r["code"] == "RF-16" for r in result["refusals"])
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
+def test_remaining_operations_refused_on_resume_when_the_subject_moved_underneath_it(layout, monkeypatch):
+    """Re-validation runs on every entry, not only at promotion: an external change to the subject during the
+    applying window is RF-19 on the next resumption, exactly as it would be at the first entry — while this same
+    plan's own earlier effect (op 0, already in `done`) is never read back as drift nobody asked about."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["add_dependency"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "add_dependency", flaky)
+
+    first = plans.apply(layout, PLAN_ID)
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0]
+
+    tasks_mod.add_note(layout, "T1", "an unrelated external change", actor="owner")  # moves T1's rev outside the plan
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "refused"
+    assert any(r["code"] == "RF-19" for r in second["refusals"])
+    assert tasks_mod.load(layout, "T2").id == "T2"                 # the completed create_task stays applied
+    assert "T2" not in tasks_mod.load(layout, "T1").depends_on, "add_dependency ran off a stale revalidation"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
+def test_a_legitimately_resumed_plan_with_a_done_journal_still_finishes_past_revalidation(layout, monkeypatch):
+    """Re-validation does not defeat itself: this plan's own earlier effects (already in `done`) advance its own
+    `expected_rev` as they land, so resuming past them re-validates clean and the plan still finishes."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["resume"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "resume", flaky)
+
+    first = plans.apply(layout, PLAN_ID)
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0, 1, 2, 3]
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "applied"
+    assert sorted(second["done"]) == [0, 1, 2, 3, 4]
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.READY
+
+
+def test_operations_digest_mismatch_refuses_the_applier_and_creates_nothing(layout):
+    """The equality check in the applier: a plan whose operations no longer hash to the digest its approval
+    recorded is refused (RF-35) before anything is created, whatever route reaches `apply()` — this is the
+    direct route (ruling 3d); `test_inbox_choices.py` owns the inbox-mediated one."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    proposed = plans.load_plan(layout, PLAN_ID)
+    digest = plans.operations_digest(proposed["operations"], proposed["expected_rev"])
+    store.update(plans.path_for(layout, PLAN_ID),
+                lambda d: {**d, "approval": {"item": "H-999", "operations_digest": digest}})
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "operations": [d["operations"][0], d["operations"][1],
+                            {**d["operations"][2], "fields": {"tests": ["t", "t2", "sneaked-in"]}},
+                            d["operations"][3], d["operations"][4]]})
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "refused"
+    assert any(r["code"] == "RF-35" for r in result["refusals"])
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+
+def test_a_held_subject_is_no_excuse_for_the_approval_digest(layout, monkeypatch):
+    """A Hold placed after promotion skips the subject's own staleness checks -- a pause the owner lifts is not a
+    defect in the plan -- but it is no excuse for the approval's own binding. A plan parked `applying` whose
+    operations were swapped while it sat there is still refused (RF-35) on the next entry, held or not, and the
+    swapped operation never runs: otherwise holding the subject would be enough to walk any document past the
+    digest its approval was given for."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["add_dependency"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "add_dependency", flaky)
+
+    first = plans.apply(layout, PLAN_ID)                       # parks `applying` with operations 1-4 pending
+    assert first["status"] == "applying"
+    assert sorted(first["done"]) == [0]
+    digest = plans.operations_digest(first["operations"], first["expected_rev"])
+    store.update(plans.path_for(layout, PLAN_ID),
+                 lambda d: {**d, "approval": {"item": "H-999", "operations_digest": digest}})
+
+    tasks_mod.hold(layout, "T1", actor="owner", note="owner wants to look first")
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "operations": [d["operations"][0], d["operations"][1],
+                            {**d["operations"][2], "fields": {"tests": ["t", "t2", "sneaked-in"]}},
+                            d["operations"][3], d["operations"][4]]})
+
+    second = plans.apply(layout, PLAN_ID)
+    assert second["status"] == "refused"
+    assert any(r["code"] == "RF-35" for r in second["refusals"])
+    t1 = tasks_mod.load(layout, "T1")
+    assert "sneaked-in" not in t1.tests, "the swapped operation ran because the subject was held"
+    assert "T2" not in t1.depends_on, "a pending operation ran off a document the approval never covered"
+    assert t1.status == TaskStatus.BLOCKED
+
+
+def test_a_plan_approved_at_one_class_that_now_classifies_owner_stops_and_reopens_the_owner_item(layout):
+    """The re-classification check: the operations never changed (the digest above still matches), but
+    `authority()` also reads the live routing configuration, and that moved between the owner's approval and
+    this entry -- a project that newly treats this plan's own cost category as metered, say. Applying it under
+    the lower, stale class is refused; the plan goes back to `awaiting_approval` with a fresh owner item at the
+    class it reads today, and nothing is created."""
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    proposed = plans.load_plan(layout, PLAN_ID)
+    digest = plans.operations_digest(proposed["operations"], proposed["expected_rev"])
+    item = inbox_mod.create(layout, for_role="owner", subject="Approve plan", summary="needs approval",
+                            kind=inbox_mod.DECISION_KIND, free_text=True, from_="applier",
+                            choices=[{"id": "apply_plan",
+                                     "effect": {"op": "apply_plan", "plan": PLAN_ID, "operations_digest": digest}}],
+                            dedup_key=f"plan-approval:{PLAN_ID}")
+    store.update(plans.path_for(layout, PLAN_ID), lambda d: {
+        **d, "status": "awaiting_approval", "owner_item": item["id"],
+        "approval": {"item": item["id"], "operations_digest": digest, "class": plans.CLASS_B}})
+    # The owner's own click on the original item is what reaches apply() in real use, through apply_choice();
+    # this test exercises the applier's own entry point directly, as test_operations_digest_mismatch above does
+    # for the sibling (digest) check -- the item is answered first, so it is not left open as a stray afterwards.
+    inbox_mod.answer(layout, item["id"], response="answered elsewhere", by="owner")
+
+    layout.config.mkdir(parents=True, exist_ok=True)
+    (layout.config / "routing.yaml").write_text("limits:\n  resource_cost_categories: [deterministic]\n",
+                                                encoding="utf-8")
+
+    result = plans.apply(layout, PLAN_ID)
+    assert result["status"] == "awaiting_approval"
+    assert result["approval"]["class"] == plans.CLASS_OWNER, "the fresh approval is recorded at today's class"
+    assert result["owner_item"] != item["id"]
+    assert not (layout.tasks / "T2.yaml").exists(), "the plan applied under the stale, lower-class approval"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+
+    open_items = inbox_mod.open_items(layout, "owner")
+    assert len(open_items) == 1
+    new_item = open_items[0]
+    assert new_item["id"] == result["owner_item"]
+    assert new_item["choices"][0]["effect"]["operations_digest"] == digest
+    assert "now classifies" in new_item["summary"], new_item["summary"]
+
+    # idempotent on a repeat sweep at the same new class: never a second item
+    again = plans.apply(layout, PLAN_ID)
+    assert again["owner_item"] == result["owner_item"]
+    assert len(inbox_mod.open_items(layout, "owner")) == 1
+
+
+def test_two_concurrent_appliers_on_the_same_plan_the_second_is_refused_not_queued(layout, monkeypatch):
+    """One applier at a time, per plan: the second concurrent call is refused outright rather than left
+    waiting (nothing would ever release it, since nothing retries this specific call on its own)."""
+    import threading
+    doc = _setup(layout)
+    plans.propose(layout, doc)
+    real = plans._EFFECTS["create_task"]
+    entered = threading.Event()
+    release = threading.Event()
+
+    def blocking(layout_, op, plan_doc):
+        entered.set()
+        assert release.wait(timeout=5), "the second applier never ran, so the first was never released"
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "create_task", blocking)
+
+    results: dict = {}
+
+    def run_first():
+        results["first"] = plans.apply(layout, PLAN_ID)
+    t = threading.Thread(target=run_first)
+    t.start()
+    assert entered.wait(timeout=5), "the first call never reached its own effect"
+    try:
+        with pytest.raises(plans.PlanError, match="already being applied"):
+            plans.apply(layout, PLAN_ID)
+    finally:
+        release.set()
+        t.join(timeout=5)
+    assert results["first"]["status"] == "applied"
+
+
 def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monkeypatch):
     """The residual case: three `tasks.log` lines in the stall chain sat outside the try blocks that contain
     everything else, and `log()` does its own file I/O on a lock that can time out. Each sits after its own status

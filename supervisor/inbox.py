@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from . import gates as gates_mod
 from . import store, tasks as tasks_mod
 from .locks import FileLock
 from .paths import Layout
@@ -313,12 +314,14 @@ def answer(layout: Layout, item_id: str, response: str = "", note: str = "", by:
 
 
 def approval_target(layout: Layout, item: dict) -> str | None:
-    """The delivery digest an answered item approves, or None when the item is not an approval.
+    """The delivery digest an answered item would approve, or None when no digest applies at all. This is the
+    digest a card may show and bind to -- it is not, by itself, a verdict that an item of any kind holds one;
+    `apply_approval` decides that separately, from the item's own `kind`.
 
-    Two shapes qualify: an `approval` item the loop opened (carries `approval_digest`), and an agent-written item
-    for a task that is WAITING_FOR_HUMAN on its current digest with no attempt behind it (attempt_id None — items
-    with an attempt belong to the human adapter, whose collect() resumes the task itself). The second shape covers an
-    agent that asked the owner the question the loop would otherwise have asked."""
+    Two shapes resolve a digest: an `approval` item the loop opened (carries `approval_digest`), and any other
+    task-bound item with no attempt behind it (attempt_id None — an item with an attempt belongs to the human
+    adapter, whose collect() resumes the task itself), read against the task's own current digest while it is
+    WAITING_FOR_HUMAN."""
     task_id = item.get("task_id")
     if not task_id or item.get("attempt_id"):
         return None
@@ -337,18 +340,29 @@ def approval_target(layout: Layout, item: dict) -> str | None:
 def apply_approval(layout: Layout, item: dict, by: str = "owner", command_id: str | None = None) -> dict | None:
     """Turn an answered approval item into a digest-bound ApprovalRecord and re-run tasks.advance(). Idempotent:
     an approval already recorded for this item (by == item id) is not written twice. Returns the task's new status
-    as {"status": ...} or None when the item is not an approval / was already applied / is stale."""
+    as {"status": ...} or None when the item is not an approval / was already applied / is stale.
+
+    The identity rule: an approval is the owner's signature on a delivery (`gates.ack`'s own reason, generalised
+    to this, the same kind of signature), so `by` -- the actor who actually answered the item, not the item id
+    `record_approval` stores under that name -- must be an owner identity. A non-owner answer is refused here,
+    before anything is written: the task stays WAITING_FOR_HUMAN, and one `approval_refused` log line names the
+    actor that was refused."""
     if item.get("status") != "answered":
         return None
     digest = approval_target(layout, item)
     if not digest:
         return None
+    if not gates_mod.is_owner_actor(by):
+        tasks_mod.log(layout, "approval_refused", by, item=item["id"], task=item.get("task_id"), digest=digest,
+                      error=f"the identity rule refuses an approval signature from actor {by!r}, which is not "
+                            f"an owner; the owner approves this delivery directly, from the approval item")
+        return None
+    if item.get("kind") != APPROVAL_KIND:
+        return None                 # only an approval-kind item's answer is a verdict, read before the word is
     answer = item.get("answer") or {}
     token = str(answer.get("response") or "").split(None, 1)[0].upper()
     response = APPROVAL_ALIASES.get(token)
     if response is None:
-        if item.get("kind") != APPROVAL_KIND:
-            return None                                   # free text on a plain question: not an approval verdict
         response = "MODIFY"                               # free text on an approval item = "change it", never a silent ACCEPT
     task_id = item["task_id"]
     note = (answer.get("note") or "").strip() or (answer.get("response") if response == "MODIFY" else "")
@@ -357,7 +371,8 @@ def apply_approval(layout: Layout, item: dict, by: str = "owner", command_id: st
         if any(a.by == item["id"] and a.digest == digest for a in task.delivery.approvals):
             return {"status": task.status.value, "skipped": "already applied"}
         tasks_mod.record_approval(layout, task_id, digest, response, by=item["id"], note=note or "",
-                                  command_id=command_id or answer.get("command_id"))
+                                  command_id=command_id or answer.get("command_id"), route="interactive",
+                                  actor_class="owner")
         task = tasks_mod.advance(layout, task_id, actor="advance")
     except tasks_mod.TaskError as exc:                   # digest superseded by a newer delivery, or no such task
         tasks_mod.log(layout, "approval_stale", by, item=item["id"], task=task_id, digest=digest, error=str(exc)[:200])
@@ -563,6 +578,9 @@ def apply_decision(layout: Layout, item: dict, by: str = "owner") -> dict | None
 # button that always raises when clicked.
 _OWNER_EFFECT_REQUIRED = {"apply_plan": ("plan",), "cancel_plan": ("plan",), "cancel_task": ("task",),
                           "hold": ("task",), "release_hold": ("task",), "diagnose_now": ("task",)}
+# `apply_plan` alone carries one extra, optional key: the digest of the operations it approves
+# (`plans.operations_digest`), admitted here deliberately so `render_choice` never sees it reach a label.
+_OWNER_EFFECT_OPTIONAL = {"apply_plan": ("operations_digest",)}
 _CHOICE_FIELDS = frozenset({"id", "effect", "label", "detail", "preconditions"})
 
 
@@ -613,7 +631,7 @@ def _validate_choice(layout: Layout, task_id: str | None, choice: dict) -> dict:
         missing = [k for k in required if not str(effect.get(k) or "").strip()]
         if missing:
             raise InboxError(f"choice {cid!r}: {name!r} needs {missing}")
-        op_extra = set(effect) - {"op", *required}
+        op_extra = set(effect) - {"op", *required} - set(_OWNER_EFFECT_OPTIONAL.get(name, ()))
         if op_extra:
             raise InboxError(f"choice {cid!r}: {name!r} carries unexpected field(s) {sorted(op_extra)}")
     else:
@@ -661,16 +679,58 @@ def _apply_diagnose_now(layout: Layout, task_id: str) -> dict:
     return {"attempt_id": rec.get("attempt_id")}
 
 
+def _apply_plan_effect(layout: Layout, op: dict, item: dict) -> dict:
+    """`apply_plan`'s own operand: the approval binds to the plan's operations, not only its name, so the digest
+    the effect carries (`op["operations_digest"]`, baked in when the owner's item was opened) is re-checked
+    against the plan's own current operations before the applier is ever asked — the "at the inbox" half of the
+    equality `plans.apply` repeats on its own, for the direct route that never reaches this function at all.
+
+    An effect with no digest at all predates this rule (an item opened before this release): rather than apply
+    an approval that could not have bound to anything, the plan's own operations are re-read once, the digest is
+    stamped onto it (`plans.stamp_approval`, idempotent), and this answer is refused so the owner re-confirms —
+    the one case where a legacy plan's own `approval` is already set by that same stamp is let through, since
+    nothing left to reconcile remains stale."""
+    from . import plans as plans_mod
+    plan_id = op["plan"]
+    plan_doc = plans_mod.load_plan(layout, plan_id)
+    if plan_doc is None:
+        raise InboxError(f"no such plan {plan_id!r}")
+    current_digest = plans_mod.operations_digest(plan_doc.get("operations") or [], plan_doc.get("expected_rev") or {})
+    shown_digest = op.get("operations_digest")
+    if shown_digest is not None:
+        refusal = plans_mod.choice_stale_refusal(shown_digest, current_digest)
+        if refusal is not None:
+            raise InboxError(f"{refusal['code']} plan {plan_id!r}'s operations changed since this choice was "
+                             f"offered; {refusal['message']}")
+    elif not plan_doc.get("approval"):
+        plans_mod.stamp_approval(layout, plan_id, item["id"], current_digest)
+        raise InboxError(f"plan {plan_id!r}'s approval predates the operations digest; its current operations "
+                         f"have been read and the digest stamped, so it must be approved again")
+    result = plans_mod.apply(layout, plan_id)
+    if result.get("status") != "applied":
+        raise InboxError(f"plan {plan_id!r} did not apply ({result.get('status')}: "
+                         f"{[r.get('code') for r in result.get('refusals', [])] or result.get('last_error')})")
+    return result
+
+
 def _apply_owner_effect(layout: Layout, op: dict, by: str, item: dict) -> dict:
     """The six owner-only effects `_OWNER_EFFECT_REQUIRED` lets `_validate_choice` offer: `apply_plan`/
     `cancel_plan` call the plan applier directly (the same one a plan-tier choice's own operations go through —
     one applier for both), `cancel_task`/`hold`/`release_hold` call the one existing function each already is,
-    and `diagnose_now` is `_apply_diagnose_now` above."""
+    and `diagnose_now` is `_apply_diagnose_now` above.
+
+    The identity rule: every one of these six is an owner-only effect by name, so `by` must be an owner
+    identity -- checked here, once, for all six, rather than six times at each effect's own writer. Raising
+    (rather than returning) hands this straight to `apply_choice`'s own `except`, which records the failure on
+    `choice_applied` and reopens the item for the owner -- the same outcome any other effect failure leaves."""
     from . import plans as plans_mod
     name = op.get("op")
+    if not gates_mod.is_owner_actor(by):
+        raise InboxError(f"the identity rule refuses {name!r} from actor {by!r}, which is not an owner; the "
+                         f"owner applies it directly, from the owner-only choice")
     note = f"{item['id']}: owner choice"
     if name == "apply_plan":
-        return plans_mod.apply(layout, op["plan"])
+        return _apply_plan_effect(layout, op, item)
     if name == "cancel_plan":
         return plans_mod.cancel_plan(layout, op["plan"], by=by)
     if name == "cancel_task":

@@ -127,10 +127,14 @@ def test_the_agent_written_card_for_an_older_digest_is_refused_when_a_newer_deli
     assert inbox_mod.load(layout, item["id"])["status"] == "open"   # a refused answer is not spent
 
 
-def test_the_agent_written_card_for_the_current_digest_still_approves(layout, client):
+def test_the_agent_written_card_for_the_current_digest_does_not_approve(layout, client):
+    """An agent-written item's own kind is `question`, never `approval` -- so answering it is never a verdict,
+    however readily it resolves the digest it would show. The task stays WAITING_FOR_HUMAN and the owner
+    approves from the loop's own approval card instead."""
     item = _agent_written_question(layout, DIGEST_A)
     client.post(f"/inbox/{item['id']}/answer", data={"csrf_token": "csrf", "response": "ACCEPT",
                                                       "digest": DIGEST_A})
     t = tasks.load(layout, "A")
-    assert t.status.value == "COMPLETE"
-    assert [a.digest for a in t.delivery.approvals] == [DIGEST_A]
+    assert t.status.value == "WAITING_FOR_HUMAN"
+    assert t.delivery.approvals == []
+    assert inbox_mod.load(layout, item["id"])["status"] == "answered"

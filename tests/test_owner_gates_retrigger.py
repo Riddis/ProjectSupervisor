@@ -66,17 +66,20 @@ def test_modify_on_the_approval_item_sends_the_task_back_to_work(layout):
     assert "shorter runbook" in t.delivery.approvals[-1].note
 
 
-def test_agent_written_question_for_a_waiting_task_counts_as_the_approval(layout):
-    """The agent-written-question shape: the agent itself asked the owner (kind=question, task_id set, no attempt) and the owner
-    clicked APPROVE before the loop could open its own item."""
+def test_agent_written_question_for_a_waiting_task_does_not_count_as_the_approval(layout):
+    """The agent-written-question shape (kind=question, task_id set, no attempt) is never kind=approval, so
+    an owner's APPROVE on it is never a verdict, however readily it would once have signed the delivery it
+    named. The task stays WAITING_FOR_HUMAN until the owner answers the loop's own approval item instead."""
     _approved_delivery(layout)
     item = inbox_mod.create(layout, for_role="owner", subject="Approve archiving", summary="move trees to E:",
                             kind="question", allowed_responses=["APPROVE", "MODIFY", "REJECT"], from_="identity_engineer",
                             task_id="A", attempt_id=None)
     inbox_mod.answer(layout, item["id"], "APPROVE", by="owner-ui", command_id="c9")
-    assert tasks_mod.load(layout, "A").status == TaskStatus.COMPLETE
-    Supervisor(layout, sleep_s=0).once()                        # nothing more to ask
-    assert not inbox_mod.open_items(layout, "owner")
+    t = tasks_mod.load(layout, "A")
+    assert t.status == TaskStatus.WAITING_FOR_HUMAN
+    assert t.delivery.approvals == []
+    Supervisor(layout, sleep_s=0).once()                        # the loop still has its own approval card to open
+    assert any(i.get("kind") == inbox_mod.APPROVAL_KIND for i in inbox_mod.open_items(layout, "owner"))
 
 
 def test_free_text_on_a_plain_question_is_not_an_approval(layout):
