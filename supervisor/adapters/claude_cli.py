@@ -231,12 +231,13 @@ COMMIT_FORM = "git -C <root> commit -F <message file>"
 def git_commit_rules(layout: Layout, task) -> tuple[list[str], list[str]]:
     """`(allow, deny)` Bash patterns for a path-flag `git commit`. GIT_DENY's bare `Bash(git commit *)` matches
     only that one spelling, so `git -C <path> commit ...` walks straight around it -- the same hole for any
-    destination path, this project's own checkout included. Deny that spelling by name when `<path>` is this
-    project's own checkout (both the forward-slash and the native form, since a worker may type either); allow
-    it by name for a `test_roots` entry the task itself declares outside this project, which is where a worker
-    dispatched to a release worktree is actually sent to commit. Nothing here touches the other four verbs."""
+    destination path, this project's own checkout included. Deny every spelling that reaches this project's
+    own checkout (the exact path, a subdirectory or a trailing separator on it, the relative `.` a worker's
+    own cwd already is, and the `--git-dir=` flag, never the sanctioned route); allow the exact path by name
+    for a `test_roots` entry the task itself declares outside this project, which is where a worker dispatched
+    to a release worktree is actually sent to commit. Nothing here touches the other four verbs."""
     project_root = Path(layout.root).resolve()
-    deny = _commit_rules_for(project_root)
+    deny = _commit_deny_rules_for(project_root)
     allow: list[str] = []
     for entry in getattr(task, "test_roots", None) or []:
         path = Path(entry)
@@ -250,6 +251,20 @@ def git_commit_rules(layout: Layout, task) -> tuple[list[str], list[str]]:
 def _commit_rules_for(path: Path) -> list[str]:
     spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
     return [f"Bash(git -C {spelling} commit *)" for spelling in spellings]
+
+
+def _commit_deny_rules_for(path: Path) -> list[str]:
+    """The exact-path rules plus every other spelling that still names the same checkout: a wildcard-suffixed
+    path catches a subdirectory and a trailing separator in one pattern (a prefix match, so it also repeats
+    the exact path -- kept anyway, since that is the spelling a worker is most likely to type and a reviewer
+    most likely to check for); a fixed `git -C .*` entry, since a dispatched session's own cwd already is the
+    project root; and both `--git-dir` spellings, denied for `commit` outright regardless of what repository
+    they would name, since `-C` is the only route a worker is ever told to use."""
+    spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
+    rules = [f"Bash(git -C {spelling} commit *)" for spelling in spellings]
+    rules += [f"Bash(git -C {spelling}* commit *)" for spelling in spellings]
+    rules += ["Bash(git -C .* commit *)", "Bash(git --git-dir=* commit *)", "Bash(git --git-dir * commit *)"]
+    return rules
 
 
 def routing(layout: Layout) -> dict:
