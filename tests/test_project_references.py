@@ -968,6 +968,82 @@ def test_the_project_reference_baseline_cannot_grow_past_what_this_release_found
         "a baseline may only shrink")
 
 
+def test_the_baseline_is_zero_rows():
+    """The baseline is debt this release found, not a permanent allowance: it must reach zero, with the
+    guard's own illustrative text restated on invented codes that cannot match the shapes they describe,
+    instead of being carried here forever as the one file nothing ever asks to clean up."""
+    assert BASELINE_MAX_ROWS == 0
+
+
+def test_the_changelog_cutoff_is_pinned_to_the_2_10_0_header_not_searched_for():
+    """A search for the first version header after `## Unreleased` stops checking a release's own CHANGELOG
+    section the moment it is tagged: this release's own `## 2.12.0` header already carries its real version
+    number with no `## Unreleased` section above it, so that search returns the top of the file today,
+    treating the whole, recently-shipped history as checked-and-done. The cutoff must instead be the real
+    `## 2.10.0` header's own line number, pinned by name rather than found by search."""
+    lines = CHANGELOG.read_text(encoding="utf-8").splitlines()
+    expected = next(i for i, line in enumerate(lines, 1) if line.startswith("## 2.10.0"))
+    assert _changelog_unreleased_end_line() == expected
+
+
+def test_a_planted_id_above_the_changelog_cutoff_is_found_one_below_it_is_not(monkeypatch, tmp_path):
+    """The old search stopped checking a release's own CHANGELOG section the moment it was tagged, since a
+    tagged section's own header is itself "the first version header after `## Unreleased`". A review-finding
+    id planted in a synthetic, already-released section that still sits above the real `## 2.10.0` cutoff
+    must be a hit; the same id planted below the cutoff, inside 2.10.0's own shipped history, must not be --
+    proven against the real scan, with a fake `CHANGELOG.md` and a fake repository file list standing in for
+    this repository's own so neither invented id is ever written to the real, shipped file."""
+    import tests.test_project_references as guard
+    planted_above = "R" + "-404"
+    planted_below = "R" + "-405"
+    fake_changelog = tmp_path / "CHANGELOG.md"
+    fake_changelog.write_text(
+        "# Changelog\n\n"
+        f"## 2.12.0 — 2026-12-01\n\n- see {planted_above} for the trace\n\n"
+        f"## 2.10.0 — 2026-11-29\n\n- see {planted_below} for the trace\n",
+        encoding="utf-8")
+    monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
+    monkeypatch.setattr(guard, "_repo_files", lambda: [fake_changelog])
+    monkeypatch.setattr(guard, "_tracked_paths", lambda: {"CHANGELOG.md"})
+    hits = guard._scan()
+    tokens = {key[2] for key, _ in hits}
+    assert planted_above in tokens
+    assert planted_below not in tokens
+
+
+def test_is_text_file_decides_by_content_not_suffix(tmp_path):
+    """`_is_text_file` -- decodes as UTF-8, no embedded NUL byte -- must be the rule `_repo_files` asks instead
+    of checking an enumerated suffix list: a suffix this list never carried (one a past sweep found a shell
+    script, a batch file and a PowerShell script all walking straight through unscanned on) must still count
+    as text when it decodes cleanly, and a file that does not decode -- the one honest signal of a binary
+    asset -- must never count as text, whatever suffix either one carries."""
+    text_file = tmp_path / "zz.an-unlisted-suffix"
+    text_file.write_text("just an ordinary comment\n", encoding="utf-8")
+    binary_file = tmp_path / "zz.md"
+    binary_file.write_bytes(b"\x00\x01\x02not actually text")
+    assert _is_text_file(text_file)
+    assert not _is_text_file(binary_file)
+
+
+def test_a_review_finding_id_in_a_file_name_is_found(monkeypatch, tmp_path):
+    """Every shape above reads a file's contents, never the path it is tracked under: a review-finding id
+    spelled into a filename (the only way Python's own module-name rules let an id's hyphen survive is as an
+    underscore, lower-cased) must still be found. Proven against the real scan, with a fake tracked-path list
+    standing in for this repository's own so the invented id is never a real tracked file name."""
+    import tests.test_project_references as guard
+    fake_changelog = tmp_path / "CHANGELOG.md"
+    fake_changelog.write_text("# Changelog\n\n## 2.10.0 — 2026-11-29\n", encoding="utf-8")
+    planted_rel = "tests/test_" + "zq2_01" + "_lease.py"
+    monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
+    monkeypatch.setattr(guard, "_repo_files", lambda: [fake_changelog])
+    monkeypatch.setattr(guard, "_tracked_paths", lambda: {"CHANGELOG.md", planted_rel})
+    hits = guard._scan()
+    tokens = {key[2] for key, _ in hits}
+    assert "ZQ" + "2-01" in tokens
+
+
 def test_gate_names_are_the_table_this_repository_really_defines():
     """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
     instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,
