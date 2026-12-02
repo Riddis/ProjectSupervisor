@@ -481,6 +481,73 @@ def test_resuming_an_applying_plan_with_no_applier_written_history_is_refused_an
     assert plans.path_for(layout, PLAN_ID).name in (items[0].get("detail") or items[0]["summary"])
 
 
+# ------------------------------------------------------------------ the other half of the same rule: a document
+# found `applying` whose history does carry the applier's own promotion is resumed only if its class is A or a
+# recorded approval names it -- a class above A with no approval was never asked, before this change, and the
+# loop's own sweep (`resume_plans`) applied it anyway
+
+def _forge_applying_with_genuine_history(layout, doc, plan_id=PLAN_ID):
+    """The shape a document dropped straight into state/plans/ would carry if it also copied a correctly shaped
+    promotion entry -- the one history line `_promote_to_applying` writes -- without ever having been through it:
+    passes the history check alone, which is exactly the gap this leaves open for the class/approval check to
+    close."""
+    order = plans._execution_order(doc["operations"])
+    forged = dict(doc)
+    forged.update(status="applying", done=[], order=order, resume_count=0, report={}, revisions=[],
+                  history=[{"at": store.now_iso(), "by": "diagnosis", "from": None, "to": "awaiting_approval"},
+                           {"at": store.now_iso(), "by": "applier", "from": "awaiting_approval", "to": "applying"}])
+    path = plans.path_for(layout, plan_id)
+    if path.exists():
+        store.update(path, lambda d: forged)
+    else:
+        store.write_new(path, forged)
+
+
+def test_resuming_an_applying_owner_class_plan_with_no_approval_is_refused_through_resume_plans(layout):
+    """The regression this round closes: a document found `applying`, one applier-written history line, no
+    `approval` block and a `paid` create_task (class owner) -- driven through `resume_plans` itself, the sweep's
+    own route, not a direct `apply()` call. Refused naming the rule and the document's path; one owner item
+    raised the same way; nothing created; the waiting subject never released."""
+    doc = _setup(layout)
+    doc["operations"][0]["task"]["cost_category"] = "paid"
+    doc["operations"][0]["task"]["owned_paths"] = ["docs/t2-scratch/"]
+    assert plans.authority(doc, {}, None) == plans.CLASS_OWNER
+    _forge_applying_with_genuine_history(layout, doc)
+
+    acted = plans.resume_plans(layout)
+    assert acted == [PLAN_ID]
+    result = store.read(plans.path_for(layout, PLAN_ID))
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-unapproved"
+    assert "class" in result["refusals"][0]["rule"] and "approval" in result["refusals"][0]["rule"]
+    assert not (layout.tasks / "T2.yaml").exists(), "create_task ran off a plan never asked who approved it"
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED, "the waiting task was released anyway"
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+    assert plans.path_for(layout, PLAN_ID).name in (items[0].get("detail") or items[0]["summary"])
+
+
+def test_resuming_an_applying_class_b_plan_with_no_approval_is_refused_through_resume_plans(layout):
+    """The same regression for a class-B operation rather than owner: `_setup()`'s own create_task is unmetered
+    and so is already class B (`plans.authority`'s own floor for `create_task`, never A). Driven through
+    `resume_plans` the same way."""
+    doc = _setup(layout)
+    assert plans.authority(doc, {}, None) == plans.CLASS_B
+    _forge_applying_with_genuine_history(layout, doc)
+
+    acted = plans.resume_plans(layout)
+    assert acted == [PLAN_ID]
+    result = store.read(plans.path_for(layout, PLAN_ID))
+    assert result["status"] == "refused"
+    assert result["refusals"][0]["code"] == "plan-resume-unapproved"
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED
+    items = [i for i in inbox_mod.all_items(layout) if i.get("status") == "open" and i.get("for") == "owner"]
+    assert len(items) == 1
+    assert PLAN_ID in items[0]["summary"]
+
+
 def test_remaining_operations_refused_on_resume_when_the_subject_moved_underneath_it(layout, monkeypatch):
     """Re-validation runs on every entry, not only at promotion: an external change to the subject during the
     applying window is RF-19 on the next resumption, exactly as it would be at the first entry — while this same
