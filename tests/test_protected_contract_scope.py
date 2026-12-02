@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 import yaml
 
-from supervisor import tasks, testing
+from supervisor import store, tasks, testing
 
 ROUTING = {"roles": {"engineer": {"adapter": "python"}},
            "verification": {"allowed_test_commands": ["python -m pytest"]}}
@@ -135,3 +135,101 @@ def test_the_store_wide_reader_shows_the_same_single_warning(tmp_path, entry):
     found = tasks.contract_warnings(list(tasks.load_all(lay).values()), lay)
     assert len(found) == 1, found
     assert "T1" in found[0] and repr(entry) in found[0], found
+
+
+# ------------------------------------------------------------------ an ordinary first segment that merely begins
+# with one of the three refused names is a different folder and stays accepted
+
+@pytest.mark.parametrize("ok", ["statements/x.md", "secretsauce/y.md"])
+def test_create_accepts_a_first_segment_that_only_begins_with_a_refused_name(tmp_path, ok):
+    lay = project(tmp_path)
+    out = tasks.create(lay, contract("T1", owned_paths=[ok]), actor="owner")
+    assert out["id"] == "T1"
+    assert "warnings" not in out
+
+
+# ------------------------------------------------------------------ lookalike spellings of the three refused
+# folders that this platform (Windows, case-insensitive paths) reads as the same folder: a leading `./` and a
+# differing case must be refused exactly as the plain spelling is, at both read points and on each of the three
+# routes row 9 covers -- a direct create, a seed import, and the store-wide reader read directly over a row no
+# writer would ever have let onto disk.
+
+LOOKALIKES = [
+    "./.git/config",
+    "./secrets/key.txt",
+    "./state/plans/p.yaml",
+    ".GIT/config",
+    "Secrets/key.txt",
+    "State/plans/p.yaml",
+]
+
+
+def _write_raw(lay, tid: str, **fields) -> None:
+    """Write a task straight to the store, bypassing `check_new`/`import_seed` entirely, so the store-wide
+    reader route can be exercised against a row no writer would have accepted in the first place."""
+    doc = contract(tid, **fields)
+    doc.update({"status": "NOT_STARTED", "attempts": [], "result": None, "paths": [],
+                "delivery": {}, "history": [], "forced": None, "held": None, "counters": {}})
+    store.write_new(tasks.path_for(lay, tid), doc)
+
+
+@pytest.mark.parametrize("bad", LOOKALIKES)
+def test_a_lookalike_spelling_is_refused_in_owned_paths_on_every_route(tmp_path, bad):
+    create_lay = project(tmp_path / "create")
+    with pytest.raises(tasks.TaskError) as exc:
+        tasks.create(create_lay, contract("T1", owned_paths=[bad]), actor="owner")
+    assert "T1" in str(exc.value) and bad in str(exc.value)
+
+    seed_lay = project(tmp_path / "seed", contract("T2", owned_paths=[bad]))
+    with pytest.raises(tasks.TaskError) as exc2:
+        tasks.import_seed(seed_lay, seed_lay.state / "tasks_seed.yaml", actor="owner")
+    assert "T2" in str(exc2.value) and bad in str(exc2.value)
+
+    reader_lay = project(tmp_path / "reader")
+    _write_raw(reader_lay, "T3", owned_paths=[bad])
+    found = tasks.protected_scope_problems(list(tasks.load_all(reader_lay).values()))
+    assert any("T3" in e and bad in e for e in found), found
+
+
+@pytest.mark.parametrize("bad", LOOKALIKES)
+def test_a_lookalike_spelling_is_refused_in_artifacts_on_every_route(tmp_path, bad):
+    create_lay = project(tmp_path / "create")
+    with pytest.raises(tasks.TaskError) as exc:
+        tasks.create(create_lay, contract("T1", artifacts=[bad]), actor="owner")
+    assert "T1" in str(exc.value) and bad in str(exc.value)
+
+    seed_lay = project(tmp_path / "seed", contract("T2", artifacts=[bad]))
+    with pytest.raises(tasks.TaskError) as exc2:
+        tasks.import_seed(seed_lay, seed_lay.state / "tasks_seed.yaml", actor="owner")
+    assert "T2" in str(exc2.value) and bad in str(exc2.value)
+
+    reader_lay = project(tmp_path / "reader")
+    _write_raw(reader_lay, "T3", artifacts=[bad])
+    found = tasks.protected_scope_problems(list(tasks.load_all(reader_lay).values()))
+    assert any("T3" in e and bad in e for e in found), found
+
+
+# ------------------------------------------------------------------ the trailing-separator decisions folder: named
+# by the folder alone, with no record in it, is not "a decision record under state/decisions/" -- it is the
+# folder itself, which is wider than the one shape the store allows a contract to declare. Decided here as
+# refused; see the record for the question this puts to the chief architect.
+
+def test_the_bare_decisions_folder_with_a_trailing_separator_is_refused(tmp_path):
+    lay = project(tmp_path)
+    with pytest.raises(tasks.TaskError) as exc:
+        tasks.create(lay, contract("T1", owned_paths=["state/decisions/"]), actor="owner")
+    assert "T1" in str(exc.value) and "state/decisions/" in str(exc.value)
+
+
+def test_the_decisions_folder_with_no_trailing_separator_is_refused(tmp_path):
+    lay = project(tmp_path)
+    with pytest.raises(tasks.TaskError) as exc:
+        tasks.create(lay, contract("T1", owned_paths=["state/decisions"]), actor="owner")
+    assert "T1" in str(exc.value) and "state/decisions" in str(exc.value)
+
+
+def test_a_decision_record_file_under_the_decisions_folder_is_still_accepted(tmp_path):
+    lay = project(tmp_path)
+    out = tasks.create(lay, contract("T1", owned_paths=["state/decisions/D-900-example.md"]), actor="owner")
+    assert out["id"] == "T1"
+    assert "warnings" not in out
