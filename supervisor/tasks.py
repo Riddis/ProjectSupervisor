@@ -371,16 +371,31 @@ def _matches_on_disk(root: Path | None, a: str) -> bool:
         return False
 
 
+def _normalised_top_segments(rel: str) -> list[str]:
+    """`rel` split on either separator, with a leading `./` segment dropped and the first remaining segment
+    case-folded: on this project's own platform (Windows, case-insensitive paths) `./secrets/key.txt` and
+    `Secrets/key.txt` name the same top-level folder `secrets/key.txt` does, so the refusal below must read a
+    path the way the platform does rather than the way a contract happened to spell it. Only the first segment
+    is folded — `state/decisions/` vs `state/Decisions/` is not this rule's concern."""
+    segs = re.split(r"[\\/]", rel)
+    if segs and segs[0] == ".":
+        segs = segs[1:]
+    if segs:
+        segs = [segs[0].casefold(), *segs[1:]]
+    return segs
+
+
 def _store_scope_allowed(rel: str) -> bool:
     """True for anything not under `state/`, and for the one shape a contract may declare there: a decision
     record under `state/decisions/`, or a seed file sitting directly at the store root
-    (`state/<name>_seed.yaml`). Shared by `protected_scope_problems` (`owned_paths` and `artifacts` both,
+    (`state/<name>_seed.yaml`). A bare `state/decisions/` names the folder itself, not a record in it, so it is
+    not this shape either. Shared by `protected_scope_problems` (`owned_paths` and `artifacts` both,
     refused) and `artifact_problems` (`artifacts` only, where a path outside this one shape is refused as a run's
     own evidence rather than a deliverable) so the two checks agree about the same path."""
-    segs = re.split(r"[\\/]", rel)
-    if segs[0] != "state":
+    segs = _normalised_top_segments(rel)
+    if not segs or segs[0] != "state":
         return True
-    decision_record = len(segs) >= 3 and segs[1] == "decisions"
+    decision_record = len(segs) >= 3 and segs[1] == "decisions" and segs[-1] != ""
     root_seed = len(segs) == 2 and segs[1].endswith("_seed.yaml")
     return decision_record or root_seed
 
@@ -465,14 +480,16 @@ def protected_scope_problems(tasks: Iterable[Task]) -> list[str]:
     file directly at the store root (`state/<name>_seed.yaml`). Every other path under the store is runtime
     state a command writes, never a contract's own scope. The traversal segment is split on either separator,
     the same reading `owned_path_problems` gives a patched write scope, so a `\\`-joined entry hides nothing a
-    POSIX worker would otherwise miss. Checked wherever a contract is created or changed: `check_new` and
+    POSIX worker would otherwise miss; the first segment is read the way this platform reads it too — a leading
+    `./` and a differing case name the same folder here, so `./secrets/key.txt` and `Secrets/key.txt` are refused
+    exactly as `secrets/key.txt` is. Checked wherever a contract is created or changed: `check_new` and
     `import_seed`'s own create and update branches."""
     errors = []
     for t in tasks:
         for field, entries in (("owned_paths", t.owned_paths), ("artifacts", t.artifacts)):
             for p in entries:
-                segs = re.split(r"[\\/]", p)
-                top = segs[0]
+                segs = _normalised_top_segments(p)
+                top = segs[0] if segs else ""
                 if top == "secrets":
                     errors.append(f"{t.id}: {field} {p!r} is under the secrets folder — credentials are never a "
                                   f"contract's deliverable or write scope")
