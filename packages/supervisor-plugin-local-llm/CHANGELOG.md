@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1
+
+- A handful of comments and docstrings pointed at a section number, a past review round or a decision id from
+  this project's own private planning history, unreadable to anyone outside it; each is restated as the rule it
+  stood for, in plain words. No identifier, config section or behaviour changed.
+- **Migration:** none.
+- **Rollback:** reinstall 1.1.0 and restore the project's pre-upgrade snapshot.
+
 ## 1.1.0
 
 - `vram_device` (optional, declared): names the card this lane's preflight reads - a key of

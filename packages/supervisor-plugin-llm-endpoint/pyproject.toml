@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "supervisor-plugin-llm-endpoint"
-version = "1.0.0"
+version = "1.0.1"
 description = "A Supervisor plugin: llm_endpoint"
 readme = "README.md"
 requires-python = ">=3.11"
