@@ -189,7 +189,12 @@ def worker_report(result, run_dir: str | None, limit: int = 2500, lane_adapter: 
         return text
     # Cut, not dropped: a revision brief, diagnosis brief or owner item built from this string must still name
     # where the rest of the report lives, or the next attempt (or the owner) has no way to read past the cut.
-    pointer = f" [full report: {Path(run_dir) / 'HANDOFF.md'}]" if run_dir else ""
+    # The rest lives in HANDOFF.md only when that file is what got cut; the output-tail path never writes one,
+    # so there the rest lives in the run directory itself (stdout.jsonl / stderr.txt).
+    pointer = ""
+    if run_dir:
+        hp = Path(run_dir) / "HANDOFF.md"
+        pointer = f" [full report: {hp if hp.exists() else Path(run_dir)}]"
     head = max(0, limit - 1 - len(pointer))
     return text[:head] + "…" + pointer
 

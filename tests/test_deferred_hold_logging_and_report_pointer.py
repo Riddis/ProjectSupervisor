@@ -7,7 +7,9 @@ way: one `launch_held` event the first turn a given reason appears, none of the 
 
 Separately, `worker_report()` cuts a worker's notes/handoff/output-tail to a fixed length for a revision brief, a
 diagnosis brief, a task record or an owner item - with nothing saying where the rest of it is, once it is cut.
-Fixed by naming the attempt's own HANDOFF.md path whenever the cut actually bites."""
+Fixed by naming the attempt's own HANDOFF.md path when that file is what got cut, and the run directory itself
+when the cut content came from the output-tail fallback instead (which never writes a HANDOFF.md, so pointing at
+one there would name a path that does not exist)."""
 import time
 
 from supervisor import jobs, tasks
@@ -66,12 +68,26 @@ def test_a_different_hold_reason_logs_its_own_event(layout, monkeypatch):
 def test_a_cut_report_names_the_handoff_files_path(tmp_path):
     run_dir = tmp_path / "T.a1"
     run_dir.mkdir()
+    (run_dir / "HANDOFF.md").write_text("y" * 3000, encoding="utf-8")
     result = Result(status="PARTIAL", notes="x" * 3000)
 
     report = worker_report(result, str(run_dir), limit=2500)
 
     assert len(report) <= 2500
     assert str(run_dir / "HANDOFF.md") in report
+
+
+def test_a_cut_report_with_no_handoff_file_names_the_run_directory_instead(tmp_path):
+    run_dir = tmp_path / "T.a1"
+    run_dir.mkdir()
+    (run_dir / "stderr.txt").write_text("e" * 3000, encoding="utf-8")
+    result = Result(status="PARTIAL", notes=None)
+
+    report = worker_report(result, str(run_dir), limit=2500, lane_adapter="process")
+
+    assert len(report) <= 2500
+    assert "HANDOFF.md" not in report
+    assert str(run_dir) in report
 
 
 def test_a_report_under_the_limit_is_not_cut_and_carries_no_pointer(tmp_path):
