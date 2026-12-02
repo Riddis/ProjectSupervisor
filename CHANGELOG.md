@@ -3,6 +3,55 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.12.1 — 2026-12-02
+
+- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a disguised
+  spelling of this project's own checkout could still receive one.** A session dispatched to a task naming an
+  external root among its own declared test roots may now commit there with exactly `git -C <root> commit -F
+  <message file>`; a commit aimed at this project's own checkout is refused whatever its spelling -- a
+  subdirectory, a trailing separator, the relative `.` a worker's own working directory already is, and both
+  forms of `--git-dir=` -- not only the one exact path named before. No configuration key added.
+
+- **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
+  interpreter could not be run by its absolute path, and a later review round never got its own instruction.**
+  A session confined to writing inside its own run folder now gets a rule built on the tool that actually
+  governs a write; a declared test root's own interpreter, invoked by its absolute path, is now allowed when
+  nothing else is; the dispatch brief's own sentence about what a bare command may reach now names the three
+  forms that work instead of reading as a wider promise; and a review task on a later round of the same work
+  now carries that round's own framing rather than always the first one.
+
+- **Fixed: a dispatch-time run-directory record could be edited by the very attempt it was meant to witness,
+  with nothing checking it.** Verification now refuses a delivery whose own `before_manifest.json`,
+  `authority_before.json` or `conditions.json` no longer matches a digest taken at dispatch, instead of falling
+  back to live configuration or trusting the record unseen; a record from before this change, with no digest to
+  check, is read exactly as before. A capacity hold now logs itself once rather than never; a report cut at its
+  own length limit now names the path where the rest of it can be read.
+
+- **Fixed: a declared test command could leave a new file anywhere in the tree and keep it.** A file a command
+  adds outside the task's own declared scope is now refused unless it matches a configured glob of paths a
+  command may freely write, including when that scope is empty because the task holds the whole tree as a lock
+  rather than because it declared a narrower one. The owner is now told, once, whether such an addition was
+  kept or refused, on both a clean and a refused outcome, and a replayed verification of the same delivery
+  never repeats the note.
+
+- **Fixed: the project-information guard missed a shape of finding id, a file's own name, most non-code text
+  files, and checked only the unreleased section of the changelog, and its own baseline carried rows of debt
+  instead of starting clean.** The guard now also reads a two-letter, round-numbered finding family; scans a
+  tracked file's own name, not only its contents; treats every tracked file it can read as text rather than
+  checking a fixed list of suffixes; fixes its changelog cutoff to a named, already-released version instead of
+  searching for the first unreleased header; and its own baseline is now empty, with two illustrative rows
+  carried instead as named exceptions. Two prose sites that pointed at an earlier review are restated in
+  neutral words.
+
+- **Fixed: the commit-message check did not gate a merge the documentation already said it did, the release
+  checklists never asked for a tag message or a pull request's own text to be checked, and five already-shipped
+  behaviour changes had no documentation at all.** The commit-message check now also runs on a push and is a
+  required input to the aggregator job that gates a merge; the release and plugin-release checklists now each
+  ask for the tag message and, where one exists, the pull request's own title and body to be checked the same
+  way; and the declared-write check's refusal keys, the commit-message check itself, the authority rules for
+  who may do what, dispatch-time conditions and protected paths each now have their own section in the
+  documentation that already covers that subject.
+
 ## 2.12.0 — 2026-12-01
 
 - **Fixed: a plan's own applier now re-checks what it is about to run, every time, and the owner's approval
