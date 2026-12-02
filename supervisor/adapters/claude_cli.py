@@ -225,6 +225,31 @@ BASH_ALLOW = ["Bash(pwd)", "Bash(ls *)", "Bash(ls)", "Bash(dir *)", "Bash(cat *)
               "Bash(tar *)", "Bash(unzip *)", "Bash(7z *)", "Bash(winget *)", "Bash(uv *)", "Bash(ren *)", "Bash(xcopy *)", "Bash(robocopy *)",
               "Bash(make *)", "Bash(cargo *)", "Bash(go *)", "Bash(dotnet *)", "Bash(npx *)", "Bash(pnpm *)", "Bash(yarn *)"]
 GIT_DENY = ["Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)", "Bash(git rebase *)", "Bash(git commit *)"]
+COMMIT_FORM = "git -C <root> commit -F <message file>"
+
+
+def git_commit_rules(layout: Layout, task) -> tuple[list[str], list[str]]:
+    """`(allow, deny)` Bash patterns for a path-flag `git commit`. GIT_DENY's bare `Bash(git commit *)` matches
+    only that one spelling, so `git -C <path> commit ...` walks straight around it -- the same hole for any
+    destination path, this project's own checkout included. Deny that spelling by name when `<path>` is this
+    project's own checkout (both the forward-slash and the native form, since a worker may type either); allow
+    it by name for a `test_roots` entry the task itself declares outside this project, which is where a worker
+    dispatched to a release worktree is actually sent to commit. Nothing here touches the other four verbs."""
+    project_root = Path(layout.root).resolve()
+    deny = _commit_rules_for(project_root)
+    allow: list[str] = []
+    for entry in getattr(task, "test_roots", None) or []:
+        path = Path(entry)
+        resolved = (path if path.is_absolute() else project_root / path).resolve()
+        if resolved == project_root or resolved.is_relative_to(project_root):
+            continue
+        allow += _commit_rules_for(resolved)
+    return allow, deny
+
+
+def _commit_rules_for(path: Path) -> list[str]:
+    spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
+    return [f"Bash(git -C {spelling} commit *)" for spelling in spellings]
 
 
 def routing(layout: Layout) -> dict:
@@ -346,6 +371,7 @@ class ClaudeCliAdapter(ProcessAdapter):
         # declared duration derives a cap here exactly as it does on the process lane -- the recorded loss was an
         # agent session killed at the policy cap -- and a declared timeout_s the ceiling lowers leaves a receipt.
         limits, _ = self._resolve_limits(layout, task, attempt_id, job, routing(layout))
+        commit_allow, commit_deny = git_commit_rules(layout, task)
         return {"adapter": self.name, "task_id": task.id, "attempt_id": attempt_id, "run_dir": str(run_dir), "root": str(layout.root),
                 "role": role, "model": prof["model"], "effort": prof["effort"], "tools": tools,
                 "write_scope": write_scope(layout, run_dir, job.get("write_scope")),
@@ -354,7 +380,8 @@ class ClaudeCliAdapter(ProcessAdapter):
                 **timeouts.spec_fields(limits),
                 "executable": job.get("executable") or executable(layout), "result_kind": job.get("result_kind", "delivery"),
                 "add_dirs": job.get("add_dirs") or extra_dirs(layout, task, prof),
-                "bash_allow": list((routing(layout).get("claude") or {}).get("bash_allow") or []),
+                "bash_allow": list((routing(layout).get("claude") or {}).get("bash_allow") or []) + commit_allow,
+                "git_commit_deny": commit_deny,
                 "effort_flag": bool((routing(layout).get("claude") or {}).get("supports_effort", True)),
                 "autocompact_tokens": (routing(layout).get("claude") or {}).get("autocompact_tokens")}
 
@@ -395,7 +422,7 @@ class ClaudeCliAdapter(ProcessAdapter):
         if allow:
             argv += ["--allowedTools", *allow]
         if "Bash" in spec["tools"]:
-            argv += ["--disallowedTools", *GIT_DENY]
+            argv += ["--disallowedTools", *GIT_DENY, *(spec.get("git_commit_deny") or [])]
         for d in spec.get("add_dirs", []):
             argv += ["--add-dir", d]
         return argv

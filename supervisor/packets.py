@@ -98,7 +98,10 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
                       "plain command per call there, its own argv, not a string a shell re-parses — no "
                       "`&&`/`;`/`|` chain, no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` "
                       "wrapper. Only that bare form is guaranteed to reach a root outside the project; chain steps "
-                      "as separate calls, never as separate clauses of one shell command.")
+                      "as separate calls, never as separate clauses of one shell command."
+                      "\n\nCommit inside one of the roots above with one plain command of the form "
+                      "`git -C <root> commit -F <message file>`; a bare `git commit` and a `git commit` naming "
+                      "this project's own checkout, however spelled, are both refused.")
         return note
     return (f"\n\nVerification re-runs each command from `{layout.root}` with the supervisor's own interpreter. "
             f"{pinned}")
