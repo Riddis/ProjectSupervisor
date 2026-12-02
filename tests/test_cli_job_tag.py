@@ -174,7 +174,7 @@ def test_the_in_process_inbox_answer_verb_refuses_a_job_tagged_session_but_still
     monkeypatch.setenv("SUPERVISOR_ATTEMPT", "A.a1.s1")
     r = runner.invoke(app, ["inbox", "answer", card["id"], "ACCEPT"])
     assert r.exit_code != 0, r.output
-    assert "supervisor cmd" in r.output, r.output
+    assert "supervisor" in r.output and "cmd" in r.output, r.output   # `supervisor cmd` -- rich wraps the box, not the words
     t = tasks.load(layout, "A")
     assert t.status.value == "WAITING_FOR_HUMAN"
     assert t.delivery.approvals == []
@@ -186,3 +186,59 @@ def test_the_in_process_inbox_answer_verb_refuses_a_job_tagged_session_but_still
     assert t.status.value == "COMPLETE"
     [approval] = t.delivery.approvals
     assert approval.actor_class == "owner" and approval.route == "interactive"
+
+
+# ------------------------------------------------------------------ controls: the three things this fix must not
+# move -- the locked path's own pre-existing refusal, the loop's/tests' own in-process call, and the four
+# interactive verbs round 1 proved
+
+
+def test_the_in_process_inbox_answer_verb_still_refuses_while_the_loop_holds_the_lock(layout, monkeypatch):
+    """Control: the pre-existing single-writer refusal (no job markers at all -- just a running loop holding
+    `state/.lock`) is unmoved by the new job-marker check above, and still points at `supervisor cmd`."""
+    card = _waiting_approval(layout)
+    monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
+    runner = CliRunner()
+    with FileLock(layout.lock, owner="supervisor"):
+        r = runner.invoke(app, ["inbox", "answer", card["id"], "ACCEPT"])
+    assert r.exit_code != 0, r.output
+    assert "state/.lock" in r.output and "supervisor" in r.output and "cmd" in r.output
+    t = tasks.load(layout, "A")
+    assert t.status.value == "WAITING_FOR_HUMAN"
+    assert t.delivery.approvals == []
+
+
+def test_the_loops_and_tests_own_in_process_inbox_answer_call_still_works(layout, monkeypatch):
+    """Control: the loop's own in-process call (`loop.py`'s direct `inbox.answer()`, the same module function the
+    test suite's own `testing.answer()` helper calls) is untouched -- the new refusal lives only in the CLI's
+    typer command, never in `inbox.answer()` itself, so a job-tagged session is irrelevant to a caller that never
+    goes through the CLI at all."""
+    card = _waiting_approval(layout)
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "A.a1.s1")          # irrelevant to a direct, in-process call
+    item = inbox.answer(layout, card["id"], "ACCEPT", by="owner")
+    assert item["status"] == "answered"
+    t = tasks.load(layout, "A")
+    assert t.status.value == "COMPLETE"
+    [approval] = t.delivery.approvals
+    assert approval.actor_class == "owner" and approval.route == "interactive"
+
+
+def test_the_four_interactive_cli_verbs_still_reach_complete_with_no_job_markers(layout, monkeypatch):
+    """Control: round 1's own guarantee for `task deliver`/`verify`/`review`/`approve` by hand, with no job
+    markers, is untouched by this row -- none of those four verbs was changed here."""
+    monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
+    make_task(layout, "A", status="IN_PROGRESS", reviewer=["code_review"], human="required", owned_paths=["x"])
+    (layout.root / "x").write_text("built\n", encoding="utf-8")
+    digest = "a" * 64
+    runner = CliRunner()
+    for argv in (["task", "deliver", "A", digest, "--paths", "x"],
+                 ["task", "verify", "A", digest],
+                 ["task", "review", "A", digest, "code_review", "ACCEPT"],
+                 ["task", "approve", "A", digest]):
+        r = runner.invoke(app, argv)
+        assert r.exit_code == 0, (argv, r.output)
+    t = tasks.load(layout, "A")
+    assert t.status.value == "COMPLETE"
+    assert t.delivery.verification.actor_class == "owner" and t.delivery.verification.route == "interactive"
+    assert t.delivery.reviews[0].actor_class == "owner" and t.delivery.approvals[0].actor_class == "owner"
+    assert list(layout.issues.glob("I-*.yaml")) == []

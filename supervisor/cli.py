@@ -421,7 +421,17 @@ def inbox_list(for_role: str = ""):
 
 @inbox_app.command("answer")
 def inbox_answer(item_id: str, response: str, note: str = "", by: str = "owner"):
-    """Record an answer (one of the item's allowed responses, or free text) and render HUMAN_INBOX.md."""
+    """Record an answer (one of the item's allowed responses, or free text) and render HUMAN_INBOX.md. Calls
+    `inbox.answer()` directly, with no command ever queued, so the route rule (`commands.py`'s own refusal for a
+    job-tagged `inbox.answer`) never sees this verb at all -- a session carrying the job's own attempt marker
+    must be refused here, before `_writer()`'s lock check, the same way a queued answer to an approval or a typed
+    choice already is; an unmarked interactive session is untouched."""
+    job_id = _job_id()
+    if job_id:
+        raise typer.BadParameter(f"a session submitting attempt {job_id} cannot answer an inbox item with this "
+                                 "in-process verb and sign it as the owner; run `supervisor cmd inbox.answer "
+                                 "--payload ...` instead, so the route rule judges it, or answer it interactively "
+                                 "with SUPERVISOR_ATTEMPT unset")
     item = inbox_mod.answer(_writer(), item_id, response, note, by)
     render.render_all(_layout())
     typer.echo(f"{item_id}: {item.get('status')}")
