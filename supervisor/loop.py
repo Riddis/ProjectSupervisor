@@ -1442,9 +1442,13 @@ class Supervisor:
                 bits.append("kept: " + ", ".join(kept[:20]))
             if swept:
                 bits.append("refused: " + ", ".join(swept[:20]))
+            # command_id keys this the same way escalation keys its own record (`event=delivering_attempt`
+            # above): a replayed verification of the same digest must land this note once, not append a
+            # duplicate every time the same outcome is recorded again.
             tasks_mod.add_note(self.layout, task_id,
                                f"{delivering_attempt}: a declared command added path(s) outside what it already "
-                               "held (" + "; ".join(bits) + ")", actor="loop")
+                               "held (" + "; ".join(bits) + ")", actor="loop",
+                               command_id=f"command-write-additions:{delivering_attempt}:{dg}")
         tasks_mod.record_verification(self.layout, task_id, dg, outcome.ok, report=report_path, detail=outcome.detail,
                                       actor="loop")           # `rec` is that job itself or its separate verify job
         tasks_mod.advance(self.layout, task_id, actor="advance", attempt_id=delivering_attempt)

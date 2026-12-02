@@ -571,13 +571,17 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
     own recorded writes account for, by the same `_supervisor_wrote` chain - a residue revert, a settings
     rewrite, a checkpoint - which land in whatever window happens to be open and belong to no attempt at all.
     What is left sorts into an
-    addition - a path `before` does not hold at all - kept when it lies inside the task's own declared scope
-    (`owned_paths`; empty in exclusive mode, where the whole tree is that scope and every addition is kept) or
-    matches one of `permitted`'s globs, and refused otherwise - the same two escapes a modification or a
-    deletion already had, now reaching the tier that used to be unconditionally free; and a modification or a
+    addition - a path `before` does not hold at all - kept when it lies inside the task's own declared, narrower
+    scope (`owned_paths`) or matches one of `permitted`'s globs, and refused otherwise; and a modification or a
     deletion of a path `before` already held - refused unless its root-relative key matches one of `permitted`'s
     globs (`fnmatch.fnmatchcase`, 3.11-compatible; `*` and `?` cross a path separator exactly like any other
-    character, so a glob ending `/**` reaches every file under a directory)."""
+    character, so a glob ending `/**` reaches every file under a directory). `owned_paths` is empty for two
+    unrelated shapes - exclusive mode (`Task.exclusive()`, the whole tree is the concurrency lock, not a
+    declared scope for what a command may safely leave behind) and a task that declared no scope at all - and
+    both are treated the same here: a declared command's own addition earns no free pass from either shape, only
+    from a genuinely narrower `owned_paths` or a configured glob. Whether the task that planted an addition
+    "owned" the tree when it ran is irrelevant to the harm it can do to a LATER task that collects it; the
+    concurrency lock that exclusivity grants ends when this attempt does, but the addition stays."""
     additions, refused = [], []
     for p in changed_paths(before, after):
         if ignore and root is not None and contained(p, list(ignore), root):
@@ -587,10 +591,10 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
         entry = before.get(p)
         permitted_here = any(fnmatch.fnmatchcase(p, glob) for glob in permitted)
         if entry is None or entry.get("kind") in (None, "missing"):
-            if owned_paths and root is not None and not contained(p, owned_paths, root) and not permitted_here:
-                refused.append(p)
-            else:
+            if permitted_here or (owned_paths and root is not None and contained(p, owned_paths, root)):
                 additions.append(p)
+            else:
+                refused.append(p)
             continue
         if permitted_here:
             continue
@@ -638,8 +642,9 @@ def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_
     callers already resolved via `conditions_or_fallback`), never read fresh from config/routing.yaml here -
     the live file may have widened since dispatch, and this scan must judge the attempt by what it was promised,
     the same way the allow-listed commands and the three limits already do. `owned_paths` is the task's own
-    declared scope (`Task.scoped_paths()`), carried the same way: an addition outside it, that no glob in
-    `permitted` names, is refused rather than silently kept.
+    declared, narrower scope (`Task.scoped_paths()` - empty in exclusive mode too, which grants an addition no
+    more of a pass here than an undeclared scope does), carried the same way: an addition outside it, that no
+    glob in `permitted` names, is refused rather than silently kept.
 
     Whose write it is, is decided with both of the pre-command scan's own exemptions, at this end of the window
     rather than the other: `task_id`/`started` re-enumerate the concurrently owned roots (`_excused_roots`,
