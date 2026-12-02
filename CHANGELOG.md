@@ -8,7 +8,11 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 - **Fixed: a plan's own applier now re-checks what it is about to run, every time, and the owner's approval
   binds to the operations it approved, not only the plan's name.** A document found `applying` or `stuck` with
   no history entry showing the applier itself promoted it there is refused outright, before anything on it is
-  executed; a resumed plan's remaining operations are re-validated against the current store on every entry,
+  executed; the same resumption is also refused, opening a fresh owner item naming it and executing nothing,
+  when the document classifies above the one class that needs no approval and carries no recorded approval
+  naming it (`plan-resume-unapproved`) — a class A plan never carries an approval to begin with, so this never
+  catches one of those. A resumed plan's remaining operations are re-validated against the current store on
+  every entry,
   not only once at promotion, so a plan that has gone stale while parked stops rather than finishing on stale
   grounds — a plan whose own prior effects already landed, by contrast, still finishes past this check, since
   its own `done` journal and `expected_rev` already account for them. A Hold the owner places on the subject
