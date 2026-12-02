@@ -641,6 +641,14 @@ def _system_shutdown_cancel(layout, payload, actor):
 JOB_ROUTE_REFUSED_KINDS = frozenset({"task.verify", "task.review", "task.deliver", "task.approve", "plan.apply"})
 
 
+def _is_job_route_refused(kind: str, payload: dict) -> bool:
+    """`task.set_status` joins the kinds above only when its own payload carries `force`: forcing a status is the
+    owner's own override (`tasks.set_status`'s own identity check), and no job legitimately queues one -- the same
+    reason 2a gives for the five kinds themselves. A job-tagged `task.set_status` with no `force` is every ordinary
+    manual transition a job makes and is untouched."""
+    return kind in JOB_ROUTE_REFUSED_KINDS or (kind == "task.set_status" and bool(payload.get("force")))
+
+
 class RouteRefusal(ValueError):
     pass
 
@@ -669,7 +677,7 @@ def _route_rule_refusal(layout: Layout, kind: str, payload: dict, submitted_by: 
     if (submitted_by or {}).get("kind") != "job":
         return None
     job_id = submitted_by.get("id")
-    if kind in JOB_ROUTE_REFUSED_KINDS:
+    if _is_job_route_refused(kind, payload):
         return (f"the route rule refuses {kind!r} from a job's own command (submitting attempt {job_id}); "
                 f"the owner runs it interactively instead -- by hand on the CLI, or from the Control Center")
     if kind == "inbox.answer":
