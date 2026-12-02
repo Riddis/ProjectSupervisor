@@ -1778,6 +1778,16 @@ def _promote_to_applying(layout: Layout, plan_id: str, order: list[int], report:
         d["order"] = order
         d["resume_count"] = 0
         d["report"] = report
+        if not d.get("approval"):
+            # Reached with no approval already recorded only by the owner's own hand-apply route (`plan.apply`,
+            # gated to an owner identity the same way `_open_owner_choice`'s button is) — a human running that
+            # command is still the approval, so promotion records here what `_open_owner_choice` would have
+            # stamped onto the owner's own click: the digest and the re-derived class, no item id, since no
+            # inbox item was ever opened for this route. Left unset for class A, which asks for none of this.
+            cls = authority(d, tasks_mod.load_all(layout), layout)
+            if cls != CLASS_A:
+                digest = operations_digest(d.get("operations") or [], d.get("expected_rev") or {})
+                d["approval"] = {"operations_digest": digest, "class": cls}
         return d
     doc = store.update(path_for(layout, plan_id), fn)
     _log_quiet(layout, "plan_applying", plan=plan_id)
@@ -1794,6 +1804,15 @@ def _append_done(layout: Layout, plan_id: str, idx: int) -> dict:
         # between this resumption and the next that re-validation should not read back as drift nobody asked
         # about is this plan's own effect, just journalled, so the rev it moved is folded in right here.
         d["expected_rev"] = _advance_expected_rev(layout, d.get("expected_rev") or {})
+        # The approval's own digest is folded in the same way, for the same reason: it binds to `operations`
+        # plus `expected_rev` together (`operations_digest`), so the rev just absorbed above would otherwise
+        # make the next entry's digest check (`_apply_pending`, `if approval:`) read this plan's own
+        # just-journalled effect as if the owner's approval had gone stale — on a plan whose operations never
+        # moved. A digest changed by anything else between two resumptions (a swapped operation, an expected_rev
+        # the plan itself never advanced) is still caught there, unabsorbed, on the very next entry.
+        approval = d.get("approval")
+        if approval and approval.get("operations_digest"):
+            approval["operations_digest"] = operations_digest(d.get("operations") or [], d["expected_rev"])
         return d
     return store.update(path_for(layout, plan_id), fn)
 

@@ -82,6 +82,50 @@ def test_cli_plan_apply_queues_when_the_loop_holds_the_lock(layout, monkeypatch)
     assert outcome["ok"] is True, outcome.get("error")
 
 
+def test_propose_then_owner_plan_apply_stalls_and_the_sweep_still_resumes_it(layout, monkeypatch):
+    """`plan.apply` reaches `plans.apply` directly, never through the owner's own typed `apply_plan` choice (no
+    `_open_owner_choice` item is ever opened for this route) -- so a plan above class A that stalls mid-apply on
+    this route must still carry the approval a resumption later asks for. A class-B plan (a create_task, never A)
+    that stalls once on a hand-applied, owner-identity `plan.apply`, then finishes clean through `resume_plans`."""
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["."])
+    plan_id = "T1.handapply"
+    doc = {"plan_schema": 1, "id": plan_id, "subject": {"task": "T1"}, "reason": "repair this task",
+          "expected_rev": {"T1": 1},
+          "operations": [{"op": "create_task", "task": {"id": "T2", "title": "T2", "objective": "o",
+                                                          "owner_role": "engineer", "cost_category": "deterministic",
+                                                          "artifacts": ["x"], "tests": ["t"], "actions": ["a"],
+                                                          "acceptance": "ok"}},
+                         {"op": "resume", "task": "T1", "as": "ready"}]}
+    proposed = plans.propose(layout, doc, by="diagnosis")
+    assert proposed["status"] == "awaiting_approval"
+    assert plans.authority(proposed, tasks_mod.load_all(layout), layout) == plans.CLASS_B
+
+    real = plans._EFFECTS["resume"]
+    calls = {"n": 0}
+
+    def flaky(layout_, op, plan_doc):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated crash")
+        return real(layout_, op, plan_doc)
+    monkeypatch.setitem(plans._EFFECTS, "resume", flaky)
+
+    commands.submit(layout, "plan.apply", {"plan_id": plan_id}, actor="owner", job_id=None)
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert outcome["result"]["status"] == "applying", "the crash should leave it applying, not applied"
+    stalled = store.read(plans.path_for(layout, plan_id))
+    assert stalled.get("approval"), ("the owner's own hand-apply route left no record of what promotion is -- a "
+                                     "resumption above class A would find none to ask about")
+    assert stalled["approval"]["class"] == plans.CLASS_B
+
+    acted = plans.resume_plans(layout)
+    assert acted == [plan_id]
+    result = store.read(plans.path_for(layout, plan_id))
+    assert result["status"] == "applied"
+    assert tasks_mod.load(layout, "T1").status.value == "READY"
+
+
 def test_cli_plan_apply_applies_immediately_when_no_lock_is_held(layout, monkeypatch):
     from typer.testing import CliRunner
 

@@ -61,17 +61,6 @@ def _release_entries(layout, task_id="T1"):
             if h.get("by") == "plan" and h.get("note") == f"released by plan {PLAN_ID}"]
 
 
-def _approve(layout, plan_id=PLAN_ID):
-    """Stand in for the owner's own apply_plan click, for a test that resumes a crashed plan past its first
-    entry rather than exercising the owner's choice itself: every plan `_setup()` builds carries a create_task,
-    which never classifies A, so a resumption found applying or stuck needs a recorded approval naming it before
-    a second `apply()` call is honest."""
-    doc = plans.load_plan(layout, plan_id)
-    digest = plans.operations_digest(doc.get("operations") or [], doc.get("expected_rev") or {})
-    return store.update(plans.path_for(layout, plan_id),
-                        lambda d: {**d, "approval": {"item": "H-test-approval", "operations_digest": digest}})
-
-
 def test_propose_writes_refused_status_for_an_invalid_plan(layout):
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
@@ -124,7 +113,6 @@ def test_a_crash_between_every_pair_of_operations_leaves_the_subject_stopped_and
     assert first["status"] == "applying"
     assert sorted(first["done"]) == list(range(op_index)), "an operation after the crash point was journalled"
     assert tasks_mod.load(layout, "T1").status == TaskStatus.BLOCKED, "the subject moved on a half-applied plan"
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     second = plans.apply(layout, PLAN_ID)
     assert second["status"] == "applied"
@@ -152,9 +140,8 @@ def test_stuck_after_max_resumes_opens_one_owner_item_and_rolls_back_nothing(lay
         raise RuntimeError("permanent failure")
     monkeypatch.setitem(plans._EFFECTS, "patch_contract", always_fails)
 
-    result = plans.apply(layout, PLAN_ID)              # first entry: create_task/add_dependency land, patch_contract fails
-    _approve(layout)                                   # stamped against the operations/expected_rev that first entry left
-    for _ in range(plans.DEFAULT_MAX_RESUMES - 1):
+    result = None
+    for _ in range(plans.DEFAULT_MAX_RESUMES):
         result = plans.apply(layout, PLAN_ID)
 
     assert result["status"] == "stuck"
@@ -226,7 +213,6 @@ def test_resume_plans_sweep_continues_an_applying_plan(layout, monkeypatch):
 
     plans.apply(layout, PLAN_ID)                                         # stops with resume still pending
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applying"
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     acted = plans.resume_plans(layout)
     assert acted == [PLAN_ID]
@@ -241,9 +227,7 @@ def test_resume_plans_leaves_a_stuck_plan_for_the_owner(layout, monkeypatch):
     def always_fails(layout_, op, plan_doc):
         raise RuntimeError("permanent failure")
     monkeypatch.setitem(plans._EFFECTS, "patch_contract", always_fails)
-    plans.apply(layout, PLAN_ID)              # first entry: create_task/add_dependency land, patch_contract fails
-    _approve(layout)                          # stamped against the operations/expected_rev that first entry left
-    for _ in range(plans.DEFAULT_MAX_RESUMES - 1):
+    for _ in range(plans.DEFAULT_MAX_RESUMES):
         plans.apply(layout, PLAN_ID)
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "stuck"
 
@@ -267,7 +251,6 @@ def test_the_loops_own_turn_resumes_an_applying_plan(layout, monkeypatch):
 
     plans.apply(layout, PLAN_ID)                                         # stops with resume still pending
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applying"
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     Supervisor(layout, sleep_s=0).once()
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applied"
@@ -289,9 +272,8 @@ def test_a_full_owner_inbox_does_not_crash_apply_and_the_plan_still_goes_stuck(l
         raise RuntimeError("permanent failure")
     monkeypatch.setitem(plans._EFFECTS, "patch_contract", always_fails)
 
-    result = plans.apply(layout, PLAN_ID)              # first entry: create_task/add_dependency land, patch_contract fails
-    _approve(layout)                                   # stamped against the operations/expected_rev that first entry left
-    for _ in range(plans.DEFAULT_MAX_RESUMES - 1):
+    result = None
+    for _ in range(plans.DEFAULT_MAX_RESUMES):
         result = plans.apply(layout, PLAN_ID)              # must never raise InboxFull
     assert result["status"] == "stuck", "a full owner inbox stopped the plan from reaching stuck"
     assert not result.get("owner_item"), "an item was opened despite the cap being spent"
@@ -330,7 +312,6 @@ def test_a_subject_held_after_promotion_is_never_released_by_resume(layout, monk
     monkeypatch.setitem(plans._EFFECTS, "resume", flaky)
 
     plans.apply(layout, PLAN_ID)                              # stops with resume still pending
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
     tasks_mod.hold(layout, "T1", actor="owner", note="owner wants to look first")
 
     result = plans.apply(layout, PLAN_ID)
@@ -361,7 +342,6 @@ def test_a_crash_after_resumes_effect_succeeds_before_done_is_persisted(layout, 
     first = plans.apply(layout, PLAN_ID)
     assert sorted(first["done"]) == [0, 1, 2, 3]
     assert tasks_mod.load(layout, "T1").status == TaskStatus.READY, "resume's own effect did not run"
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     tasks_mod.set_status(layout, "T1", TaskStatus.IN_PROGRESS, actor="loop")   # the scheduler claims it first
 
@@ -406,7 +386,6 @@ def test_a_crash_before_the_journal_catches_up_on_a_failed_subject_replays_as_a_
     first = plans.apply(layout, PLAN_ID)
     assert sorted(first["done"]) == [0, 1, 2, 3]
     assert tasks_mod.load(layout, "T1").status == TaskStatus.READY, "resume's own effect did not run"
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     tasks_mod.set_status(layout, "T1", TaskStatus.IN_PROGRESS, actor="loop")   # the scheduler claims it first
 
@@ -700,7 +679,6 @@ def test_remaining_operations_refused_on_resume_when_the_subject_moved_underneat
     plan's own earlier effect (op 0, already in `done`) is never read back as drift nobody asked about."""
     doc = _setup(layout)
     plans.propose(layout, doc)
-    _approve(layout)
     real = plans._EFFECTS["add_dependency"]
     calls = {"n": 0}
 
@@ -743,7 +721,6 @@ def test_a_legitimately_resumed_plan_with_a_done_journal_still_finishes_past_rev
     first = plans.apply(layout, PLAN_ID)
     assert first["status"] == "applying"
     assert sorted(first["done"]) == [0, 1, 2, 3]
-    _approve(layout)                   # stamped against the operations/expected_rev this crash left behind
 
     second = plans.apply(layout, PLAN_ID)
     assert second["status"] == "applied"
@@ -754,7 +731,7 @@ def test_a_legitimately_resumed_plan_with_a_done_journal_still_finishes_past_rev
 def test_operations_digest_mismatch_refuses_the_applier_and_creates_nothing(layout):
     """The equality check in the applier: a plan whose operations no longer hash to the digest its approval
     recorded is refused (RF-35) before anything is created, whatever route reaches `apply()` — this is the
-    direct route; `test_inbox_choices.py` owns the inbox-mediated one."""
+    direct route (ruling 3d); `test_inbox_choices.py` owns the inbox-mediated one."""
     doc = _setup(layout)
     plans.propose(layout, doc)
     proposed = plans.load_plan(layout, PLAN_ID)
@@ -912,9 +889,8 @@ def test_a_failing_log_write_in_the_stall_chain_never_escapes_apply(layout, monk
         return real_log(layout_, event, actor, **fields)
     monkeypatch.setattr(tasks_mod, "log", flaky_log)
 
-    result = plans.apply(layout, PLAN_ID)                 # first entry: create_task/add_dependency land, patch_contract fails
-    _approve(layout)                                      # stamped against the operations/expected_rev that first entry left
-    for _ in range(plans.DEFAULT_MAX_RESUMES - 1):
+    result = None
+    for _ in range(plans.DEFAULT_MAX_RESUMES):
         result = plans.apply(layout, PLAN_ID)                 # must never raise
     assert result["status"] == "stuck", "a failing log line stopped the plan from reaching stuck"
     assert result.get("owner_item"), "the owner item was lost with the log line that records it"
