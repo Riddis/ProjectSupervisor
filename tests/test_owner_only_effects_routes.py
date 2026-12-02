@@ -165,8 +165,46 @@ def test_inbox_answer_of_an_approval_item_is_refused_from_a_job_route(layout):
     assert tasks_mod.load(layout, "T").delivery.approvals == []
 
 
+# ------------------------------------------------------------------ the keyword check reads nothing `inbox.answer()`
+# itself reads: this pins that it still refuses everything that function would apply by keyword, over the same
+# item and the same response, so the two cannot quietly disagree as either one changes
+
+
+@pytest.mark.parametrize("allowed_responses", [None, [], ["HOLD"], ["OTHER"]])
+def test_the_route_rules_keyword_check_is_a_superset_of_inboxs_own_resolution(layout, allowed_responses):
+    """Whatever `inbox.answer()` itself resolves a bare keyword onto (it alone decides, from the item's own
+    `allowed_responses`, whether a given `allowed_responses` widens or narrows that), the route rule's own check
+    -- which reads only the item's carried choice ids, not `allowed_responses` -- refuses it too: it never misses
+    what the inbox would actually apply by keyword."""
+    kwargs = {} if allowed_responses is None else {"allowed_responses": allowed_responses}
+    make_task(layout, "T9", status="BLOCKED")
+    item = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T9",
+                            choices=[{"id": "hold", "effect": {"op": "hold", "task": "T9"}}], **kwargs)
+    route_rule_refuses = commands._names_a_carried_choice_by_keyword(item, "HOLD")
+    answered = inbox_mod.answer(layout, item["id"], response="HOLD", by="owner",
+                                choices_digest=item.get("choices_digest"))
+    inbox_applied_it_by_keyword = answered.get("answer", {}).get("choice") == "hold"
+    if inbox_applied_it_by_keyword:
+        assert route_rule_refuses, "the route rule must refuse whatever inbox.answer() itself applies by keyword"
+
+
 # ------------------------------------------------------------------ controls: the widened keyword check must not
 # refuse a route the route rule has never touched
+
+
+def test_prose_that_merely_opens_with_a_carried_keyword_is_not_refused_from_a_job_route(layout):
+    """A job's answer that begins with a carried choice's own keyword but is not just that word is prose, not a
+    typed choice, on an item that does carry that choice -- the one shape where the route rule's check and
+    `inbox.answer()`'s own resolution could otherwise diverge silently."""
+    make_task(layout, "T4", status="BLOCKED")
+    item = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T4",
+                            choices=[{"id": "hold", "effect": {"op": "hold", "task": "T4"}}])
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "HOLD until Monday"},
+                    actor="owner", job_id="T4.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert inbox_mod.load(layout, item["id"])["status"] == "answered"
+    assert not tasks_mod.load(layout, "T4").held
 
 
 def test_an_item_whose_choices_do_not_carry_the_answered_keyword_is_still_the_plain_answer(layout):

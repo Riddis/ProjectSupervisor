@@ -646,19 +646,18 @@ class RouteRefusal(ValueError):
 
 
 def _names_a_carried_choice_by_keyword(item: dict, response: str) -> bool:
-    """Mirrors `inbox.answer()`'s own resolution of a bare keyword (`inbox.py:268-276`), read-only and unchanged
-    there: a response that is nothing but one of the item's own derived keywords -- upper-cased, with no other
-    word before or after it -- names the same choice as the `choice` key would. Prose that merely begins with such
-    a keyword is not this; neither is a keyword the item's own choices do not carry."""
+    """A response that is nothing but one of the item's own carried choice ids -- upper-cased, with no other word
+    before or after it -- names that choice the same way the `choice` key would, whatever the item's own
+    `allowed_responses` happen to list. This does not read `allowed_responses` at all, unlike `inbox.answer()`'s
+    own resolution (`inbox.py:268-279`): it is a strict superset of what that function resolves, refusing
+    everything it would apply by keyword and some it would not, so a later change there cannot open a gap here
+    that this check fails to catch. Prose that merely begins with such a keyword is not this; neither is a
+    keyword the item's own choices do not carry."""
     response = (response or "").strip()
     if not response:
         return False
     token = response.split(None, 1)[0].upper()
     if response.upper() != token:
-        return False
-    stored = item.get("allowed_responses")
-    allowed = inbox_mod.DEFAULT_RESPONSES if stored is None else stored
-    if token not in {str(a).upper() for a in allowed}:
         return False
     carried = [str(c.get("id")) for c in (item.get("choices") or []) if isinstance(c, dict)]
     return any(c.upper() == token for c in carried)
