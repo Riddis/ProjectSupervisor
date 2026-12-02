@@ -97,8 +97,12 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
                       "one of the roots above, outside the project root a session's sandbox defaults to: run one "
                       "plain command per call there, its own argv, not a string a shell re-parses — no "
                       "`&&`/`;`/`|` chain, no heredoc, no `bash -c`/`sh -c`/`cmd /c`/`powershell -Command` "
-                      "wrapper. Only that bare form is guaranteed to reach a root outside the project; chain steps "
-                      "as separate calls, never as separate clauses of one shell command."
+                      "wrapper; chain steps as separate calls, never as separate clauses of one shell command. "
+                      "A bare single command is only what is guaranteed to reach a root outside the project, not "
+                      "a promise that an arbitrary one is then allowed to run there: three forms are — one plain "
+                      "command from the ordinary allow-listed shell vocabulary, a commit of the form "
+                      "`git -C <root> commit -F <message file>`, and a declared root's own interpreter invoked "
+                      "by its absolute path."
                       "\n\nCommit inside one of the roots above with one plain command of the form "
                       "`git -C <root> commit -F <message file>`; a bare `git commit` and a `git commit` naming "
                       "this project's own checkout, however spelled, are both refused.")
@@ -227,6 +231,7 @@ def delivery_brief(layout: Layout, task: Task) -> str:
         f"# Task {task.id}: {task.title}\n\nRole: {task.owner_role}\nRepository: {layout.root}\n"
         f"Contract rev: {task.contract_rev}\n\n"
         f"## Objective\n{task.objective}\n\n## Actions\n" + "\n".join(f"- {a}" for a in task.actions) +
+        review_round_block(task.job.review_round if task.job else None) +
         "\n\n## Expected artifacts (all of these; you may add more, never fewer)\n" + "\n".join(f"- {a}" for a in task.artifacts) +
         "\n\nFiles under `runs/` are this attempt's own working notes (handoff, logs, evidence): never list them in "
         "`artifacts` — they are dropped from the delivery. Cite their paths in `notes` instead.\n\n" +
@@ -309,6 +314,16 @@ def release_review_round_block(round_number: int) -> str:
     `## Round N` heading `prior_round_block` gives a delivery review, built from a bare round number because a
     release review has no single task's delivery digest to key off."""
     return f"\n\n## Round {round_number}\n{round_instruction(round_number)}\n"
+
+
+def review_round_block(review_round: int | None) -> str:
+    """`release_review_round_block`'s own text for a delivery task whose deliverable IS a review (`job.
+    review_round`, set by whoever queues that round) — the one caller above round 1 this function otherwise has
+    nowhere: a release review is a `delivery_brief()` packet (the role's own deliverable is the review document,
+    not a verdict on someone else's), so `prior_round_block`'s digest-keyed rounds never apply to it and it
+    would otherwise always read as round 1. `None` (an ordinary delivery, not a round of anything) emits
+    nothing."""
+    return release_review_round_block(review_round) if review_round is not None else ""
 
 
 def _text_or_none(layout: Layout, rel: str, cap: int) -> str | None:
