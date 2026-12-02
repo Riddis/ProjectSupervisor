@@ -480,6 +480,54 @@ def conditions_digest(conditions: dict) -> str:
     return hashlib.sha256(json.dumps(conditions, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
+# The three dispatch-time run-directory records a delivery is judged by (supervisor.loop, beside each other):
+# the pre-dispatch snapshot, the authority-surfaces baseline and the resolved conditions above. All three sit
+# inside the attempt's own run directory, which the attempt itself can write — so a digest of each, taken the
+# moment it was written and carried on the job's own record under state/ instead, is what lets verification
+# tell a record the worker edited (or deleted) from one that still reads exactly as dispatch left it.
+RECORD_DIGEST_FILES = ("before_manifest.json", "authority_before.json", "conditions.json")
+
+
+def file_digest(path) -> str | None:
+    """sha256 of `path`'s raw bytes, or `None` when it cannot be read (missing, or any other OSError) — the
+    one shape `record_digest_mismatches` needs to tell "still there, unchanged" from everything else."""
+    import hashlib
+    try:
+        with open(path, "rb") as stream:
+            return hashlib.sha256(stream.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def record_digests(run_dir) -> dict[str, str]:
+    """The digest block a dispatch writes onto the job's own record: one entry per file in
+    `RECORD_DIGEST_FILES` that exists right now under `run_dir` (every one of them, called immediately after
+    `supervisor.loop` writes all three) — never a partial entry for a file that failed to write, which would
+    read as "matches nothing" instead of "wasn't written"."""
+    from pathlib import Path
+    run_dir = Path(run_dir)
+    out = {}
+    for name in RECORD_DIGEST_FILES:
+        dg = file_digest(run_dir / name)
+        if dg is not None:
+            out[name] = dg
+    return out
+
+
+def record_digest_mismatches(run_dir, digests: dict[str, str]) -> list[str]:
+    """Which of `digests`' own files no longer match the digest recorded for them, as "`<file>`: missing" or
+    "`<file>`: changed since dispatch" — empty when `digests` is empty (nothing was owed: a non-writing job, or
+    one dispatched before this record existed) or every file it names still matches."""
+    from pathlib import Path
+    run_dir = Path(run_dir) if run_dir else None
+    out = []
+    for name, expected in (digests or {}).items():
+        actual = file_digest(run_dir / name) if run_dir else None
+        if actual != expected:
+            out.append(f"{name}: {'missing' if actual is None else 'changed since dispatch'}")
+    return out
+
+
 def conditions_or_fallback(layout: Layout, conditions: dict | None) -> tuple[dict, str]:
     """`conditions` as given, when it carries every key in CONDITIONS_KEYS (a dispatch-time record read from
     disk), else resolved_conditions(layout) read live right now — with a note the caller folds into its own

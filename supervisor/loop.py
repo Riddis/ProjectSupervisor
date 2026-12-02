@@ -37,6 +37,14 @@ EXIT_RELOAD = 3
 MAX_INGEST_ERRORS = 3    # a record whose own ingest() call raises the same exception this many times is failed
                          # outright (see Supervisor._ingest_failed) rather than replayed forever
 
+# The release that made every dispatch write a `record_digests` block on the job's own record (even empty, when
+# nothing was owed). The job record form at this head carries no framework-version field, so a record with no
+# block at all is bound by the one dating field every record already carries instead: `jobs.prepare`'s own
+# `created` dispatch timestamp (jobs.py, `now_iso()`). One dispatched before this date predates the field and
+# is read exactly as it always was, with a note, no migration owed; one dispatched at or after it with no block
+# is the shape a bypass would produce, and is refused — absence alone is never read as "this job predates it".
+RECORD_DIGESTS_SINCE = "2026-12-02T00:00:00+00:00"
+
 GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
                                 # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
                                 # and reports no such path at HEAD - the two must never be read alike (see there)
@@ -177,7 +185,13 @@ def worker_report(result, run_dir: str | None, limit: int = 2500, lane_adapter: 
             if tail:
                 parts.append(tail)
     text = "\n\n".join(p for p in parts if p)
-    return text if len(text) <= limit else text[:limit - 1] + "…"
+    if len(text) <= limit:
+        return text
+    # Cut, not dropped: a revision brief, diagnosis brief or owner item built from this string must still name
+    # where the rest of the report lives, or the next attempt (or the owner) has no way to read past the cut.
+    pointer = f" [full report: {Path(run_dir) / 'HANDOFF.md'}]" if run_dir else ""
+    head = max(0, limit - 1 - len(pointer))
+    return text[:head] + "…" + pointer
 
 
 def _handoff_reason(run_dir) -> str | None:
@@ -386,6 +400,12 @@ class Supervisor:
         # review, a verify, a diagnosis, a conversation) has none to give — those records stay exactly as narrow
         # as before this.
         job_extra = {**(extra or {}), "reason": reason} if reason else dict(extra or {})
+        # Present on every dispatch from here on, even empty, never omitted: a job that writes nothing (a
+        # review, a diagnosis, a conversation) or that fails before `gate.owned_for` is even asked has nothing
+        # to digest, but still carries the key, so a reader can tell "nothing was owed" from "this predates the
+        # field" (jobs.prepare's own `created` timestamp is what tells those two apart later, in verify_mod's
+        # own check, never the key's absence alone).
+        job_extra["record_digests"] = {}
         # prior_round/digest_diff are this dispatch's own audit output, written beside
         # the run below; review_text_snapshot is the one of the three a LATER round still needs, so it alone stays
         # on the durable job record.
@@ -439,6 +459,11 @@ class Supervisor:
             # this record at both points that judge the delivery later, never from config/routing.yaml as the
             # attempt leaves it.
             atomic_json(Path(spec["run_dir"]) / "conditions.json", verify_mod.resolved_conditions(self.layout))
+            # A digest of each of the three records just written, taken from the bytes on disk and carried on
+            # the job's own record under state/ rather than beside them in the run directory the attempt itself
+            # can write: the one thing an edited or deleted record cannot also forge, since the digest never
+            # sits where the edit happens. Always set, even empty, once this branch runs at all.
+            job_extra["record_digests"] = verify_mod.record_digests(spec["run_dir"])
         if extra and extra.get("review_frozen") is not None and spec.get("run_dir"):
             atomic_json(Path(spec["run_dir"]) / "frozen_inputs.json", extra["review_frozen"])   # audit trail
         if run_dir_payload.get("prior_round") is not None and spec.get("run_dir"):
@@ -735,15 +760,25 @@ class Supervisor:
             return rec
         if rec.get("deferred_until") and float(rec["deferred_until"]) > time.time():
             engine = getattr(ad, "engine", None)
+            hold_reason, hold_reset = None, None
             try:
                 if engine:
                     capacity.require(self.layout, engine)     # measured/owner state is authoritative over the hint
                 elif not (rec.get("deferred_lane") and ad.lane_ready(self.layout)):
-                    return rec                                # a timed wait, or the lane still unavailable
-            except CapacityDeferred:
-                return rec                                    # still gated: wait, costs nothing
-            except Exception:                                 # noqa: BLE001 - a broken readiness check means wait
-                return rec
+                    hold_reason = "a timed wait, or the lane still unavailable"
+            except CapacityDeferred as exc:
+                hold_reason, hold_reset = f"capacity: {exc}", exc.reset_epoch
+            except Exception as exc:                          # noqa: BLE001 - a broken readiness check means wait
+                hold_reason = f"a readiness check failed, treated as still waiting: {exc}"
+            if hold_reason is not None:
+                # One event per hold, not one per turn: logged only the first turn this exact reason appears,
+                # same dedup the gate's own hold (below) already uses - a 29-minute wait on this branch used to
+                # leave the log with nothing to show for it at all.
+                if rec.get("held") != hold_reason:
+                    tasks_mod.log(self.layout, "launch_held", "loop", task=rec["task_id"], attempt=rec["attempt_id"],
+                                  reason=hold_reason)
+                return jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=hold_reason,
+                                          held_reset_epoch=hold_reset)
             jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", deferred_until=0, deferred_lane=None)
         # The one gate: decision, capacity, limits and ownership — for every launch path alike. A refused
         # record stays PREPARED and is retried by reconcile() each iteration; the reason is recorded once per change.
@@ -868,6 +903,31 @@ class Supervisor:
             return read_json(p)
         except (OSError, ValueError):
             return None
+
+    def _record_digest_problem(self, rec: dict) -> str | None:
+        """None when this attempt's three dispatch-time run-directory records still match the digest
+        `record_digests` took of them at dispatch, or when this record is bound to carry none. Otherwise the
+        one mismatch found, naming the record and what is wrong with it, for the caller to fold into a refusal
+        before `verify_mod.verify` ever reads the (possibly forged) record itself.
+
+        `record_digests` missing from the job record entirely (not merely empty) is read as "nothing was owed"
+        only when none of `RECORD_DIGEST_FILES` exists under this run directory either — a job kind that never
+        wrote any of them (review, diagnosis, a pre-attempt-model record), never the live risk this check
+        exists for. One that DOES hold at least one of the three, with no digest block to check it against, is
+        bound by `jobs.prepare`'s own `created` dispatch timestamp (the job record form at this head carries no
+        framework-version field): before `RECORD_DIGESTS_SINCE` it predates the field and is read exactly as it
+        always was, no migration owed before the loop may start; at or after it, the absence is itself the
+        shape a bypass would produce, and is refused."""
+        run_dir = (rec.get("spec") or {}).get("run_dir")
+        digests = rec.get("record_digests")
+        if digests is None:
+            has_records = run_dir and any((Path(run_dir) / name).exists() for name in verify_mod.RECORD_DIGEST_FILES)
+            if not has_records or _epoch(rec.get("created") or "") < _epoch(RECORD_DIGESTS_SINCE):
+                return None
+            return ("this attempt's own job record carries no record_digests block for the run-directory "
+                    "records it does hold, and was created at or after the release that always writes one")
+        mismatches = verify_mod.record_digest_mismatches(run_dir, digests)
+        return mismatches[0] if mismatches else None
 
     def _revert_residue(self, task_id: str, residue: dict[str, dict], run_dir: str | None) -> None:
         """Restore the unowned paths a rejected attempt changed, now, before the retry's
@@ -1282,20 +1342,31 @@ class Supervisor:
                 # their artifacts.
                 model_lane = rec["adapter"] in gate.MODEL_LANES
                 tracked = verify_mod.as_job(self.layout) and "process" in REGISTRY
-                outcome = verify_mod.verify(self.layout, task, files, (result.raw or {}).get("tests") or [],
-                                            self._before_manifest(rec),
-                                            require_tests=task.requires_commands(model_lane),
-                                            ignore=self._concurrent_owned(rec),
-                                            checks=[c.model_dump() for c in task.checks], run_commands=not tracked,
-                                            conditions=self._resolved_conditions(rec))
-                authority_before = self._authority_before(rec)
-                if outcome.ok and authority_before:
-                    surface_violations = verify_mod.authority_surface_violations(
-                        self.layout, authority_before.get("snapshot") or {}, authority_before.get("since_offset") or 0)
-                    if surface_violations:
-                        outcome = verify_mod.Outcome(
-                            False, "an authority surface changed during the attempt with nothing in the command "
-                                  "queue's own record explaining it: " + ", ".join(surface_violations))
+                digest_problem = self._record_digest_problem(rec)
+                if digest_problem:
+                    # Refused here, before the (possibly forged) record is ever read for real: a record this
+                    # attempt could itself write is never trusted once it disagrees with the digest taken of
+                    # it at dispatch. The owner re-dispatches the attempt; a planner that sees this repeat
+                    # across attempts should treat the task as needing a fresh run directory, not a retry.
+                    outcome = verify_mod.Outcome(
+                        False, "a dispatch-time run-directory record no longer matches what was recorded at "
+                              f"dispatch ({digest_problem}); re-dispatch this attempt rather than trust a "
+                              "record the attempt itself could write")
+                else:
+                    outcome = verify_mod.verify(self.layout, task, files, (result.raw or {}).get("tests") or [],
+                                                self._before_manifest(rec),
+                                                require_tests=task.requires_commands(model_lane),
+                                                ignore=self._concurrent_owned(rec),
+                                                checks=[c.model_dump() for c in task.checks], run_commands=not tracked,
+                                                conditions=self._resolved_conditions(rec))
+                    authority_before = self._authority_before(rec)
+                    if outcome.ok and authority_before:
+                        surface_violations = verify_mod.authority_surface_violations(
+                            self.layout, authority_before.get("snapshot") or {}, authority_before.get("since_offset") or 0)
+                        if surface_violations:
+                            outcome = verify_mod.Outcome(
+                                False, "an authority surface changed during the attempt with nothing in the "
+                                      "command queue's own record explaining it: " + ", ".join(surface_violations))
                 if outcome.ok and outcome.report.get("pending_commands"):
                     # the file checks passed now; the commands run in a tracked process job so the loop stays
                     # responsive and PAUSE/DRAIN/STOP apply while tests run. Verification is recorded when it returns.
