@@ -93,13 +93,13 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   missing or unreadable record falls back to the live configuration and says so in the outcome's own detail
   rather than passing silently on the delivery's own terms; the record's own digest is carried on the
   verification record and into the tracked job's input, so a reader can see which conditions a round was
-  actually judged by. Independently, a contract's `owned_paths`/`artifacts` entry under the secrets folder,
-  under version control, or under the store outside a decision record or a seed file at the store root is now
-  refused outright, at both the direct creation path and a seed import, naming the folder and the rule — no
-  contract here has ever declared one; declaring the configuration folder, the run folder, the whole root (`.`)
-  or a bare wildcard (`*`) stays legal but now warns exactly once, naming the entry, in both the creation path's
-  own warnings and the store-wide reader, and stays merely warned, never refused, on a plan's own create/patch
-  route too.
+  actually judged by. Independently, a contract may not own `secrets/`, `.git` at any depth, or `state/`
+  outside a decision record and a seed at the store root, and the refusal reads the path the way the platform
+  does: a leading `./` and a differing case name the same folder. Checked at both the direct creation path and
+  a seed import, naming the folder and the rule — no contract here has ever declared one; declaring the
+  configuration folder, the run folder, the whole root (`.`) or a bare wildcard (`*`) stays legal but now warns
+  exactly once, naming the entry, in both the creation path's own warnings and the store-wide reader, and stays
+  merely warned, never refused, on a plan's own create/patch route too.
 
 ## 2.11.0 — 2026-12-01
 
