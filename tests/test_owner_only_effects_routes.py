@@ -9,9 +9,11 @@ of these refusals sees. No test below claims otherwise, and none asserts that a 
 only that a command tagged as one is refused."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
-from supervisor import commands, inbox as inbox_mod, tasks as tasks_mod
+from supervisor import commands, inbox as inbox_mod, plans as plans_mod, tasks as tasks_mod
 from supervisor.cli import app
 from tests.conftest import make_task
 
@@ -22,6 +24,24 @@ OWNER_ONLY_OPS = ["apply_plan", "cancel_plan", "cancel_task", "hold", "release_h
 def _op_for(name: str) -> dict:
     key = "plan" if name in ("apply_plan", "cancel_plan") else "task"
     return {"op": name, key: "T1" if key == "task" else "ghost-plan"}
+
+
+def _owner_class_plan(layout):
+    """An `apply_plan` choice whose own class is `owner` (a `create_task` with `cost_category: paid`) --
+    the shape `inbox.answer()` resolves a bare `APPLY_PLAN` keyword against, same as `choice: apply_plan`
+    (`inbox.py:234-236`)."""
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
+    doc = {"plan_schema": 1, "id": "T1.d1", "subject": {"task": "T1"}, "reason": "repair",
+          "expected_rev": {"T1": tasks_mod.load(layout, "T1").rev},
+          "operations": [{"op": "create_task", "task": {"id": "T2", "title": "T2", "objective": "o",
+                                                         "owner_role": "engineer", "cost_category": "paid",
+                                                         "owned_paths": ["x"]}},
+                         {"op": "resume", "task": "T1", "as": "ready"}]}
+    plans_mod.propose(layout, doc, by="senior_pm", proposer_role="senior_pm")
+    plans_mod.resume_plans(layout)
+    p = plans_mod.load_plan(layout, doc["id"])
+    assert p["status"] == "awaiting_approval" and p["owner_item"]
+    return doc["id"], inbox_mod.load(layout, p["owner_item"])
 
 
 # ------------------------------------------------------------------ the route rule (decision 2a): job-tagged
@@ -79,6 +99,54 @@ def test_inbox_answer_with_a_typed_choice_is_refused_from_a_job_route(layout):
     assert "route rule" in outcome["error"] and "T1.a1" in outcome["error"]
     assert inbox_mod.load(layout, item["id"])["status"] == "open"
     assert not tasks_mod.load(layout, "T1").held
+
+
+def test_inbox_answer_naming_a_choice_by_its_own_keyword_is_refused_from_a_job_route(layout):
+    """`inbox.answer()` maps a bare keyword equal to a choice id onto that same choice (`inbox.py:234-236`): a
+    job-tagged `response: 'APPLY_PLAN'` with the item's own `choices_digest` and no `choice` key names the
+    identical typed choice as `choice: apply_plan`, and the route rule must see it the same way, for an
+    owner-class plan item and for a diagnosis-shaped decision item."""
+    pid, item = _owner_class_plan(layout)
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "APPLY_PLAN",
+                                             "choices_digest": item["choices_digest"]}, actor="owner", job_id="T1.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "T1.a1" in outcome["error"]
+    after = plans_mod.load_plan(layout, pid)
+    assert after["status"] == "awaiting_approval"
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert inbox_mod.load(layout, item["id"])["status"] == "open"
+
+    make_task(layout, "T3", status="BLOCKED")
+    decision = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T3",
+                                choices=[{"id": "hold", "effect": {"op": "hold", "task": "T3"}}])
+    commands.submit(layout, "inbox.answer", {"item_id": decision["id"], "response": "HOLD",
+                                             "choices_digest": decision["choices_digest"]},
+                    actor="owner", job_id="T3.a1")
+    [outcome2] = commands.apply_all(layout)
+    assert outcome2["ok"] is False
+    assert "route rule" in outcome2["error"] and "T3.a1" in outcome2["error"]
+    assert inbox_mod.load(layout, decision["id"])["status"] == "open"
+    assert not tasks_mod.load(layout, "T3").held
+
+
+def test_inbox_answer_naming_a_choice_by_keyword_through_supervisor_cmd_is_refused_from_a_job_route(layout, monkeypatch):
+    """The same keyword spelling, queued the way a process job's own argv actually invokes it: `supervisor cmd
+    inbox.answer --payload ...` with `SUPERVISOR_ATTEMPT` set tags the command as that job's own before the
+    route rule ever sees it (`cli.py:740`'s own default actor, `owner`, is not a human typing it)."""
+    from typer.testing import CliRunner
+    pid, item = _owner_class_plan(layout)
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "T1.a1")
+    r = CliRunner().invoke(app, ["cmd", "inbox.answer", "--payload",
+                                json.dumps({"item_id": item["id"], "response": "APPLY_PLAN",
+                                           "choices_digest": item["choices_digest"]})])
+    out = json.loads(r.output)
+    assert out["ok"] is False
+    assert "route rule" in out["error"] and "T1.a1" in out["error"]
+    after = plans_mod.load_plan(layout, pid)
+    assert after["status"] == "awaiting_approval"
+    assert not (layout.tasks / "T2.yaml").exists()
+    assert inbox_mod.load(layout, item["id"])["status"] == "open"
 
 
 def test_inbox_answer_of_an_approval_item_is_refused_from_a_job_route(layout):
