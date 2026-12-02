@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 import pytest
+import yaml
 
 from supervisor import commands, inbox as inbox_mod, plans as plans_mod, tasks as tasks_mod
 from supervisor.cli import app
@@ -85,6 +86,38 @@ def test_the_same_four_kinds_still_work_applied_interactively(layout, kind, payl
     commands.submit(layout, kind, payload, actor="owner", job_id=None)
     [outcome] = commands.apply_all(layout)
     assert outcome["ok"] is True, outcome.get("error")
+    assert list(layout.issues.glob("I-*.yaml")) == []
+
+
+# ------------------------------------------------------------------ a job-tagged task.set_status carrying `force`:
+# not one of the four kinds above, but the same reason the route rule refuses them applies verbatim -- nothing in
+# the framework needs a forced status from a job, and the actor a job-tagged command claims (the default or an
+# explicit role) satisfies `set_status(force=True)`'s own identity check the same way an owner actor would, which
+# is exactly the accidental route the rule exists to close
+
+
+@pytest.mark.parametrize("actor", ["owner", "engineer"])
+def test_a_job_tagged_set_status_with_force_is_refused_from_a_job_route_naming_it_and_open_one_issue(layout, actor):
+    make_task(layout, "T5", status="IN_PROGRESS")
+    before = tasks_mod.load(layout, "T5").model_dump()
+    commands.submit(layout, "task.set_status", {"task_id": "T5", "status": "COMPLETE", "force": True,
+                                                "note": "ship it"}, actor=actor, job_id="T5.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "T5.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    after = tasks_mod.load(layout, "T5").model_dump()
+    assert after == before and after["forced"] is None
+    issues = list(layout.issues.glob("I-*.yaml"))
+    assert len(issues) == 1
+    assert "task.set_status" in issues[0].read_text(encoding="utf-8")
+
+
+def test_a_job_tagged_set_status_without_force_is_still_accepted(layout):
+    make_task(layout, "T6", status="NOT_STARTED")
+    commands.submit(layout, "task.set_status", {"task_id": "T6", "status": "IN_PROGRESS"}, actor="owner", job_id="T6.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert tasks_mod.load(layout, "T6").status.value == "IN_PROGRESS"
     assert list(layout.issues.glob("I-*.yaml")) == []
 
 
@@ -354,3 +387,35 @@ def test_verification_review_delivery_and_approval_records_carry_route_and_actor
     t = tasks_mod.load(layout, "T")
     [approval] = t.delivery.approvals
     assert approval.route == "interactive" and approval.actor_class == "owner"
+
+
+# ------------------------------------------------------------------ control: this project's own handover shape
+# (gate.set / gate.ack / task.import), none of which is a kind the new refusal above touches, keeps working
+
+
+def test_the_handover_shape_still_queues_gate_set_gate_ack_and_task_import_cleanly(layout, monkeypatch):
+    """A tool outside this worktree queues `gate.set` job-tagged as `handover`, acks it interactively as
+    `owner-ui`, and queues `task.import` with no job tag of its own while a loop holds the lock, applying it on
+    the loop's own next turn. None of these three kinds gained a refusal here."""
+    from supervisor import testing, verify as verify_mod
+    (layout.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
+        {"id": "N1", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer",
+         "artifacts": ["n.txt"], "owned_paths": ["n.txt"], "cost_category": "claude"}]}), encoding="utf-8")
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "H.a1")
+    since = verify_mod.log_offset(layout)
+    before = verify_mod.authority_surfaces_snapshot(layout)
+    commands.submit(layout, "gate.set", {"gate_id": "G0", "status": "PASSED", "evidence": []}, actor="handover",
+                    job_id="H.a1")
+    [o1] = commands.apply_all(layout)
+    assert o1["ok"] is True, o1.get("error")
+    commands.submit(layout, "gate.ack", {"gate_id": "G0"}, actor="owner-ui", job_id=None)
+    [o2] = commands.apply_all(layout)
+    assert o2["ok"] is True, o2.get("error")
+    with testing.loop_lock(layout):
+        s = commands.submit_or_apply(layout, "task.import",
+                                     {"seed": "state/tasks_seed.yaml", "update_contracts": []}, "handover")
+    assert s.get("queued")
+    [o3] = commands.apply_all(layout)
+    assert o3["ok"] is True, o3.get("error")
+    assert (layout.tasks / "N1.yaml").exists()
+    assert verify_mod.authority_surface_violations(layout, before, since) == []

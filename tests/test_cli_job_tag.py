@@ -82,3 +82,59 @@ def test_the_same_verbs_stay_interactive_with_no_job_id_and_open_nothing(layout,
 
     assert list(layout.issues.glob("I-*.yaml")) == []
     assert commands.outcome_for_job(layout, "A.a1") is None
+
+
+# ------------------------------------------------------------------ the CLI spelling of a job-tagged
+# task.set_status that carries force: refused by the route rule like task.deliver/task.approve above, whether the
+# command claims the CLI's own default actor (the reviewer's own route) or an explicit, non-owner role
+
+
+def test_cmd_verbs_default_actor_is_enough_for_a_job_tagged_forced_set_status_and_is_still_refused(layout, monkeypatch):
+    """`supervisor cmd` defaults `--actor owner` (cli.py:740) with no flag at all: a job-tagged `task.set_status`
+    carrying `force` would have satisfied `set_status()`'s own identity check this way and reached COMPLETE with
+    nothing delivered. The route rule now refuses the kind outright, before that check is ever reached."""
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "A.a1")
+    make_task(layout, "A")
+    runner = CliRunner()
+    with FileLock(layout.lock, owner="supervisor"):
+        r = runner.invoke(app, ["cmd", "task.set_status", "--payload",
+                                json.dumps({"task_id": "A", "status": "COMPLETE", "force": True, "note": "ship it"})])
+        assert r.exit_code == 0, r.output
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "A.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    t = tasks.load(layout, "A")
+    assert t.status.value == "NOT_STARTED" and t.forced is None
+    assert len(list(layout.issues.glob("I-*.yaml"))) == 1
+
+
+def test_task_set_status_cli_verb_job_tagged_with_force_is_refused_for_an_explicit_role_actor_too(layout, monkeypatch):
+    """The refusal does not depend on which actor a job-tagged command claims: an explicit, non-owner role fails
+    the same way (the route rule reads the kind and the job tag, never the actor, before any handler runs)."""
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "A.a1")
+    make_task(layout, "A")
+    runner = CliRunner()
+    with FileLock(layout.lock, owner="supervisor"):
+        r = runner.invoke(app, ["task", "set-status", "A", "COMPLETE", "--note", "ship it",
+                                "--actor", "engineer", "--force"])
+        assert r.exit_code == 0, r.output
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is False
+    assert "route rule" in outcome["error"] and "A.a1" in outcome["error"] and "task.set_status" in outcome["error"]
+    t = tasks.load(layout, "A")
+    assert t.status.value == "NOT_STARTED" and t.forced is None
+    assert len(list(layout.issues.glob("I-*.yaml"))) == 1
+
+
+def test_an_interactive_force_with_no_job_markers_still_works_and_records_the_owner(layout, monkeypatch):
+    """Control: an interactive `--force` (no `SUPERVISOR_ATTEMPT`, no job tag) is untouched by the new refusal --
+    it never reaches the route rule, which only ever looks at a command tagged as a job's own."""
+    monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
+    make_task(layout, "A")
+    runner = CliRunner()
+    r = runner.invoke(app, ["task", "set-status", "A", "COMPLETE", "--note", "ship it", "--actor", "owner", "--force"])
+    assert r.exit_code == 0, r.output
+    t = tasks.load(layout, "A")
+    assert t.status.value == "COMPLETE"
+    assert t.forced["by"] == "owner" and t.forced["note"] == "ship it"
+    assert list(layout.issues.glob("I-*.yaml")) == []
