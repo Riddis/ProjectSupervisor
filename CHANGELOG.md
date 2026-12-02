@@ -87,10 +87,12 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 - **Fixed: a delivery that owns `config/routing.yaml` could widen what counts as proof it worked after the
   work was dispatched, and a contract could declare a write scope that is never a deliverable or is invisible
   to verification.** The allow-listed test commands, the three limits (`per_command_timeout_s`, `budget_s`,
-  `max_commands`), the environment base names and the declared-environment triple are now resolved once, at
-  dispatch, beside the attempt's own baseline manifest — both the loop's own inline read and the tracked verify
-  job's own later, separate read judge the delivery from that stored record, never from the live file, and a
-  missing or unreadable record falls back to the live configuration and says so in the outcome's own detail
+  `max_commands`), the environment base names, the declared-environment triple and the post-command write
+  scan's own permitted-write globs are now resolved once, at dispatch, beside the attempt's own baseline
+  manifest — both the loop's own inline read and the tracked verify job's own later, separate read judge the
+  delivery, and what its own declared commands were permitted to overwrite, from that stored record, never from
+  the live file, and a missing or unreadable record, or one written before this release that carries the first
+  four values but not the fifth, falls back to the live configuration and says so in the outcome's own detail
   rather than passing silently on the delivery's own terms; the record's own digest is carried on the
   verification record and into the tracked job's input, so a reader can see which conditions a round was
   actually judged by. Independently, a contract may not own the project's own `secrets/`, `.git` or `state/`
