@@ -452,12 +452,14 @@ def allowed_test_commands(layout: Layout) -> list[str]:
     return list(ALLOWED_TEST_COMMANDS)
 
 
-# The four values a dispatched attempt is promised it will be judged by: the allow-listed commands, the three
-# limits, the declared environment's own base names, and the pinned (interpreter, cwd, PATH) triple. A project
-# whose own contract legitimately owns config/routing.yaml can widen or narrow any of these while an attempt is
-# in flight; resolved_conditions() is what a dispatch freezes, once, so neither read point that judges the
-# attempt later decides from whatever the file holds by the time it is asked.
-CONDITIONS_KEYS = ("allowed_test_commands", "limits", "env_base_names", "declared_environment")
+# The five values a dispatched attempt is promised it will be judged by: the allow-listed commands, the three
+# limits, the declared environment's own base names, the pinned (interpreter, cwd, PATH) triple, and the
+# post-command write scan's own permitted-write globs. A project whose own contract legitimately owns
+# config/routing.yaml can widen or narrow any of these while an attempt is in flight; resolved_conditions() is
+# what a dispatch freezes, once, so neither read point that judges the attempt later decides from whatever the
+# file holds by the time it is asked.
+CONDITIONS_KEYS = ("allowed_test_commands", "limits", "env_base_names", "declared_environment",
+                   "permitted_command_writes")
 
 
 def resolved_conditions(layout: Layout) -> dict:
@@ -466,7 +468,8 @@ def resolved_conditions(layout: Layout) -> dict:
     own fallback call to judge a delivery with no recorded conditions."""
     from . import envconfig
     return {"allowed_test_commands": allowed_test_commands(layout), "limits": limits(layout),
-           "env_base_names": list(envconfig.base_names(layout)), "declared_environment": declared_environment(layout)}
+           "env_base_names": list(envconfig.base_names(layout)), "declared_environment": declared_environment(layout),
+           "permitted_command_writes": permitted_command_writes(layout)}
 
 
 def conditions_digest(conditions: dict) -> str:
@@ -563,7 +566,7 @@ def _excused_roots(layout: Layout, task_id: str, started: str, carried: tuple[st
     return tuple(sorted(roots))
 
 
-def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict],
+def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict], permitted: list[str],
                         ignore: tuple[str, ...] = (), task_id: str = "", started: str = "") -> Outcome:
     """The post-command scan, shared by the inline path (verify(), below) and the tracked verify job
     (supervisor.verify_job): a third repo_manifest, taken now that every declared command in `to_run` has had
@@ -573,6 +576,11 @@ def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_
     (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue; an addition is
     only ever added to its report.
 
+    `permitted` is the dispatch-time `permitted_command_writes` list (part of the conditions record both
+    callers already resolved via `conditions_or_fallback`), never read fresh from config/routing.yaml here -
+    the live file may have widened since dispatch, and this scan must judge the attempt by what it was promised,
+    the same way the allow-listed commands and the three limits already do.
+
     Whose write it is, is decided with both of the pre-command scan's own exemptions, at this end of the window
     rather than the other: `task_id`/`started` re-enumerate the concurrently owned roots (`_excused_roots`,
     unioned with `ignore`), and the own-writes ledger is read fresh here, from the file under `layout.runtime`,
@@ -581,7 +589,7 @@ def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_
         post = repo_manifest(layout.root, exclude_files=excluded_files(layout))
     except OSError as exc:
         return Outcome(False, f"post-command snapshot failed: {exc}")
-    additions, refused = command_write_violations(before_repo, post, permitted_command_writes(layout),
+    additions, refused = command_write_violations(before_repo, post, permitted,
                                                   ignore=_excused_roots(layout, task_id, started, ignore),
                                                   root=layout.root, own=own_transitions(layout))
     if refused:
@@ -1269,7 +1277,8 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
         outcome = commands_outcome(ok, results, fixed, bool(checks), environment=cond["declared_environment"],
                                    conditions_digest=conditions_digest(cond), fallback_note=fallback_note)
         if before:
-            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run, ignore,
+            outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run,
+                                          cond["permitted_command_writes"], ignore,
                                           task_id=task.id, started=window_open)
         return outcome
     return Outcome(True, "artifacts present" if files else "no artifacts declared")

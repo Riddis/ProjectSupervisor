@@ -43,6 +43,39 @@ def _widen_live_permitted_writes(layout, globs):
         encoding="utf-8")
 
 
+def test_a_record_that_predates_the_key_falls_back_to_the_live_configuration_and_says_so(layout):
+    """A conditions record written before this key existed carries the other four keys but not this one —
+    `conditions_or_fallback` must treat it as missing rather than silently use its own four values alongside a
+    live read of the fifth, so the record keeps saying when it fell back, on both routes."""
+    task, before, cond, declared, files = _project(layout)
+    old_record = {k: v for k, v in cond.items() if k != "permitted_command_writes"}   # a record from before this key
+    _widen_live_permitted_writes(layout, ["tracked.txt"])
+    before2 = verify.snapshot(layout, task)
+
+    outcome = verify.verify(layout, task, files, declared_tests=declared, before=before2, require_tests=True,
+                            conditions=old_record)
+    assert outcome.ok is True, outcome.detail
+    assert "verification fell back to the current configuration" in outcome.detail
+
+    (layout.root / "tracked.txt").write_text("old\n", encoding="utf-8")
+    before3 = verify.snapshot(layout, task)
+    pending = verify.verify(layout, task, files, declared_tests=declared, before=before3, require_tests=True,
+                            run_commands=False, conditions=old_record)
+    spec_path = layout.runs / "verify_input_fallback.json"
+    spec_path.parent.mkdir(parents=True, exist_ok=True)
+    spec_path.write_text(json.dumps({
+        "root": str(layout.root), "task_id": task.id, "digest": "d", "roots": [],
+        "commands": pending.report["pending_commands"], "fixed": pending.report.get("fixed") or [],
+        "command_write_before": pending.report.get("command_write_before"),
+        "command_write_ignore": pending.report.get("command_write_ignore") or [],
+        "command_write_started": pending.report.get("command_write_started") or "",
+        "conditions": pending.report.get("conditions"),
+    }), encoding="utf-8")
+    result = verify_job.run(spec_path)
+    assert result["verification"]["ok"] is True, result["verification"]["detail"]
+    assert "verification fell back to the current configuration" in result["verification"]["detail"]
+
+
 def test_permitted_command_writes_is_part_of_the_dispatch_time_record(layout):
     layout.config.mkdir(parents=True, exist_ok=True)
     cond = verify.resolved_conditions(layout)
