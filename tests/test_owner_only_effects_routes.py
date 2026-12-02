@@ -400,7 +400,7 @@ def test_the_handover_shape_still_queues_gate_set_gate_ack_and_task_import_clean
     the loop's own next turn. None of these three kinds gained a refusal here."""
     from supervisor import testing, verify as verify_mod
     (layout.state / "tasks_seed.yaml").write_text(yaml.safe_dump({"tasks": [
-        {"id": "N1", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer",
+        {"id": "T2", "phase": 0, "title": "n", "objective": "o", "owner_role": "engineer",
          "artifacts": ["n.txt"], "owned_paths": ["n.txt"], "cost_category": "claude"}]}), encoding="utf-8")
     monkeypatch.setenv("SUPERVISOR_ATTEMPT", "H.a1")
     since = verify_mod.log_offset(layout)
@@ -418,5 +418,5 @@ def test_the_handover_shape_still_queues_gate_set_gate_ack_and_task_import_clean
     assert s.get("queued")
     [o3] = commands.apply_all(layout)
     assert o3["ok"] is True, o3.get("error")
-    assert (layout.tasks / "N1.yaml").exists()
+    assert (layout.tasks / "T2.yaml").exists()
     assert verify_mod.authority_surface_violations(layout, before, since) == []

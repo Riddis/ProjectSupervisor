@@ -224,8 +224,8 @@ def test_the_loops_and_tests_own_in_process_inbox_answer_call_still_works(layout
 
 
 def test_the_four_interactive_cli_verbs_still_reach_complete_with_no_job_markers(layout, monkeypatch):
-    """Control: round 1's own guarantee for `task deliver`/`verify`/`review`/`approve` by hand, with no job
-    markers, is untouched by this row -- none of those four verbs was changed here."""
+    """Control: `task deliver`/`verify`/`review`/`approve` run by hand, with no job markers, still reach
+    COMPLETE as an interactive owner -- none of those four verbs is changed by this file's own fix."""
     monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
     make_task(layout, "A", status="IN_PROGRESS", reviewer=["code_review"], human="required", owned_paths=["x"])
     (layout.root / "x").write_text("built\n", encoding="utf-8")
