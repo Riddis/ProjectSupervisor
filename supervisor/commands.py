@@ -645,6 +645,25 @@ class RouteRefusal(ValueError):
     pass
 
 
+def _names_a_carried_choice_by_keyword(item: dict, response: str) -> bool:
+    """Mirrors `inbox.answer()`'s own resolution of a bare keyword (`inbox.py:268-276`), read-only and unchanged
+    there: a response that is nothing but one of the item's own derived keywords -- upper-cased, with no other
+    word before or after it -- names the same choice as the `choice` key would. Prose that merely begins with such
+    a keyword is not this; neither is a keyword the item's own choices do not carry."""
+    response = (response or "").strip()
+    if not response:
+        return False
+    token = response.split(None, 1)[0].upper()
+    if response.upper() != token:
+        return False
+    stored = item.get("allowed_responses")
+    allowed = inbox_mod.DEFAULT_RESPONSES if stored is None else stored
+    if token not in {str(a).upper() for a in allowed}:
+        return False
+    carried = [str(c.get("id")) for c in (item.get("choices") or []) if isinstance(c, dict)]
+    return any(c.upper() == token for c in carried)
+
+
 def _route_rule_refusal(layout: Layout, kind: str, payload: dict, submitted_by: dict) -> str | None:
     """None when this command's own route is allowed; otherwise a message naming the rule, the route it saw and
     where the owner does the thing instead."""
@@ -655,9 +674,6 @@ def _route_rule_refusal(layout: Layout, kind: str, payload: dict, submitted_by: 
         return (f"the route rule refuses {kind!r} from a job's own command (submitting attempt {job_id}); "
                 f"the owner runs it interactively instead -- by hand on the CLI, or from the Control Center")
     if kind == "inbox.answer":
-        if payload.get("choice"):
-            return (f"the route rule refuses a typed choice answered from a job's own command (submitting "
-                    f"attempt {job_id}); the owner answers it interactively instead")
         item_id = payload.get("item_id")
         item = None
         if item_id:
@@ -665,6 +681,10 @@ def _route_rule_refusal(layout: Layout, kind: str, payload: dict, submitted_by: 
                 item = inbox_mod.load(layout, item_id)
             except inbox_mod.InboxError:
                 item = None
+        if payload.get("choice") or (item is not None
+                                     and _names_a_carried_choice_by_keyword(item, payload.get("response") or "")):
+            return (f"the route rule refuses a typed choice answered from a job's own command (submitting "
+                    f"attempt {job_id}); the owner answers it interactively instead")
         if item is not None and item.get("kind") == inbox_mod.APPROVAL_KIND:
             return (f"the route rule refuses an answer to an approval item from a job's own command (submitting "
                     f"attempt {job_id}); the owner answers it interactively instead")

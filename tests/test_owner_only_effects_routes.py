@@ -165,6 +165,52 @@ def test_inbox_answer_of_an_approval_item_is_refused_from_a_job_route(layout):
     assert tasks_mod.load(layout, "T").delivery.approvals == []
 
 
+# ------------------------------------------------------------------ controls: the widened keyword check must not
+# refuse a route the route rule has never touched
+
+
+def test_an_item_whose_choices_do_not_carry_the_answered_keyword_is_still_the_plain_answer(layout):
+    """A keyword that is not one of this item's own derived ids is not a choice this item carries, whatever the
+    item offers elsewhere: the plain-answer path the keyword resolution must not widen."""
+    make_task(layout, "T1", status="BLOCKED")
+    item = inbox_mod.create(layout, for_role="owner", subject="s", summary="body", task_id="T1",
+                            choices=[{"id": "hold", "effect": {"op": "hold", "task": "T1"}}])
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "CANCEL"},
+                    actor="owner", job_id="T1.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert inbox_mod.load(layout, item["id"])["status"] == "answered"
+    assert not tasks_mod.load(layout, "T1").held
+
+
+def test_ok_on_a_task_bound_question_still_leaves_the_task_in_progress(layout):
+    make_task(layout, "T", status="IN_PROGRESS", human="required", owned_paths=["x"])
+    item = inbox_mod.create(layout, for_role="engineer", subject="q", summary="q", kind="question",
+                            from_="loop", task_id="T")
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "OK"},
+                    actor="engineer", job_id="T.a1")
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    assert tasks_mod.load(layout, "T").status.value == "IN_PROGRESS"
+
+
+def test_an_interactive_approval_answer_with_no_job_marker_still_completes_as_the_owner(layout):
+    _delivered_task(layout)
+    tasks_mod.record_verification(layout, "T", DIGEST, ok=True)
+    tasks_mod.advance(layout, "T")
+    item = inbox_mod.create(layout, for_role="owner", subject="Approve delivery: T", summary="needs approval",
+                            kind=inbox_mod.APPROVAL_KIND, allowed_responses=inbox_mod.APPROVAL_RESPONSES,
+                            from_="loop", task_id="T", approval_digest=DIGEST)
+    commands.submit(layout, "inbox.answer", {"item_id": item["id"], "response": "ACCEPT"},
+                    actor="owner", job_id=None)
+    [outcome] = commands.apply_all(layout)
+    assert outcome["ok"] is True, outcome.get("error")
+    t = tasks_mod.load(layout, "T")
+    assert t.status.value == "COMPLETE"
+    [approval] = t.delivery.approvals
+    assert approval.actor_class == "owner"
+
+
 def test_a_jobs_free_text_answer_to_a_plain_question_is_still_allowed(layout):
     """An agent answering a question put to its own role is not an owner effect, and the route rule does not
     touch it -- only a typed choice or an approval-kind item does."""
