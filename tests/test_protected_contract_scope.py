@@ -96,18 +96,23 @@ def test_seed_import_refuses_a_store_path_outside_the_one_shape(tmp_path, bad):
 
 # ------------------------------------------------------------------ the store's two legitimate shapes import clean
 
-def test_create_accepts_a_decision_record_and_a_root_seed_file(tmp_path):
+ROOT_SEEDS = ["state/phase6_seed.yaml", "state/tasks_seed.yaml"]
+
+
+@pytest.mark.parametrize("seed", ROOT_SEEDS)
+def test_create_accepts_a_decision_record_and_a_root_seed_file(tmp_path, seed):
     lay = project(tmp_path)
-    out = tasks.create(lay, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"],
-                                     artifacts=["state/decisions/D-900-example.md", "state/a_seed.yaml"]),
+    out = tasks.create(lay, contract("T1", owned_paths=["state/decisions/D-900-example.md", seed],
+                                     artifacts=["state/decisions/D-900-example.md", seed]),
                        actor="owner")
     assert out["id"] == "T1"
     assert "warnings" not in out
 
 
-def test_seed_import_accepts_a_decision_record_and_a_root_seed_file(tmp_path):
-    lay = project(tmp_path, contract("T1", owned_paths=["state/decisions/D-900-example.md", "state/a_seed.yaml"],
-                                     artifacts=["state/decisions/D-900-example.md", "state/a_seed.yaml"]))
+@pytest.mark.parametrize("seed", ROOT_SEEDS)
+def test_seed_import_accepts_a_decision_record_and_a_root_seed_file(tmp_path, seed):
+    lay = project(tmp_path, contract("T1", owned_paths=["state/decisions/D-900-example.md", seed],
+                                     artifacts=["state/decisions/D-900-example.md", seed]))
     out = tasks.import_seed(lay, lay.state / "tasks_seed.yaml", actor="owner")
     assert out["created"] == ["T1"]
     assert "warnings" not in out
@@ -151,8 +156,8 @@ def test_create_accepts_a_first_segment_that_only_begins_with_a_refused_name(tmp
 # ------------------------------------------------------------------ lookalike spellings of the three refused
 # folders that this platform (Windows, case-insensitive paths) reads as the same folder: a leading `./` and a
 # differing case must be refused exactly as the plain spelling is, at both read points and on each of the three
-# routes row 9 covers -- a direct create, a seed import, and the store-wide reader read directly over a row no
-# writer would ever have let onto disk.
+# routes that write or read a contract's scope -- a direct create, a seed import, and the store-wide reader
+# read directly over a row no writer would ever have let onto disk.
 
 LOOKALIKES = [
     "./.git/config",
@@ -211,8 +216,8 @@ def test_a_lookalike_spelling_is_refused_in_artifacts_on_every_route(tmp_path, b
 
 # ------------------------------------------------------------------ the trailing-separator decisions folder: named
 # by the folder alone, with no record in it, is not "a decision record under state/decisions/" -- it is the
-# folder itself, which is wider than the one shape the store allows a contract to declare. Decided here as
-# refused; see the record for the question this puts to the chief architect.
+# folder itself, which is wider than the one shape the store allows a contract to declare, so it is refused;
+# a contract naming an actual file under the folder is unaffected.
 
 def test_the_bare_decisions_folder_with_a_trailing_separator_is_refused(tmp_path):
     lay = project(tmp_path)
