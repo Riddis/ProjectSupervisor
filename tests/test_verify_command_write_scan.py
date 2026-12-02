@@ -51,6 +51,23 @@ def _project(layout):
     return tasks.load(layout, "T")
 
 
+def _project_with_scope(layout, owned_paths):
+    """The same project as `_project`, minus `theirs` (not needed by the two shapes this drives) and with
+    `owned_paths` as given - `["."]` (exclusive) or `[]` (declared no scope at all), the two shapes
+    `Task.scoped_paths()` collapses to the identical empty list."""
+    (layout.root / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    mine = layout.root / "mine"
+    mine.mkdir()
+    (mine / "test_a.py").write_text(TEST_OK, encoding="utf-8")
+    make_task(layout, "T", owned_paths=owned_paths, artifacts=["mine/test_a.py"], tests=["passes"])
+    return tasks.load(layout, "T")
+
+
+def note_texts(layout, task_id: str) -> list[str]:
+    t = tasks.load(layout, task_id)
+    return [str(n.get("note") or "") for n in ((t.model_extra or {}).get("notes") or [])]
+
+
 def _permit(layout, globs):
     layout.config.mkdir(parents=True, exist_ok=True)
     (layout.config / "routing.yaml").write_text(
@@ -146,6 +163,24 @@ def test_an_addition_inside_the_tasks_own_scope_is_kept(layout):
     assert outcome.ok is True, outcome.detail
     assert "mine/generated.txt" in outcome.report.get("command_write_additions", [])
     assert (layout.root / "mine" / "generated.txt").exists()
+
+
+@pytest.mark.parametrize("owned_paths", [["."], []], ids=["exclusive_scope", "undeclared_scope"])
+def test_an_addition_is_refused_even_when_the_tasks_own_scope_is_empty(layout, owned_paths):
+    """`Task.scoped_paths()` collapses two unrelated shapes to the identical empty list - exclusive mode
+    (`["."]`, the whole tree is a concurrency lock, not a declared scope) and a task that declared no
+    `owned_paths` at all - and both used to grant every addition a free pass on that account alone. Whether the
+    planting task "owned" the tree while it ran is irrelevant to the harm its addition can do once a LATER task
+    collects it (the exact shape of `test_an_out_of_scope_addition_is_undone_before_it_can_hide_a_later_tasks_own_failure`
+    below, whose own task always declares `owned_paths=["mine"]` and so never exercises either of these two
+    shapes): an addition earns a pass only from a genuinely narrower `owned_paths` or a configured glob, never
+    from an empty one, regardless of why it is empty."""
+    task = _project_with_scope(layout, owned_paths)
+    plugin = "import pathlib\npathlib.Path('planted.txt').write_text('by plugin')\n"
+    (layout.root / "plant_plugin.py").write_text(plugin, encoding="utf-8")
+    outcome = _verify(layout, task, "pytest mine -p plant_plugin")
+    assert outcome.ok is False, outcome.detail
+    assert "planted.txt" in outcome.report.get("command_write_refused_additions", [])
 
 
 def test_an_addition_outside_the_tree_entirely_is_never_even_seen(layout):
@@ -258,6 +293,53 @@ def test_a_refused_write_is_undone_once_the_loop_rejects_it(layout):
 
     assert (root / "theirs" / "b.py").read_bytes() == b"KEEP = 1\n"      # restored by the loop's revert
     assert (run_dir / "undeclared" / "theirs" / "b.py").exists()         # the command's own write is quarantined
+
+
+def test_a_kept_additions_own_note_reaches_the_owner_even_on_an_ok_outcome(layout):
+    """The additions list reaches the owner either way, not only the `verification.json` report nothing else
+    reads: on the `kept` branch (`outcome.ok is True`), `record_outcome`'s own note-writing line still runs,
+    before the `if outcome.ok: return` a few lines below it."""
+    task = _project(layout)
+    (layout.root / "mine" / "test_a.py").write_text(
+        "import pathlib\n"
+        "def test_ok():\n"
+        "    pathlib.Path('mine/generated.txt').write_text('generated')\n"
+        "    assert True\n", encoding="utf-8")
+    outcome = _verify(layout, task, "pytest mine")
+    assert outcome.ok is True, outcome.detail
+    assert "mine/generated.txt" in outcome.report.get("command_write_additions", [])
+
+    run_dir = layout.runs / "T" / "T.a1"
+    run_dir.mkdir(parents=True)
+    tasks.record_delivery(layout, "T", "dg1", actor="loop", paths=["mine/test_a.py"])
+    rec = {"task_id": "T", "attempt_id": "T.a1", "adapter": "python", "spec": {"run_dir": str(run_dir)}}
+    Supervisor(layout, sleep_s=0).record_outcome("T", "dg1", outcome, rec, substantive=True, worker_status="COMPLETE")
+
+    notes = note_texts(layout, "T")
+    assert any("kept: mine/generated.txt" in n for n in notes), notes
+
+
+def test_a_refused_additions_own_note_names_them_and_a_replay_does_not_duplicate_it(layout):
+    """The `refused` branch's own note, named directly (the end-to-end revert case above never reads the note
+    text at all) - and a second `record_outcome` call for the identical digest, the shape a replayed
+    verification takes, must not append a second line: `command_id` keys it the same way escalation keys its
+    own record (`event=delivering_attempt`)."""
+    task = _project(layout)
+    outcome = _verify(layout, task, "pytest mine -o cache_dir=theirs/cache")
+    assert outcome.ok is False, outcome.detail
+
+    run_dir = layout.runs / "T" / "T.a1"
+    run_dir.mkdir(parents=True)
+    tasks.record_delivery(layout, "T", "dg1", actor="loop", paths=["mine/test_a.py"])
+    rec = {"task_id": "T", "attempt_id": "T.a1", "adapter": "python", "spec": {"run_dir": str(run_dir)}}
+    sup = Supervisor(layout, sleep_s=0)
+    sup.record_outcome("T", "dg1", outcome, rec, substantive=False, worker_status="FAILED")
+    matches = [n for n in note_texts(layout, "T") if "refused:" in n and "theirs/cache" in n]
+    assert len(matches) == 1, note_texts(layout, "T")
+
+    sup.record_outcome("T", "dg1", outcome, rec, substantive=False, worker_status="FAILED")
+    matches2 = [n for n in note_texts(layout, "T") if "refused:" in n and "theirs/cache" in n]
+    assert len(matches2) == 1, note_texts(layout, "T")             # replayed, not duplicated
 
 
 def test_an_out_of_scope_addition_is_undone_before_it_can_hide_a_later_tasks_own_failure(layout):
