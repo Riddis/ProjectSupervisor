@@ -106,6 +106,15 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   stays legal but now warns exactly once, naming the entry, in both the creation path's own warnings and the
   store-wide reader, and stays merely warned, never refused, on a plan's own create/patch route too.
 
+- **Fixed: an in-process `inbox answer` from a session running inside an attempt no longer signs as the owner.**
+  This CLI verb writes an answer directly, with no command ever queued, so the route rule that already refuses a
+  job-tagged `inbox.answer` sent through the command queue never saw it — only the single-writer lock stood in
+  its way, and a session carrying the job's own attempt marker, with no loop holding that lock, could still sign
+  an approval and carry a task to COMPLETE. Such a session is now refused outright, naming the marker it saw and
+  pointing at `supervisor cmd inbox.answer --payload ...`, the queued form the route rule already judges. An
+  unmarked interactive session, and the loop's or a test's own direct call to the same answer function, are both
+  unaffected.
+
 ## 2.11.0 — 2026-12-01
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`

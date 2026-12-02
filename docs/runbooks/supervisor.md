@@ -10,7 +10,11 @@
   `submit_or_apply`: with a loop running they queue a command file the loop applies; without one the CLI applies
   them directly. The few that write `state/` themselves (`gate set/ack`, `inbox answer`, `migrate`) refuse while a
   supervisor holds `state/.lock`; stop the loop first, or use the Control Center / `supervisor cmd` equivalents
-  (`gate.set`, `gate.ack`).
+  (`gate.set`, `gate.ack`). `inbox answer` also refuses outright for a session that carries the job's own attempt
+  marker (`SUPERVISOR_ATTEMPT`), lock or no lock: it writes directly, with no command ever queued, so it is not
+  routed through the owner-only rules the command queue's own `inbox.answer` is judged by; such a session is
+  pointed at `supervisor cmd inbox.answer --payload ...` instead, the queued form those rules do judge. An
+  unmarked interactive session answers exactly as before.
 - Control (any shell or the Control Center): `supervisor pause` (dispatch stops at the next iteration, running jobs
   finish), `resume`, `stop`, `reload`, `drain [--shutdown]`. These queue command files in `state/commands/`; the loop
   applies them within one iteration (≤ 5 s; immediately via the wake file). With no loop running the CLI applies
