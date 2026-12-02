@@ -75,7 +75,8 @@ def _verify_tracked(layout, task, command, during=None):
     pending = verify.verify(layout, task, ["mine/test_a.py"], declared_tests=[{"command": command, "exit_code": 0}],
                             before=before, require_tests=True, run_commands=False)
     assert pending.ok is True and pending.report.get("pending_commands"), pending.detail
-    input_path = layout.root / "verify_input.json"
+    layout.runs.mkdir(parents=True, exist_ok=True)         # the real job's own input also lives under runs/,
+    input_path = layout.runs / "verify_input.json"         # pruned at the walk's root - never a write of its own
     input_path.write_text(json.dumps({
         "root": str(layout.root), "task_id": task.id, "commands": pending.report["pending_commands"],
         "fixed": pending.report.get("fixed") or [], "roots": [],

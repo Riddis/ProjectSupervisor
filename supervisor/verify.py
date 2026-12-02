@@ -559,7 +559,8 @@ def permitted_command_writes(layout: Layout) -> list[str]:
 
 def command_write_violations(before: dict, after: dict, permitted: list[str], ignore: tuple[str, ...] = (),
                              root: Path | None = None,
-                             own: dict[str, set] | None = None) -> tuple[list[str], list[str]]:
+                             own: dict[str, set] | None = None,
+                             owned_paths: list[str] | None = None) -> tuple[list[str], list[str]]:
     """Classify what a round of declared commands changed in the tree: `before` is verify()'s own post-delivery,
     pre-command repo_manifest; `after` is the same function called again once every declared command has run,
     with the same pruning on both sides (a cache or a `.venv`, at any depth; `runs/`, `state/`, `models/`,
@@ -570,7 +571,10 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
     own recorded writes account for, by the same `_supervisor_wrote` chain - a residue revert, a settings
     rewrite, a checkpoint - which land in whatever window happens to be open and belong to no attempt at all.
     What is left sorts into an
-    addition - a path `before` does not hold at all - returned first and never refused, and a modification or a
+    addition - a path `before` does not hold at all - kept when it lies inside the task's own declared scope
+    (`owned_paths`; empty in exclusive mode, where the whole tree is that scope and every addition is kept) or
+    matches one of `permitted`'s globs, and refused otherwise - the same two escapes a modification or a
+    deletion already had, now reaching the tier that used to be unconditionally free; and a modification or a
     deletion of a path `before` already held - refused unless its root-relative key matches one of `permitted`'s
     globs (`fnmatch.fnmatchcase`, 3.11-compatible; `*` and `?` cross a path separator exactly like any other
     character, so a glob ending `/**` reaches every file under a directory)."""
@@ -581,10 +585,14 @@ def command_write_violations(before: dict, after: dict, permitted: list[str], ig
         if own and _supervisor_wrote(before.get(p), after.get(p), own.get(p) or set()):
             continue
         entry = before.get(p)
+        permitted_here = any(fnmatch.fnmatchcase(p, glob) for glob in permitted)
         if entry is None or entry.get("kind") in (None, "missing"):
-            additions.append(p)
+            if owned_paths and root is not None and not contained(p, owned_paths, root) and not permitted_here:
+                refused.append(p)
+            else:
+                additions.append(p)
             continue
-        if any(fnmatch.fnmatchcase(p, glob) for glob in permitted):
+        if permitted_here:
             continue
         refused.append(p)
     return additions, refused
@@ -615,19 +623,23 @@ def _excused_roots(layout: Layout, task_id: str, started: str, carried: tuple[st
 
 
 def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_run: list[dict], permitted: list[str],
-                        ignore: tuple[str, ...] = (), task_id: str = "", started: str = "") -> Outcome:
+                        ignore: tuple[str, ...] = (), task_id: str = "", started: str = "",
+                        owned_paths: list[str] | None = None) -> Outcome:
     """The post-command scan, shared by the inline path (verify(), below) and the tracked verify job
     (supervisor.verify_job): a third repo_manifest, taken now that every declared command in `to_run` has had
     its chance to run, compared against `before_repo` - the same manifest verify() already took just before
     those commands started, carried unchanged into this call (across a process boundary, for the tracked job)
     so both lanes judge the identical baseline rather than two different ones. Folds the verdict into `outcome`
-    (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue; an addition is
-    only ever added to its report.
+    (already the commands' own pass/fail): a refusal replaces it outright and keeps its residue, whether the
+    refused path is one the baseline already held or one the declared command added outside the task's own
+    scope; a kept addition is only ever added to its report.
 
     `permitted` is the dispatch-time `permitted_command_writes` list (part of the conditions record both
     callers already resolved via `conditions_or_fallback`), never read fresh from config/routing.yaml here -
     the live file may have widened since dispatch, and this scan must judge the attempt by what it was promised,
-    the same way the allow-listed commands and the three limits already do.
+    the same way the allow-listed commands and the three limits already do. `owned_paths` is the task's own
+    declared scope (`Task.scoped_paths()`), carried the same way: an addition outside it, that no glob in
+    `permitted` names, is refused rather than silently kept.
 
     Whose write it is, is decided with both of the pre-command scan's own exemptions, at this end of the window
     rather than the other: `task_id`/`started` re-enumerate the concurrently owned roots (`_excused_roots`,
@@ -639,17 +651,27 @@ def scan_command_writes(layout: Layout, before_repo: dict, outcome: Outcome, to_
         return Outcome(False, f"post-command snapshot failed: {exc}")
     additions, refused = command_write_violations(before_repo, post, permitted,
                                                   ignore=_excused_roots(layout, task_id, started, ignore),
-                                                  root=layout.root, own=own_transitions(layout))
+                                                  root=layout.root, own=own_transitions(layout),
+                                                  owned_paths=owned_paths)
     if refused:
         residue = {p: {"before": before_repo.get(p), "after": post.get(p)} for p in refused}
         cmds = "; ".join(str(c.get("command", "")).strip() for c in to_run if isinstance(c, dict) and c.get("command"))
-        detail = (f"declared command modified or deleted a path that already existed before it ran: "
-                  f"{', '.join(sorted(refused)[:20])} (one of the declared commands: {cmds}; add its own "
+        changed = sorted(p for p in refused if p in before_repo)
+        added = sorted(p for p in refused if p not in before_repo)
+        bits = []
+        if changed:
+            bits.append("modified or deleted a path that already existed before it ran: " + ", ".join(changed[:20]))
+        if added:
+            bits.append("added a path outside the task's own declared scope: " + ", ".join(added[:20]))
+        detail = ("declared command " + "; and ".join(bits) +
+                  f" (one of the declared commands: {cmds}; add its own "
                   "root-relative glob to verification.permitted_command_writes in config/routing.yaml to allow it)")
         report = dict(outcome.report)
         report["residue"] = {**report.get("residue", {}), **residue}
         if additions:
             report["command_write_additions"] = sorted(additions)
+        if added:
+            report["command_write_refused_additions"] = added
         return Outcome(False, detail, report=report)
     if additions:
         outcome.report = {**outcome.report, "command_write_additions": sorted(additions)}
@@ -1327,6 +1349,6 @@ def verify(layout: Layout, task: Task, files: list[str], declared_tests: list[di
         if before:
             outcome = scan_command_writes(layout, after.get("repo") or {}, outcome, to_run,
                                           cond["permitted_command_writes"], ignore,
-                                          task_id=task.id, started=window_open)
+                                          task_id=task.id, started=window_open, owned_paths=scoped)
         return outcome
     return Outcome(True, "artifacts present" if files else "no artifacts declared")

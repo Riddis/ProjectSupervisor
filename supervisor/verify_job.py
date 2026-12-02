@@ -56,7 +56,8 @@ def run(input_path: Path) -> dict:
                                              cond["permitted_command_writes"],
                                              tuple(spec.get("command_write_ignore") or ()),
                                              task_id=spec["task_id"],
-                                             started=str(spec.get("command_write_started") or ""))
+                                             started=str(spec.get("command_write_started") or ""),
+                                             owned_paths=spec.get("owned_paths"))
     return {"status": "COMPLETE", "verification": {"ok": outcome.ok, "detail": outcome.detail, "report": outcome.report},
             "digest": spec.get("digest"), "task_id": spec["task_id"]}
 

@@ -1430,6 +1430,21 @@ class Supervisor:
             atomic_json(rp, {"ok": outcome.ok, "detail": outcome.detail, **outcome.report})
             report_path = rp.relative_to(self.layout.root).as_posix() if rp.is_relative_to(self.layout.root) else str(rp)
         delivering_attempt = event or rec["attempt_id"]       # the delivery attempt this digest belongs to, whether
+        report = getattr(outcome, "report", None) or {}
+        kept = report.get("command_write_additions") or []
+        swept = report.get("command_write_refused_additions") or []
+        if kept or swept:
+            # A declared command's own addition is kept (inside the task's own scope, or a configured glob) or
+            # refused (neither) by the scan above - either way the owner sees the list here, once, rather than
+            # only inside a verification.json report nothing else reads.
+            bits = []
+            if kept:
+                bits.append("kept: " + ", ".join(kept[:20]))
+            if swept:
+                bits.append("refused: " + ", ".join(swept[:20]))
+            tasks_mod.add_note(self.layout, task_id,
+                               f"{delivering_attempt}: a declared command added path(s) outside what it already "
+                               "held (" + "; ".join(bits) + ")", actor="loop")
         tasks_mod.record_verification(self.layout, task_id, dg, outcome.ok, report=report_path, detail=outcome.detail,
                                       actor="loop")           # `rec` is that job itself or its separate verify job
         tasks_mod.advance(self.layout, task_id, actor="advance", attempt_id=delivering_attempt)
@@ -1514,7 +1529,8 @@ class Supervisor:
                                  "fixed": fixed, "delivery_attempt": delivery_rec["attempt_id"],
                                  "roots": list(task.test_roots), "command_write_before": command_write_before,
                                  "command_write_ignore": command_write_ignore or [],
-                                 "command_write_started": command_write_started, "conditions": conditions})
+                                 "command_write_started": command_write_started, "conditions": conditions,
+                                 "owned_paths": task.scoped_paths()})
         # The child runs with the task root as cwd, which need not contain the supervisor package: import it by path.
         pkg_parent = str(Path(verify_mod.__file__).resolve().parents[1])
         code = (f"import sys; sys.path.insert(0, {pkg_parent!r}); from supervisor.verify_job import main; "
