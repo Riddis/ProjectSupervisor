@@ -52,6 +52,10 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   who may do what, dispatch-time conditions and protected paths each now have their own section in the
   documentation that already covers that subject.
 
+- **Plugin API (editorial):** `job_spec`'s documented list of the `Job` model's framework-known keys now also
+  names `review_round`, the field a later-round review task carries; the field itself shipped earlier on this
+  branch, this only corrects the documentation that had fallen out of step with it.
+
 ## 2.12.0 — 2026-12-01
 
 - **Fixed: a plan's own applier now re-checks what it is about to run, every time, and the owner's approval
