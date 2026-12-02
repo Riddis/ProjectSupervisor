@@ -39,6 +39,10 @@ def test_a_commit_naming_this_projects_own_checkout_is_refused_in_both_spellings
     assert "Bash(git commit *)" in deny                              # the bare verb, unchanged
     project_posix = Path(layout.root).resolve().as_posix()
     assert f"Bash(git -C {project_posix} commit *)" in deny           # the same verb, named with a path flag
+    assert f"Bash(git -C {project_posix}* commit *)" in deny          # a subdirectory, or the same path with a trailing separator
+    assert "Bash(git -C .* commit *)" in deny                         # a worker's own cwd, which already is the project root
+    assert "Bash(git --git-dir=* commit *)" in deny                   # a wholly different flag, naming any repository at all
+    assert "Bash(git --git-dir * commit *)" in deny
 
 
 def test_the_brief_states_the_one_working_commit_form_in_one_sentence(layout, tmp_path):
