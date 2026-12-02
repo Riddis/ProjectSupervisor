@@ -34,15 +34,17 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 - **Fixed: a queued command tagged as a job's own attempt, or an actor that is not the owner, could carry a
   task through verification, review and approval to COMPLETE, or apply one of the six owner-only plan effects,
   with no human at the keyboard.** A command whose own submitting route is tagged as a job's is now refused for
-  `task.deliver`, `task.verify`, `task.review` and `task.approve`, and for an `inbox.answer` carrying a typed
-  choice or targeting an approval-kind item — naming the kind and the submitting attempt, and opening the same
-  owner issue a failed job command already opens; the same four kinds run interactively, and a job's own
-  free-text answer to a plain question put to its own role, are unaffected. Independently, `task.approve`, an
-  inbox answer that resolves into an approval, and each of `apply_plan`/`cancel_plan`/`cancel_task`/`hold`/
-  `release_hold`/`diagnose_now` now require an owner actor and are refused before anything is written. **Neither
-  check is a boundary against a deliberate actor:** a session that clears its own job tag and claims an owner
-  identity satisfies both and still reaches a terminal status with nothing delivered — what the two checks raise
-  is the cost of the accidental path, not the deliberate one, and that residual is not closed here. Every
+  `task.deliver`, `task.verify`, `task.review` and `task.approve`. A queued `inbox.answer` from a job is refused
+  when its payload names a choice — by the `choice` key or by a response equal to a choice the item carries — or
+  when the item is an approval, naming the kind and the submitting attempt, and opening the same owner issue a
+  failed job command already opens; the same four kinds run interactively, a job's free-text answer to a plain
+  question put to its own role, and a keyword an item's own choices do not carry, are unaffected. Independently,
+  `task.approve`, an inbox answer that resolves into an approval, and each of `apply_plan`/`cancel_plan`/
+  `cancel_task`/`hold`/`release_hold`/`diagnose_now` now require an owner actor and are refused before anything
+  is written. **Neither check is a boundary against a deliberate actor:** a session that clears its own job tag
+  and claims an owner identity satisfies both and still reaches a terminal status with nothing delivered — what
+  the two checks raise is the cost of the accidental path, not the deliberate one, and that residual is not
+  closed here. Every
   verification, review, delivery and approval record now also names the route it arrived by (`loop` or
   `interactive`, never `job`) and its actor's identity class, and `supervisor task verify`/`review` grow their
   own `--actor`, defaulting to `owner`, so the record no longer carries a bare role label.
