@@ -14,10 +14,9 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   its own `done` journal and `expected_rev` already account for them. A Hold the owner places on the subject
   after the plan was promoted defers that one re-validation (a pause is not a defect in the plan, and the
   `resume` operation re-reads the subject itself and stalls visibly rather than releasing it); it never defers
-  the approval-digest comparison below, which runs on every entry whatever the subject's state.
-  (Re-deriving the plan's own authority class on resumption, the way the done journal's operations are
-  re-validated, is not part of this change and is left open.) Two `create_task` operations naming the same task id are now refused at proposal, before any
-  item is opened, since the class a duplicate would be approved under otherwise depends on which of the two the
+  the approval-digest comparison below, which runs on every entry whatever the subject's state. Two
+  `create_task` operations naming the same task id are now refused at proposal, before any item is
+  opened, since the class a duplicate would be approved under otherwise depends on which of the two the
   applier happens to create. And the `apply_plan` choice the owner answers now carries the digest of the
   operations it approves: editing a plan's operations after the owner's item was opened is refused as a
   staleness mismatch — at the inbox, reusing the existing stale-choice refusal, which reopens the item naming
