@@ -14,7 +14,7 @@ import json
 import yaml
 from typer.testing import CliRunner
 
-from supervisor import commands, tasks
+from supervisor import commands, inbox, tasks
 from supervisor.cli import app
 from supervisor.locks import FileLock
 from tests.conftest import make_task
@@ -140,3 +140,49 @@ def test_an_interactive_force_with_no_job_markers_still_works_and_records_the_ow
     assert t.status.value == "COMPLETE"
     assert t.forced["by"] == "owner" and t.forced["note"] == "ship it"
     assert list(layout.issues.glob("I-*.yaml")) == []
+
+
+# ------------------------------------------------------------------ the in-process `inbox answer` verb: it calls
+# `inbox.answer()` directly, with no queue in between, so the route rule above (which only ever sees a *queued*
+# command) never sees it at all; only the single-writer lock (`cli._writer()`) stands between a job-tagged
+# session and signing as the owner.
+
+
+def _waiting_approval(layout, tid="A"):
+    """A task waiting on a human, with an open approval-kind item for it (the loop's own shape)."""
+    digest = "a" * 64
+    make_task(layout, tid, status="IN_PROGRESS", human="required", owned_paths=["x"])
+    tasks.record_delivery(layout, tid, digest, actor="loop", paths=["x"])
+    tasks.record_verification(layout, tid, digest, True)
+    tasks.advance(layout, tid)
+    card = inbox.create(layout, for_role="owner", subject=f"Approve delivery: {tid}", summary="needs approval",
+                        kind=inbox.APPROVAL_KIND, allowed_responses=inbox.APPROVAL_RESPONSES, from_="loop",
+                        task_id=tid, approval_digest=digest)
+    return card
+
+
+def test_the_in_process_inbox_answer_verb_refuses_a_job_tagged_session_but_still_signs_interactively(layout, monkeypatch):
+    """`supervisor inbox answer` (cli.py's own typer command) calls `inbox.answer()` directly, with `by` defaulting
+    to `owner` and no command ever queued -- so the route rule that already refuses a job-tagged `inbox.answer`
+    sent through the command queue (above) never sees this verb at all. With `SUPERVISOR_ATTEMPT` set and no
+    loop holding the lock, it must now refuse the same way a queued answer to an approval item would, naming
+    `supervisor cmd` as where the owner acts instead -- not sign the approval and carry the task to COMPLETE.
+    The identical command with no job markers is the ordinary owner-at-the-keyboard path and is untouched: it
+    still signs the approval and carries the task to COMPLETE, `(owner, interactive)`."""
+    card = _waiting_approval(layout)
+    runner = CliRunner()
+    monkeypatch.setenv("SUPERVISOR_ATTEMPT", "A.a1.s1")
+    r = runner.invoke(app, ["inbox", "answer", card["id"], "ACCEPT"])
+    assert r.exit_code != 0, r.output
+    assert "supervisor cmd" in r.output, r.output
+    t = tasks.load(layout, "A")
+    assert t.status.value == "WAITING_FOR_HUMAN"
+    assert t.delivery.approvals == []
+
+    monkeypatch.delenv("SUPERVISOR_ATTEMPT", raising=False)
+    r = runner.invoke(app, ["inbox", "answer", card["id"], "ACCEPT"])
+    assert r.exit_code == 0, r.output
+    t = tasks.load(layout, "A")
+    assert t.status.value == "COMPLETE"
+    [approval] = t.delivery.approvals
+    assert approval.actor_class == "owner" and approval.route == "interactive"
