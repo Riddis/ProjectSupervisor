@@ -58,7 +58,9 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 - **Plugin API (editorial):** `job_spec`'s documented list of the `Job` model's framework-known keys now also
   names `review_round`, the field a later-round review task carries; the field itself shipped earlier on this
-  branch, this only corrects the documentation that had fallen out of step with it.
+  branch, this only corrects the documentation that had fallen out of step with it. This adds one optional
+  documented key to the `Job` contract and its documented key list; no plugin hook, configuration key or
+  routing surface changed, and a block that does not carry the key behaves exactly as before.
 
 ## 2.12.0 — 2026-12-01
 
