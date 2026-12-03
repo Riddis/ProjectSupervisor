@@ -56,3 +56,49 @@ def test_the_brief_states_the_one_working_commit_form_in_one_sentence(layout, tm
 def test_the_other_four_deny_rows_are_unchanged():
     assert GIT_DENY[:4] == ["Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)", "Bash(git rebase *)"]
     assert "Bash(git commit *)" in GIT_DENY
+
+
+def test_a_commit_naming_this_project_in_the_cheap_neighbouring_spellings_is_refused(layout, tmp_path):
+    """Six spellings a prefix rule can still enumerate, each cheap because it names a fixed flag or a fixed
+    alternate spelling of the project root rather than a value the rule would have to vary: a global `-c`
+    option before the verb, `--no-pager`, both `--work-tree` forms, the lower-case-drive spelling of the
+    project root (a case-insensitive filesystem), and its `/<drive>/<rest>` Git Bash spelling."""
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T", test_roots=[str(other)])
+    argv = _prepared_command(layout, "T")
+    deny = argv[argv.index("--disallowedTools") + 1:]
+    assert "Bash(git -c * commit *)" in deny
+    assert "Bash(git --no-pager commit *)" in deny
+    assert "Bash(git --work-tree=* commit *)" in deny
+    assert "Bash(git --work-tree * commit *)" in deny
+    project_posix = Path(layout.root).resolve().as_posix()
+    lower = project_posix.lower()
+    gitbash = "/" + project_posix[0].lower() + project_posix[2:]
+    assert f"Bash(git -C {lower} commit *)" in deny
+    assert f"Bash(git -C {gitbash} commit *)" in deny
+
+
+def _rule_matches(rule: str, cmd: str) -> bool:
+    import fnmatch
+    body = rule[len("Bash("):-1]
+    if body.endswith(" *"):
+        prefix = body[:-2]
+        if "*" in prefix:
+            return fnmatch.fnmatchcase(cmd, body) or fnmatch.fnmatchcase(cmd, prefix)
+        return cmd == prefix or cmd.startswith(prefix + " ")
+    return fnmatch.fnmatchcase(cmd, body) if "*" in body else cmd == body
+
+
+def test_a_relative_subdirectory_and_a_traversal_are_not_claimed_as_refused(layout, tmp_path):
+    """A relative directory name with no leading dot, and a `..` traversal from an allowed root, both reach
+    this project's checkout, but a prefix rule matches literal text and neither spelling is literal text a
+    rule can name in advance. The deny list makes no claim about either -- the words say so instead of
+    claiming a class the mechanism cannot enumerate."""
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T", test_roots=[str(other)])
+    argv = _prepared_command(layout, "T")
+    deny = argv[argv.index("--disallowedTools") + 1:]
+    relative_subdir = "git -C docs commit -F msg.txt"
+    traversal = f"git -C {other.resolve().as_posix()}/../../.. commit -F msg.txt"
+    assert not any(_rule_matches(rule, relative_subdir) for rule in deny)
+    assert not any(_rule_matches(rule, traversal) for rule in deny)
