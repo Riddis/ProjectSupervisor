@@ -8,9 +8,12 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 - **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a disguised
   spelling of this project's own checkout could still receive one.** A session dispatched to a task naming an
   external root among its own declared test roots may now commit there with exactly `git -C <root> commit -F
-  <message file>`; a commit aimed at this project's own checkout is refused whatever its spelling -- a
-  subdirectory, a trailing separator, the relative `.` a worker's own working directory already is, and both
-  forms of `--git-dir=` -- not only the one exact path named before. No configuration key added.
+  <message file>`; a commit aimed at this project's own checkout is refused in each of the spellings the deny
+  rules name -- the exact path, that path with a wildcard suffix, a `-C` path beginning with a dot, both
+  `--git-dir` forms, and a `-c`, `--no-pager` or `--work-tree` spelling and the lower-case drive and
+  `/<drive>/` spellings of the path -- and a spelling no prefix rule can enumerate, such as a relative
+  subdirectory name or a traversal from an allowed root, is not claimed to be refused. No configuration key
+  added.
 
 - **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
   interpreter could not be run by its absolute path, and a later review round never got its own instruction.**

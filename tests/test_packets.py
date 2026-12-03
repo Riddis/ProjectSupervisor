@@ -189,3 +189,18 @@ def test_review_brief_tells_the_reviewer_the_finding_category_vocabulary(layout)
     brief = packets.review_brief(layout, tasks.load(layout, "T"), "d" * 64, ["out/thing.py"], "code_review")
     assert packets.FINDING_CATEGORY_LIST in brief
     assert set(packets.FINDING_CATEGORY_LIST.split(" | ")) == FINDING_CATEGORIES
+
+
+def test_the_commit_sentence_names_the_spellings_the_deny_rules_enumerate_not_every_spelling(layout, tmp_path):
+    """The brief once promised a commit naming this project's own checkout was refused `however spelled` --
+    a claim wider than a prefix rule can ever enforce. It now names exactly the families `_commit_deny_rules_for`
+    emits, and separately says what a prefix rule cannot enumerate is not claimed."""
+    other = tmp_path.parent / "widget-lib"
+    other.mkdir(exist_ok=True)
+    make_task(layout, "T", test_roots=[str(other)])
+    brief = packets.delivery_brief(layout, tasks.load(layout, "T"))
+    assert "however spelled" not in brief
+    assert "whatever its spelling" not in brief
+    assert ("a commit aimed at this project's own checkout is refused in each of the spellings the deny "
+            "rules name") in brief
+    assert "is not claimed to be refused" in brief
