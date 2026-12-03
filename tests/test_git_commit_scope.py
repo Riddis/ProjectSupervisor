@@ -28,7 +28,10 @@ def test_a_declared_test_root_outside_the_project_may_commit_there_in_one_plain_
     argv = _prepared_command(layout, "T")
     allow = argv[argv.index("--allowedTools") + 1: argv.index("--disallowedTools")]
     other_posix = other.resolve().as_posix()
+    other_native = str(other.resolve())
     assert f"Bash(git -C {other_posix} commit *)" in allow
+    assert f"Bash(git -C {other_native} commit *)" in allow
+    assert allow.count(f"Bash(git -C {other_posix} commit *)") == 1
 
 
 def test_a_commit_naming_this_projects_own_checkout_is_refused_in_both_spellings(layout, tmp_path):
