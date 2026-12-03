@@ -873,7 +873,7 @@ FINDING_ID_IN_FILENAME = re.compile(
     r"\bR-\d+[A-Z]?\b|\bC-\d+[A-Z]?\b"
     r"|\bP\d+-R\d+-[0-9A-Z]+\b|\bP\d+-\d+[A-Z]?\b"
     r"|\b(?!RF-|OT-)[A-Z]{2}-\d{1,3}[A-Z]?\b"
-    r"|\b(?!RF\d|OT\d|T\d)[A-Z]{1,2}\d{1,2}-\d{1,2}[A-Z]?\b"
+    r"|\b(?!RF\d|OT\d|T\d|V\d)[A-Z]{1,2}\d{1,2}-\d{1,2}[A-Z]?\b"
 )
 TASK_ID_IN_FILENAME = re.compile(r"\bT\d{1,2}-\d{1,3}\b")
 DECISION_ID_IN_FILENAME = re.compile(r"\bD-\d{3,}\b")
