@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- The source this package's `1.0.0` artifact was built from still carried short internal shorthand codes and
+  citations of a section number, a past review round or a decision id from this project's own private planning
+  history - pointers unreadable to anyone outside it. Every one of them, across this package's source and tests,
+  is now restated as the rule or behaviour it stood for, in plain words, matching what `main` already carries.
+  No identifier, config section or behaviour changed.
+- **Migration:** none.
+- **Rollback:** reinstall 1.0.0 and restore the project's pre-upgrade snapshot.
+
 ## 1.0.0
 
 - Adapter `llm_endpoint`: a generic OpenAI-compatible chat-completions lane, streaming, with an optional

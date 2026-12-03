@@ -89,4 +89,12 @@ The same workflow also runs a `lint` job, the error-class subset of `ruff check`
 unused variables and their pyflakes neighbours, never a style rule) at a pinned version — narrow on purpose, so a
 contributor's formatting taste never blocks a merge. It is not itself in that settings list, and does not need to
 be: the `all_gates` job (rendered name `all gates`) names it in `needs`, so a failing lint job fails `all gates`
-too, and `all gates` is one of the five contexts the setting above requires.
+too, and `all gates` is one of the six contexts the setting above requires.
+
+A `commit_messages` job holds every commit of the run's own range (a pull request's base to its head; a push's
+`before` sha to its head) to the same rule `tests/test_project_references.py` already holds the rest of this
+repository to (`tools/commit_message_check.py`, CONTRIBUTING.md, "Commit messages"), on a pull request and on a
+push alike. It too is named in `all_gates`'s own `needs`, so a message that slips past it still fails the required
+`all gates` context, the same way a failing lint job does — this is the check CONTRIBUTING.md and CHANGELOG.md
+describe as catching a bad message before merge. The local `commit-msg` hook that runs the same check on a
+contributor's own clone stays opt-in (`git config core.hooksPath .githooks`), never required to push or merge.

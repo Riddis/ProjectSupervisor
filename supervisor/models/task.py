@@ -245,6 +245,10 @@ class Job(BaseModel):
     effort: Optional[str] = None
     prompt: Optional[str] = None
     result_kind: Optional[str] = None
+    review_round: Optional[int] = None                         # a delivery task whose own deliverable IS a
+                                                                 # review (packets.review_round_block reads it;
+                                                                 # unset on an ordinary delivery, ignored by every
+                                                                 # other reader)
     preflight: Optional[JobPreflight] = None                   # written at the
                                                                  # same time as the rest of the block, never by hand
 

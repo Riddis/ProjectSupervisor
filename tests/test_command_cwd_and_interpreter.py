@@ -79,6 +79,34 @@ def test_brief_states_the_project_root_only_rule_when_test_roots_is_empty(layout
     assert "<project root>" not in brief
 
 
+def test_bash_allow_grants_a_declared_test_roots_own_interpreter_by_absolute_path(layout, tmp_path):
+    """Claude Code matches a Bash command literally against the BASH_ALLOW vocabulary; the fixed
+    `Bash(python.exe *)`/`Bash(python *)` patterns never match a command naming the interpreter by its own
+    absolute path, which is exactly how verification itself runs a declared root's command
+    (verify._cwd_interpreter) -- so a worker's own attempt to run the identical command was denied."""
+    from supervisor.adapters import REGISTRY
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T2", test_roots=[str(other)], reviewer=())
+    ad = REGISTRY["claude_cli"]
+    spec = ad.prepare(layout, tasks.load(layout, "T2"), "T2.a1")
+    argv = ad.command(spec)
+    allow = argv[argv.index("--allowedTools") + 1:]
+    interp = verify._cwd_interpreter(other.resolve()).replace("\\", "/")
+    assert any(interp in a.replace("\\", "/") for a in allow)
+
+
+def test_bash_allow_does_not_grant_an_interpreter_outside_every_declared_root(layout, tmp_path):
+    from supervisor.adapters import REGISTRY
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T3", test_roots=[str(other)], reviewer=())
+    ad = REGISTRY["claude_cli"]
+    spec = ad.prepare(layout, tasks.load(layout, "T3"), "T3.a1")
+    argv = ad.command(spec)
+    allow = argv[argv.index("--allowedTools") + 1:]
+    outside = (tmp_path.parent / "not-declared" / ".venv" / "Scripts" / "python.exe").as_posix()
+    assert not any(outside in a.replace("\\", "/") for a in allow)
+
+
 def test_brief_states_the_shell_envelope_when_the_work_reaches_outside_the_project_root(layout, tmp_path):
     """A task whose own work (not only a declared test) reaches a root outside the project's sandbox default
     must say which shell forms are guaranteed to reach it — a bare command, never a string a shell re-parses —
@@ -89,6 +117,22 @@ def test_brief_states_the_shell_envelope_when_the_work_reaches_outside_the_proje
     brief = packets.delivery_brief(layout, task)
     assert "Shell envelope for this work" in brief
     assert "&&" in brief and "heredoc" in brief and "bash -c" in brief
+
+
+def test_shell_envelope_names_the_three_forms_and_drops_the_bare_command_promise(layout, tmp_path):
+    """The shipped sentence promised a bare single command 'is guaranteed to reach' a root outside the
+    project, read by a worker as a promise it would also be allowed to run there; 138 such commands were
+    denied in one phase. The corrected sentence names only the three forms the Bash allow-list actually
+    grants: one plain command, a git commit whose path is given by -C, and a declared root's own
+    interpreter by absolute path."""
+    other = _other_checkout(tmp_path)
+    make_task(layout, "T4", test_roots=[str(other)])
+    task = tasks.load(layout, "T4")
+    brief = packets.delivery_brief(layout, task)
+    assert "Only that bare form is guaranteed to reach a root outside the project" not in brief
+    assert "not a promise that an arbitrary one is then allowed to run there" in brief
+    assert "declared root's own interpreter invoked by its absolute path" in brief
+    assert "git -C <root> commit -F <message file>" in brief
 
 
 def test_brief_states_no_shell_envelope_when_every_root_is_the_project_root(layout):

@@ -1,7 +1,7 @@
-"""An earlier review's three remaining dead-code tables ("Dead code: what can
-be removed"): Dependencies, Used only by tests, and Dead data fields. Each item gets one case here, naming the
-verdict the release record states -- a production reader wired in, the surface removed with its test rewritten,
-or (Dependencies, `find_secrets`, `redact`, `Result.digest`) confirmation that an earlier step already closed it.
+"""Three dead-code findings, each held to the verdict the release record states: Dependencies (none of the
+three distributions nobody imports remains declared or mapped), Used only by tests (a surface either wired to a
+production reader or removed with its test rewritten), and Dead data fields (removed, or -- for `find_secrets`,
+`redact` and `Result.digest` -- confirmed already closed by an earlier step). Each item gets one case here.
 """
 from __future__ import annotations
 

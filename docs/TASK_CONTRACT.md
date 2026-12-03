@@ -224,6 +224,34 @@ ever satisfy a delivery. An automatic revision for a task whose `depends_on` is 
 at the launch gate (`waiting on <id> (<status>)`) rather than dispatched; it launches, within the same attempt id,
 once the dependency reaches COMPLETE (G6).
 
+**The declared-write check (2.11.0).** Once every declared command in `checks`/`tests` has run, a second whole-tree
+snapshot is compared against the one verification already took just before any of them started, with the same
+pruning on both sides. An addition — a path the first snapshot did not hold at all — is kept only when it lies
+inside the task's own `owned_paths` or matches a root-relative glob in `verification.permitted_command_writes`
+(`config/routing.yaml`; empty by default); a modification or deletion of a path the first snapshot already held is
+refused unless its own key matches one of those same globs. Either way, a refused write is quarantined under the
+attempt's own run directory and restored from the project's git history once the delivery is rejected, never
+silently deleted. The refusal's own report keys are `command_write_refused_additions` (an addition the scope and the
+glob list both missed) and `residue` (every refused path, before and after); a kept addition is only ever listed
+under `command_write_additions`, which nothing refuses.
+
+**Dispatch-time conditions (2.12.0).** The allow-listed test commands, the three re-run limits above, the
+environment base names, the declared-environment triple and the post-command scan's own permitted-write globs are
+resolved once, at dispatch, beside the attempt's own baseline manifest; both the inline path and the tracked verify
+job judge the delivery, and what its declared commands were permitted to overwrite, from that stored record, never
+from the live `config/routing.yaml` — so a delivery that widens its own allow-list after dispatch is judged by what
+it was promised, not by what the configuration later becomes. A missing or unreadable record, or one written before
+this release, falls back to the live configuration and says so in the outcome's own detail rather than passing
+silently; the record's own digest is carried on the verification record, so a reader can see which conditions a
+round was actually judged by.
+
+**Protected paths (2.12.0).** A contract's `owned_paths` may not name the project's own `secrets/`, `.git` or
+`state/` folder — `state/` except a decision record (`state/decisions/`) and the seed file at the store root —
+checked the way the platform does (a leading `./` and a differing case name the same folder), at `task
+create`/`task import` and at a plan's seed import alike. Declaring the configuration folder, the run folder, the
+whole root (`.`) or a bare wildcard (`*`) stays legal but warns exactly once, naming the entry, both at creation and
+in the store-wide reader; a plan's own create/patch route is warned the same way and never refused.
+
 ## Gates (`state/gates.yaml`)
 
 ```yaml

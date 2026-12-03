@@ -44,3 +44,8 @@ write "not applicable, no new hook". -->
 <!-- If this change adds or updates a plugin package shared through the catalog index, name its home: either
 `packages/<distribution>` (kept in this repository) or the `https://` URL of its own repository. Write "not
 applicable" if this change adds no plugin package. -->
+
+## Release checklist (release pull requests only)
+
+- [ ] The commit-message check run over this pull request's own title and body, and over the tag message it will carry, not only the commit range.
+- [ ] No path to a record that is not in this repository.
