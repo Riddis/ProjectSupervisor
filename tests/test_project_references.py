@@ -1226,6 +1226,44 @@ def test_a_review_finding_id_in_a_file_name_is_found(monkeypatch, tmp_path):
     assert "ZQ" + "2-01" in tokens
 
 
+def test_a_version_token_in_a_file_name_is_not_mistaken_for_a_finding_id(monkeypatch, tmp_path):
+    """`FINDING_ID_IN_FILENAME`'s last alternative excludes `RF\\d`, `OT\\d` and `T\\d` so this repository's
+    own task-id and refusal-code vocabulary is never misread as a review-finding id in a filename -- but not
+    a lower-case version letter immediately before a round digit, so an honest version-stamped name (two
+    underscore-joined digit groups after the letter, the same shape with a bare hyphen instead, and the
+    `py311`-style neighbour that was never held either way) reads as one. Asserted on the name strings `_scan`
+    itself produces, with a fake tracked-path list standing in for this repository's own so none of these
+    honest names is ever a real tracked file -- alongside the shapes this alternative, and the two beside it,
+    exist to hold and must keep holding: a two-letter round-numbered family (this alternative's own), a
+    single-letter round form, and the plain two-letter family (the two combined into this alternative)."""
+    import tests.test_project_references as guard
+    fake_changelog = tmp_path / "CHANGELOG.md"
+    fake_changelog.write_text(f"# Changelog\n\n## {CHANGELOG_CUTOFF_VERSION} — 2026-11-29\n",
+                              encoding="utf-8")
+    not_held = {
+        "tests/test_zz_honest_v2_12_1_stamp.py",
+        "docs/zz_honest_v2-12_release.md",
+        "tests/test_zz_honest_py311_venv.py",
+    }
+    still_held = {
+        "tests/test_zq2_01_stub.py": "ZQ" + "2-01",
+        "docs/zz_p3_05_notes.md": "P" + "3-05",
+        "docs/zz_zq_05_notes.md": "ZQ" + "-05",
+    }
+    monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
+    monkeypatch.setattr(guard, "_repo_files", lambda: [fake_changelog])
+    monkeypatch.setattr(guard, "_tracked_paths",
+                         lambda: {"CHANGELOG.md"} | not_held | set(still_held))
+    hits = guard._scan()
+    held_rels = {key[0] for key, _ in hits}
+    tokens = {key[2] for key, _ in hits}
+    assert held_rels.isdisjoint(not_held), held_rels & not_held
+    for rel, expected_token in still_held.items():
+        assert rel in held_rels, rel
+        assert expected_token in tokens, expected_token
+
+
 def test_gate_names_are_the_table_this_repository_really_defines():
     """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
     instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,
