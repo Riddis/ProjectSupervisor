@@ -1,7 +1,10 @@
 """`git commit` permission rules the claude_cli adapter emits for a worker session. A worker is sent to
 work in a directory a task names as one of its own `test_roots` (a release worktree, say) and must be able
-to commit there with one plain command; it must never be able to commit in this project's own checkout,
-whatever spelling it tries. Invented paths throughout: "widget-lib" is not a real project."""
+to commit there with one plain command; it must never be able to commit in this project's own checkout in
+any of the spellings `_commit_deny_rules_for` enumerates (the cases below name the list) -- a relative
+subdirectory name with no leading dot and a `..` traversal from an allowed root are not literal text a
+prefix rule can name, so neither is claimed as refused either. Invented paths throughout: "widget-lib" is
+not a real project."""
 from pathlib import Path
 
 from supervisor import packets, tasks

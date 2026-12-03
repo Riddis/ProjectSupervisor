@@ -231,9 +231,10 @@ COMMIT_FORM = "git -C <root> commit -F <message file>"
 def git_commit_rules(layout: Layout, task) -> tuple[list[str], list[str]]:
     """`(allow, deny)` Bash patterns for a path-flag `git commit`. GIT_DENY's bare `Bash(git commit *)` matches
     only that one spelling, so `git -C <path> commit ...` walks straight around it -- the same hole for any
-    destination path, this project's own checkout included. Deny every spelling that reaches this project's
-    own checkout (the exact path, a subdirectory or a trailing separator on it, the relative `.` a worker's
-    own cwd already is, and the `--git-dir=` flag, never the sanctioned route); allow the exact path by name
+    destination path, this project's own checkout included. Deny each spelling `_commit_deny_rules_for`
+    enumerates for this project's own checkout (see that function's own docstring for the list; never a claim
+    over every spelling -- a relative subdirectory name with no leading dot and a `..` traversal from an
+    allowed root are not literal text, so neither is named there either); allow the exact path by name
     for a `test_roots` entry the task itself declares outside this project, which is where a worker dispatched
     to a release worktree is actually sent to commit. Nothing here touches the other four verbs."""
     project_root = Path(layout.root).resolve()
