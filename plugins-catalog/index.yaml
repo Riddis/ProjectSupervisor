@@ -9,55 +9,55 @@ plugins:
     distribution: supervisor-plugin-comfy
     summary: A ComfyUI generation lane, with install, API, ffmpeg and GPU doctor checks and the overview panel.
     home: packages/supervisor-plugin-comfy
-    version: 1.1.0
+    version: 1.1.1
     framework: ">=2.3,<3"
     licence: Apache-2.0 WITH Commons-Clause
-    tag: comfy-v1.1.0
+    tag: comfy-v1.1.1
     artifact:
-      name: supervisor_plugin_comfy-1.1.0-py3-none-any.whl
-      sha256: dc6b65aeb35d66ba012bf9a3e76f0834de8a8fd63fee37e65a05768b916c9d9c
+      name: supervisor_plugin_comfy-1.1.1-py3-none-any.whl
+      sha256: 27712dc44b3b8ce3b8203a6eb768ac12310fd13d681f550c35de2d5213649302
     g5:
-      date: "2026-11-09"
-      framework: v2.4.0
+      date: "2026-12-03"
+      framework: v2.12.0
   - identity: llm_endpoint
     distribution: supervisor-plugin-llm-endpoint
     summary: A generic OpenAI-compatible chat-completions lane with a server watchdog and a doctor check.
     home: packages/supervisor-plugin-llm-endpoint
-    version: 1.0.0
+    version: 1.0.1
     framework: ">=2.6,<3"
     licence: Apache-2.0 WITH Commons-Clause
-    tag: llm_endpoint-v1.0.0
+    tag: llm_endpoint-v1.0.1
     artifact:
-      name: supervisor_plugin_llm_endpoint-1.0.0-py3-none-any.whl
-      sha256: 058331e9a204cf975c068b341aaa47f7fc8c783a2aac1a0d72af0f1c0fa374d8
+      name: supervisor_plugin_llm_endpoint-1.0.1-py3-none-any.whl
+      sha256: 3b6ec2c4130263b07b8646f0d665ebbed40efd76c0dd23b9252984570b553973
     g5:
-      date: "2026-11-29"
-      framework: v2.9.0
+      date: "2026-12-03"
+      framework: v2.12.0
   - identity: local_llm
     distribution: supervisor-plugin-local-llm
     summary: A local LLM adapter talking to an Ollama server, with install and API doctor checks.
     home: packages/supervisor-plugin-local-llm
-    version: 1.1.0
+    version: 1.1.1
     framework: ">=2.3,<3"
     licence: Apache-2.0 WITH Commons-Clause
-    tag: local_llm-v1.1.0
+    tag: local_llm-v1.1.1
     artifact:
-      name: supervisor_plugin_local_llm-1.1.0-py3-none-any.whl
-      sha256: 42091efa06dea9f4e28e6c9fef582b7b787d9cefce835c17016fb3278a64a7bd
+      name: supervisor_plugin_local_llm-1.1.1-py3-none-any.whl
+      sha256: 6dbf86687953ef18d25b8102adb8c3bac0a0370b2aad16d0c50afe08ad5bda73
     g5:
-      date: "2026-11-09"
-      framework: v2.4.0
+      date: "2026-12-03"
+      framework: v2.12.0
   - identity: review_rounds
     distribution: supervisor-plugin-review-rounds
     summary: A review page, inbox kinds, commands, a CLI and a doctor check for round and labelling verdicts.
     home: packages/supervisor-plugin-review-rounds
-    version: 1.0.0
+    version: 1.0.1
     framework: ">=2.0,<3"
     licence: Apache-2.0 WITH Commons-Clause
-    tag: review_rounds-v1.0.0
+    tag: review_rounds-v1.0.1
     artifact:
-      name: supervisor_plugin_review_rounds-1.0.0-py3-none-any.whl
-      sha256: f6826ea9ae6f804657fada038ffbd66e4d8857ffa7bd7804024258cf07543052
+      name: supervisor_plugin_review_rounds-1.0.1-py3-none-any.whl
+      sha256: 22ac345038f8b4997c23cf9ec475dcf5de62fd637a26e7c258c27609bd04e879
     g5:
-      date: "2026-11-09"
-      framework: v2.4.0
+      date: "2026-12-03"
+      framework: v2.12.0
