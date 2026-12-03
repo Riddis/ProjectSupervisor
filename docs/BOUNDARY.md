@@ -89,7 +89,7 @@ The same workflow also runs a `lint` job, the error-class subset of `ruff check`
 unused variables and their pyflakes neighbours, never a style rule) at a pinned version — narrow on purpose, so a
 contributor's formatting taste never blocks a merge. It is not itself in that settings list, and does not need to
 be: the `all_gates` job (rendered name `all gates`) names it in `needs`, so a failing lint job fails `all gates`
-too, and `all gates` is one of the five contexts the setting above requires.
+too, and `all gates` is one of the six contexts the setting above requires.
 
 A `commit_messages` job holds every commit of the run's own range (a pull request's base to its head; a push's
 `before` sha to its head) to the same rule `tests/test_project_references.py` already holds the rest of this

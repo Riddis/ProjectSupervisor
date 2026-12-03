@@ -16,16 +16,17 @@
   pointed at `supervisor cmd inbox.answer --payload ...` instead, the queued form those rules do judge. An
   unmarked interactive session answers exactly as before.
 - Authority rules for who may do what (2.12.0): a queued command whose own submitting route is tagged as a job's
-  own attempt is refused for `task.deliver`, `task.verify`, `task.review`, `task.approve`, and a `task.set_status`
-  whose payload carries `force` (the same kind with no `force` is unaffected — every ordinary manual transition a
-  job makes is still legitimate traffic). A queued `inbox.answer` from a job is refused the same way when its
-  payload names a choice, or when the item it answers is an approval; a job's free-text answer to a plain question
-  put to its own role, and an answer naming no choice an item actually carries, are unaffected. Independently,
-  `task.approve`, an inbox answer that resolves into an approval, and each of the six owner-only plan effects
-  (`apply_plan`, `cancel_plan`, `cancel_task`, `hold`, `release_hold`, `diagnose_now`) require an owner actor and
-  are refused before anything is written. Neither check is a boundary against a deliberate actor: a session that
-  clears its own job tag and claims an owner identity satisfies both. Every verification, review, delivery and
-  approval record also names the route it arrived by (`loop` or `interactive`, never `job`) and its actor's
+  own attempt is refused for `task.deliver`, `task.verify`, `task.review`, `task.approve`, `plan.apply`, and a
+  `task.set_status` whose payload carries `force` (the same kind with no `force` is unaffected — every ordinary
+  manual transition a job makes is still legitimate traffic). A queued `inbox.answer` from a job is refused the
+  same way when its payload names a choice, or when the item it answers is an approval; a job's free-text answer
+  to a plain question put to its own role, and an answer naming no choice an item actually carries, are
+  unaffected. Independently, `task.approve`, an inbox answer that resolves into an approval, and each of the six
+  owner-only plan effects (`apply_plan`, `cancel_plan`, `cancel_task`, `hold`, `release_hold`, `diagnose_now`)
+  require an owner actor and are refused before anything is written. Neither check is a boundary against a
+  deliberate actor: a session that clears its own job tag and claims an owner identity satisfies both. Every
+  verification, review, delivery and approval record also names the route it arrived by (`loop` or
+  `interactive`, never `job`) and its actor's
   identity class.
 - Control (any shell or the Control Center): `supervisor pause` (dispatch stops at the next iteration, running jobs
   finish), `resume`, `stop`, `reload`, `drain [--shutdown]`. These queue command files in `state/commands/`; the loop

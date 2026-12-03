@@ -27,8 +27,9 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   with nothing checking it.** Verification now refuses a delivery whose own `before_manifest.json`,
   `authority_before.json` or `conditions.json` no longer matches a digest taken at dispatch, instead of falling
   back to live configuration or trusting the record unseen; a record from before this change, with no digest to
-  check, is read exactly as before. A capacity hold now logs itself once rather than never; a report cut at its
-  own length limit now names the path where the rest of it can be read.
+  check, is read exactly as before, unless its own dispatch time falls at or after this release's cutoff, when
+  it is refused naming the digests it has none of. A capacity hold now logs itself once rather than never; a
+  report cut at its own length limit now names the path where the rest of it can be read.
 
 - **Fixed: a declared test command could leave a new file anywhere in the tree and keep it.** A file a command
   adds outside the task's own declared scope is now refused unless it matches a configured glob of paths a
