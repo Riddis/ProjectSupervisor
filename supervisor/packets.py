@@ -176,7 +176,7 @@ def with_guidance(task: Task, prompt: str) -> str:
     return prompt if not block or GUIDANCE_HEADING in prompt else prompt + block
 
 
-NON_DELIVERY_KINDS = ("review", "diagnosis", "conversation")     # packets that never carry delivery guidance
+NON_DELIVERY_KINDS = ("review", "diagnosis", "conversation", "plan_review")  # packets that never carry delivery guidance
 
 
 def worker_prompt(task: Task, job: dict, prompt: str) -> str:

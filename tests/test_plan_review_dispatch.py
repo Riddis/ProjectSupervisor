@@ -3,8 +3,8 @@
 no owner item opened for it along the way. Every fixture below is the suite's own throwaway project (`layout`),
 built and torn down by pytest; nothing here touches this project's own store, gates, inbox or plans.
 
-Seven cases, each its own test below: (1) a class B plan approved and applied with no owner item open at any
-point; (2) a plan the approver refuses leaves the subject in a state it can leave by itself, reaching a next
+Seven cases, each its own test below: (1) a class B plan is approved and applied with no owner item open at
+any point; (2) a plan the approver refuses leaves the subject in a state it can leave by itself, reaching a next
 attempt with no owner command; (3) an owner-class plan still reaches the owner, and a class B approval that
 reclassifies owner by apply time stops and reopens the owner's item; (4)/(7) a proposer that is the only (or
 the only eligible) configured approver is refused as self-approval and raised to the owner; (5) the owner's own
@@ -150,6 +150,7 @@ def test_case3b_a_class_b_approval_reclassified_owner_at_apply_time_stops_and_re
     sup = Supervisor(layout, sleep_s=0)
     stored = plans.open_plan_review(sup, "T1.d1")
     role = stored["plan_review"]["role"]
+    jobs_mod.set_phase(layout, stored["plan_review"]["job"], "DONE")   # the real loop closes this before applying
 
     real_resume = plans._EFFECTS["resume"]
     calls = {"n": 0}

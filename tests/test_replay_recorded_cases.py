@@ -18,16 +18,36 @@ taken to get there. No fixture, task id or assertion here names a project, a tas
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
+import pytest
 import yaml
 
 from supervisor import inbox as inbox_mod
+from supervisor import jobs as jobs_mod
 from supervisor import plans
 from supervisor import tasks as tasks_mod
+from supervisor.adapters import REGISTRY
+from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
 
 PY = sys.executable
+FAKE_PLAN_REVIEW = str(Path(__file__).resolve().parent / "fixtures" / "fake_plan_review.py")
+
+
+class _FakePlanReviewClaude(REGISTRY["claude_cli"].__class__):
+    name = "claude_cli"
+
+    def command(self, spec):
+        argv = super().command(spec)
+        return [sys.executable, FAKE_PLAN_REVIEW, "--fake-role", spec.get("role", "")] + argv[1:]
+
+
+@pytest.fixture(autouse=True)
+def _fake_claude(monkeypatch):
+    monkeypatch.setitem(REGISTRY, "claude_cli", _FakePlanReviewClaude())
+    monkeypatch.setattr("supervisor.capacity.require", lambda layout_, engine: None)
 
 
 def _write_routing(layout, text):
@@ -66,7 +86,7 @@ def test_replay_dependency_inversion_an_edge_removed_on_a_neighbour(layout):
     proposed = plans.propose(layout, doc, by="diagnosis")
     assert proposed["status"] == "awaiting_approval" and proposed["refusals"] == []
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
 
@@ -117,7 +137,7 @@ def test_replay_refused_prose_in_checks_is_normalised_and_applied(layout):
     assert [n["code"] for n in proposed["report"]["normalised"]] == ["checks_to_tests"]
     assert proposed.get("revisions") == [], "the normalisation alone resolves it; no correction turn was spent"
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
 
@@ -162,7 +182,7 @@ def test_replay_refused_prose_in_checks_beside_an_existing_check_keeps_the_real_
     assert [n["code"] for n in proposed["report"]["normalised"]] == ["checks_to_tests"]
     assert proposed.get("revisions") == [], "the normalisation alone resolves it; no correction turn was spent"
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
 
@@ -216,10 +236,11 @@ def test_replay_agent_shaped_task_split_into_harness_process_and_report(layout):
     proposed = plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
     assert proposed["status"] == "awaiting_approval" and proposed["refusals"] == []
 
-    # open_plan_review/apply_plan_review (the plan_review dispatch's own mechanics, exercised directly: nothing
-    # in this tree submits the job it mints yet, so `resume_plans()` itself no longer routes a class B
-    # plan here; it reaches the owner instead, and that path is covered in tests/test_plan_authority.py)
-    stored = plans.open_plan_review(layout, "T1.d1")
+    # open_plan_review/apply_plan_review (the plan_review dispatch's own mechanics, exercised directly: a real
+    # job is dispatched -- and closed here exactly as `ingest_plan_review` would before handing its verdict to
+    # `apply_plan_review` -- so this test drives the typed verdict by hand rather than waiting on the fake
+    # adapter's own answer)
+    stored = plans.open_plan_review(Supervisor(layout, sleep_s=0), "T1.d1")
     assert stored["status"] == "awaiting_approval", "class B is never auto-applied"
     review = stored["plan_review"]
     assert review["role"] == "chief_architect" and review["role"] != "senior_pm", "the approver is never the proposer"
@@ -227,6 +248,7 @@ def test_replay_agent_shaped_task_split_into_harness_process_and_report(layout):
     assert inbox_mod.all_items(layout) == []
     for tid in ("T2", "T3", "T4"):
         assert not (layout.tasks / f"{tid}.yaml").exists(), "nothing is created before the one approval"
+    jobs_mod.set_phase(layout, review["job"], "DONE")
 
     # the one approval
     applied = plans.apply_plan_review(layout, "T1.d1", "APPROVE", review["role"])

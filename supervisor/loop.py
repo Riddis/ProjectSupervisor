@@ -740,6 +740,8 @@ class Supervisor:
             return rec.get("review_role")
         if kind == diagnosis_mod.KIND:
             return rec.get("diag_role")
+        if kind == "plan_review":
+            return rec.get("plan_review_role")
         return None
 
     def launch(self, rec: dict) -> dict:
@@ -820,7 +822,7 @@ class Supervisor:
             if prior_held != reason:
                 tasks_mod.log(self.layout, "launch_held", "loop", task=rec["task_id"], attempt=rec["attempt_id"], reason=reason)
             return jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=reason)
-        if not conversation and job_kind != diagnosis_mod.KIND:   # a diagnosis judges a BLOCKED task
+        if not conversation and job_kind not in (diagnosis_mod.KIND, "plan_review"):   # a diagnosis or a plan_review judges a BLOCKED task
             try:
                 self._ensure_in_progress(rec["task_id"], f"launch {rec['attempt_id']} via {rec['adapter']}", kind=job_kind)
             except tasks_mod.TaskError as exc:
@@ -1280,7 +1282,7 @@ class Supervisor:
             tasks_mod.log(self.layout, "job_command_failed", "loop", task=task_id, attempt=rec["attempt_id"],
                           command=job_outcome.get("kind"), error=job_outcome.get("error"))
             result = Result(status="FAILED", error=f"{job_outcome.get('kind')} failed: {job_outcome.get('error')}")
-        if kind != diagnosis_mod.KIND:
+        if kind not in (diagnosis_mod.KIND, "plan_review"):
             try:
                 self._ensure_in_progress(task_id, f"ingest {rec['attempt_id']}", kind=kind)
             except tasks_mod.TaskError:
@@ -1314,6 +1316,8 @@ class Supervisor:
         elif kind == diagnosis_mod.KIND:
             if diagnosis_mod.ingest(self, rec, result) is None:
                 return      # diagnosis.ingest() already closed the record itself (task file unreadable)
+        elif kind == "plan_review":
+            plans_mod.ingest_plan_review(self, rec, result)
         elif kind == self.VERIFY_KIND:
             self.ingest_verify(rec, result)
         else:
@@ -1892,8 +1896,10 @@ class Supervisor:
     def resume_plans(self) -> list[str]:
         """Every plan still `applying` (a crash, or an operation that stalled and
         has not yet exhausted `plan.max_resumes`) is continued from its own journal. A `stuck` plan is left alone
-        here — only the owner's apply_plan/cancel_plan choice decides what happens to it next."""
-        return plans_mod.resume_plans(self.layout)
+        here — only the owner's apply_plan/cancel_plan choice decides what happens to it next. A class B plan
+        still `awaiting_approval` is routed to its one approval session (`plans.open_plan_review`), which needs
+        this supervisor instance to actually dispatch the job, not only the layout."""
+        return plans_mod.resume_plans(self)
 
     def preflight_backfill(self) -> list[str]:
         """The preflight's own one-time sweep: the first turns after an

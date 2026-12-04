@@ -70,7 +70,8 @@ def limit_result(layout: Layout, engine: str, message: str, raw=None) -> Result:
                   raw={**(raw or {}), "measured_window": measured}, reset_epoch=until)
 
 
-_NOTE_KINDS = (("review:", "review"), ("diagnosis:", "diagnosis"), ("verify delivery", "verify"))
+_NOTE_KINDS = (("review:", "review"), ("diagnosis:", "diagnosis"), ("verify delivery", "verify"),
+              ("plan_review:", "plan_review"))
 
 
 def _kind_from_note(note: str) -> str:

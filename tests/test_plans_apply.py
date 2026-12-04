@@ -214,7 +214,7 @@ def test_resume_plans_sweep_continues_an_applying_plan(layout, monkeypatch):
     plans.apply(layout, PLAN_ID)                                         # stops with resume still pending
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applying"
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [PLAN_ID]
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "applied"
     assert tasks_mod.load(layout, "T1").status == TaskStatus.READY
@@ -231,7 +231,7 @@ def test_resume_plans_leaves_a_stuck_plan_for_the_owner(layout, monkeypatch):
         plans.apply(layout, PLAN_ID)
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "stuck"
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [], "the sweep auto-retried a stuck plan instead of leaving it for the owner"
     assert store.read(plans.path_for(layout, PLAN_ID))["status"] == "stuck"
 
@@ -278,7 +278,7 @@ def test_a_full_owner_inbox_does_not_crash_apply_and_the_plan_still_goes_stuck(l
     assert result["status"] == "stuck", "a full owner inbox stopped the plan from reaching stuck"
     assert not result.get("owner_item"), "an item was opened despite the cap being spent"
 
-    acted = plans.resume_plans(layout)                      # the sweep retries the item; still must not raise
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))                      # the sweep retries the item; still must not raise
     assert acted == []
     still = store.read(plans.path_for(layout, PLAN_ID))
     assert still["status"] == "stuck"
@@ -286,7 +286,7 @@ def test_a_full_owner_inbox_does_not_crash_apply_and_the_plan_still_goes_stuck(l
 
     for item in inbox_mod.open_items(layout, "owner"):
         inbox_mod.answer(layout, item["id"], "ACCEPT", by="owner")        # the owner clears the inbox
-    plans.resume_plans(layout)
+    plans.resume_plans(Supervisor(layout, sleep_s=0))
     final = store.read(plans.path_for(layout, PLAN_ID))
     assert final.get("owner_item"), "the owner item was never opened once the inbox had room"
     open_owner_items = inbox_mod.open_items(layout, "owner")
@@ -514,7 +514,7 @@ def test_resuming_an_applying_owner_class_plan_with_no_approval_is_refused_throu
     assert plans.authority(doc, {}, None) == plans.CLASS_OWNER
     _forge_applying_with_genuine_history(layout, doc)
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [PLAN_ID]
     result = store.read(plans.path_for(layout, PLAN_ID))
     assert result["status"] == "refused"
@@ -536,7 +536,7 @@ def test_resuming_an_applying_class_b_plan_with_no_approval_is_refused_through_r
     assert plans.authority(doc, {}, None) == plans.CLASS_B
     _forge_applying_with_genuine_history(layout, doc)
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [PLAN_ID]
     result = store.read(plans.path_for(layout, PLAN_ID))
     assert result["status"] == "refused"
@@ -565,7 +565,7 @@ def test_control_a_class_a_plan_resumed_with_no_approval_still_applies(layout):
     _forge_applying_with_genuine_history(layout, proposed, plan_id=plan_id)
     assert not store.read(plans.path_for(layout, plan_id)).get("approval")
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [plan_id]
     result = store.read(plans.path_for(layout, plan_id))
     assert result["status"] == "applied"
@@ -596,7 +596,7 @@ def test_control_a_promoted_class_b_plan_with_approval_still_resumes_with_class_
     store.update(plans.path_for(layout, PLAN_ID),
                 lambda d: {**d, "approval": {"item": "H-test", "operations_digest": digest, "class": plans.CLASS_B}})
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [PLAN_ID]
     result = store.read(plans.path_for(layout, PLAN_ID))
     assert result["status"] == "applied"
