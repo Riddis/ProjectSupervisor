@@ -325,7 +325,7 @@ def test_revise_clears_a_finished_plan_review_so_the_corrected_plan_gets_a_fresh
     assert not revised.get("plan_review"), "a finished REVISE session answers for the old operations, not these"
     assert revised["status"] == "awaiting_approval"
 
-    monkeypatch.delenv("FAKE_PLAN_REVIEW_DECISION")       # the next session approves (the fixture's own default)
+    monkeypatch.delenv("FAKE_PLAN_REVIEW_DECISION")       # back to the fixture's own default decision, APPROVE
     run_until(layout, lambda: plans.load_plan(layout, "T1.d1")["status"] == "applied", assert_no_owner_item=True)
 
     final = plans.load_plan(layout, "T1.d1")
