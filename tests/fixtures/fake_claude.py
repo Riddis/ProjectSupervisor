@@ -3,6 +3,7 @@
   nojson       → result without JSON; on --resume returns the JSON (follow-up path)
   auth         → authentication error text, exit 1
   limit        → rejected rate_limit_event + limit text
+  stale        → result without JSON every time, even on --resume (a reply to a stale notification twice over)
 """
 import json, os, sys, time
 
