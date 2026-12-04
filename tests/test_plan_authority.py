@@ -566,6 +566,38 @@ def test_awaiting_approval_plan_with_no_live_job_behind_it_is_noticed_exactly_on
     assert items[0]["choices"][0]["id"] == "apply_plan"
     assert stored.get("owner_item") == items[0]["id"]
 
+
+def test_awaiting_approval_plan_whose_job_closed_with_no_verdict_is_also_noticed(layout):
+    """The companion to the orphaned-job case above: a `plan_review` naming a job that genuinely has a record
+    behind it, but one that already finished (`DONE`) with no verdict ever reaching `apply_plan_review` -- a
+    session that crashed, was replayed under a stale drift guard, or ran out of continuations -- must be
+    noticed the same way, not read as live just because a record for that id exists somewhere (`jobs.for_task`
+    reads the archive too). `_plan_review_job_live` must read the record's own phase, not merely its existence."""
+    from supervisor import jobs as jobs_mod
+    from tests.conftest import make_task
+    _write_routing(layout, APPROVER_ROUTING)
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(subject="T1", ops=[_create_op("T2")])
+    plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
+    sup = Supervisor(layout, sleep_s=0)
+    stored = plans.open_plan_review(sup, "T1.d1")
+    job_id = stored["plan_review"]["job"]
+    assert job_id, "a real job was dispatched"
+    # The session finished with no verdict ever read back (a crash, a discarded drift-guard replay, a budget
+    # exhausted) -- closed here exactly as ingest_plan_review/requeue would leave it, with no successor queued.
+    jobs_mod.set_phase(layout, job_id, "DONE", result="FAILED")
+
+    acted = plans.resume_plans(sup)
+
+    assert acted == ["T1.d1"], "a closed, verdict-less job must be noticed, not read as still live"
+    reloaded = plans.load_plan(layout, "T1.d1")
+    items = inbox_mod.open_items(layout, "owner")
+    assert len(items) == 1
+    assert items[0]["choices"][0]["id"] == "apply_plan"
+    assert reloaded.get("owner_item") == items[0]["id"]
+    # Idempotent: a second sweep must not act again (the owner_item guard), however many ticks run.
+    assert plans.resume_plans(sup) == []
+
     again = plans.resume_plans(sup)
     assert again == [], "nothing left to act on"
     assert len(inbox_mod.open_items(layout, "owner")) == 1, "never a second item on a repeat sweep"

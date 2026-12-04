@@ -9,7 +9,13 @@ attempt with no owner command; (3) an owner-class plan still reaches the owner, 
 reclassifies owner by apply time stops and reopens the owner's item; (4)/(7) a proposer that is the only (or
 the only eligible) configured approver is refused as self-approval and raised to the owner; (5) the owner's own
 record of an applied approval, in the plan document, the log and a note on the subject task; (6) the first of
-two configured approver names, when it is the proposer, is skipped for the second."""
+two configured approver names, when it is the proposer, is skipped for the second.
+
+Beside them: a mid-session capacity deferral (`loop.requeue`) and a login-failure reroute (`loop.reroute`) each
+continue the SAME approval through a fresh job id, never a plain delivery on the subject's own write lane and
+never a silent stall -- the gap the dispatch above left in the loop's own continuation paths; and a REVISEd
+plan's correction (`plans.revise`) clears the finished session so the corrected plan gets a fresh one, rather
+than being read as a parked approval with nothing left to continue it."""
 import os
 import sys
 import time
@@ -19,7 +25,7 @@ import pytest
 
 from supervisor import inbox as inbox_mod, jobs as jobs_mod, plans
 from supervisor import tasks as tasks_mod
-from supervisor.adapters import REGISTRY
+from supervisor.adapters import REGISTRY, Result
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
@@ -240,3 +246,88 @@ def test_case5_the_owner_reads_the_record_in_three_places_not_an_item(layout):
     assert any("T1.d1" in n.get("note", "") and role in n.get("note", "") and "T2" in n.get("note", "")
               for n in notes), notes
     assert inbox_mod.all_items(layout) == [], "the owner reads the record, never an item"
+
+
+# ------------------------------------------------------------------ beside the seven: a mid-session capacity
+# deferral and a login-failure reroute each continue the SAME approval, never a plain delivery and never a
+# stall; a REVISEd plan's correction clears the finished session so the corrected plan gets a fresh one.
+
+def _plan_review_jobs(layout, task_id="T1"):
+    return [r for r in jobs_mod.for_task(layout, task_id) if jobs_mod.kind_of(r) == "plan_review"]
+
+
+def test_case8_a_mid_session_capacity_deferral_continues_the_same_approval_not_a_plain_delivery(layout):
+    _write_routing(layout, ROUTING)
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
+    doc = base_plan(subject="T1", ops=[_create_op("T2")])
+    plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
+    sup = Supervisor(layout, sleep_s=0)
+    stored = plans.open_plan_review(sup, "T1.d1")
+    role = stored["plan_review"]["role"]
+    job_id = stored["plan_review"]["job"]
+    rec = jobs_mod.read(layout, job_id)
+
+    sup.requeue(rec, Result(status="DEFERRED", error="capacity", reset_epoch=time.time()), "capacity limit")
+
+    closed = jobs_mod.read(layout, job_id)
+    assert closed["phase"] == "DONE" and closed.get("result") == "DEFERRED" and closed.get("continued")
+    all_jobs = _plan_review_jobs(layout)
+    successors = [r for r in all_jobs if r["attempt_id"] != job_id]
+    assert len(successors) == 1, f"exactly one continuation, dispatched as plan_review, not a plain delivery: {all_jobs!r}"
+    new_job = successors[0]
+    assert new_job.get("plan_review_plan") == "T1.d1" and new_job.get("plan_review_role") == role
+    assert plans.load_plan(layout, "T1.d1")["plan_review"]["job"] == new_job["attempt_id"], \
+        "the plan's own stamped job id moves with the continuation"
+
+    run_until(layout, lambda: plans.load_plan(layout, "T1.d1")["status"] == "applied", assert_no_owner_item=True)
+    assert len(_plan_review_jobs(layout)) == 2, "the continuation, never a third stray job"
+
+
+def test_case9_a_login_failure_reroute_continues_the_same_approval_and_rebinds_its_job(layout):
+    _write_routing(layout, ROUTING)
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
+    doc = base_plan(subject="T1", ops=[_create_op("T2")])
+    plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
+    sup = Supervisor(layout, sleep_s=0)
+    stored = plans.open_plan_review(sup, "T1.d1")
+    role = stored["plan_review"]["role"]
+    job_id = stored["plan_review"]["job"]
+    rec = jobs_mod.read(layout, job_id)
+
+    sup.reroute(rec, "claude_cli", "login required (test)", kind="plan_review")
+
+    closed = jobs_mod.read(layout, job_id)
+    assert closed["phase"] == "DONE" and closed.get("result") == "REROUTED" and closed.get("continued")
+    successors = [r for r in _plan_review_jobs(layout) if r["attempt_id"] != job_id]
+    assert len(successors) == 1, "exactly one rerouted successor, dispatched as plan_review"
+    new_job = successors[0]
+    assert new_job.get("plan_review_plan") == "T1.d1" and new_job.get("plan_review_role") == role
+    assert plans.load_plan(layout, "T1.d1")["plan_review"]["job"] == new_job["attempt_id"]
+
+    run_until(layout, lambda: plans.load_plan(layout, "T1.d1")["status"] == "applied", assert_no_owner_item=True)
+
+
+def test_revise_clears_a_finished_plan_review_so_the_corrected_plan_gets_a_fresh_session(layout, monkeypatch):
+    _write_routing(layout, ROUTING)
+    make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
+    doc = base_plan(subject="T1", ops=[_create_op("T2")])
+    plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
+    monkeypatch.setenv("FAKE_PLAN_REVIEW_DECISION", "REVISE")
+
+    run_until(layout, lambda: plans.load_plan(layout, "T1.d1")["status"] == "refused")
+
+    refused = plans.load_plan(layout, "T1.d1")
+    old_job = refused["plan_review"]["job"]
+    assert old_job, "the refusal still carries the session that answered it"
+
+    corrected = base_plan(subject="T1", rev=tasks_mod.load(layout, "T1").rev, ops=[_create_op("T3")])
+    revised = plans.revise(layout, "T1.d1", corrected, by="diagnosis")
+    assert not revised.get("plan_review"), "a finished REVISE session answers for the old operations, not these"
+    assert revised["status"] == "awaiting_approval"
+
+    monkeypatch.delenv("FAKE_PLAN_REVIEW_DECISION")       # the next session approves (the fixture's own default)
+    run_until(layout, lambda: plans.load_plan(layout, "T1.d1")["status"] == "applied", assert_no_owner_item=True)
+
+    final = plans.load_plan(layout, "T1.d1")
+    assert final["plan_review"]["job"] != old_job, "a fresh session, never the stale closed one"
+    assert (layout.tasks / "T3.yaml").exists() and not (layout.tasks / "T2.yaml").exists()
