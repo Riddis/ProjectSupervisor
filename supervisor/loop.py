@@ -569,6 +569,10 @@ class Supervisor:
         # earlier, unrelated grant left behind.
         grant = escalation_mod.current_grant(self.layout, task_id)
         kind = (rec.get("spec") or {}).get("kind", "delivery")
+        plan_review_rebind = None    # (plan_id, task_id, pre_rev, new_job, role), set below; applied once
+                                      # this whole call's bookkeeping is done (the closing add_note included),
+                                      # never mid-way -- rebind_plan_review_job's own CAS reads the subject's
+                                      # rev fresh at that point, covering every bump this call makes
         if kind == "review":
             task = self._rebuild_or_refuse(review_mod.rebuild, rec, "review packet")
             if task is None:                                  # inputs moved on; pending() queues a fresh review instead
@@ -588,6 +592,17 @@ class Supervisor:
             extra["continuation_grant"] = grant
             self.dispatch(task, rec["adapter"], deferred_until=until, note=f"continuation after {reason}", kind=diagnosis_mod.KIND, extra=extra,
                          cause="continuation", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        elif kind == "plan_review":
+            task = self._rebuild_or_refuse(plans_mod.rebuild_plan_review, rec, "plan_review packet")
+            if task is None:
+                jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso(), error=result.error)
+                return
+            extra = {k: rec[k] for k in ("plan_review_plan", "plan_review_role") if k in rec}
+            extra["continuation_grant"] = grant
+            pre_rev = tasks_mod.load(self.layout, task_id).rev   # before dispatch(); nothing in this branch writes earlier
+            new_rec = self.dispatch(task, rec["adapter"], deferred_until=until, note=f"continuation after {reason}", kind="plan_review",
+                                    extra=extra, cause="continuation", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+            plan_review_rebind = (extra["plan_review_plan"], task_id, pre_rev, new_rec["attempt_id"], extra["plan_review_role"])
         else:
             task = tasks_mod.load(self.layout, task_id)
             overrides = review_mod.fallback_overrides(rec)
@@ -616,6 +631,11 @@ class Supervisor:
             held_detail = f" ({held['note']})" if held.get("note") else ""
             held_note = f" — held by the owner{held_detail}; it will launch once they release the Hold"
         tasks_mod.add_note(self.layout, task_id, f"{rec['attempt_id']}: {reason}; continuation {n + 1} queued{held_note}", actor="loop")
+        if plan_review_rebind is not None:
+            # Applied last, once every write this call makes to the subject (this `add_note` included) is
+            # already done: `rebind_plan_review_job`'s own refresh reads the subject's rev as it stands THEN,
+            # covering every bump this whole continuation makes, not only the one inside `dispatch()`.
+            plans_mod.rebind_plan_review_job(self.layout, *plan_review_rebind)
 
     def _rebuild_or_refuse(self, rebuild, rec: dict, where: str) -> Task | None:
         """`rebuild(layout, rec)` for a continuation or a reroute, or None when its own brief refused.
@@ -670,6 +690,10 @@ class Supervisor:
         record simply closes with no successor, exactly as `requeue()`'s diagnosis branch does. The per-kind
         rebuild itself (`_reroute_rebuild`) is shared with `_repair_reroutes()`, so a crash between this
         record's own close and its successor's write recovers exactly the same way."""
+        # Read before ANY write this call makes to the subject (the note just below included): a plan_review's
+        # CAS (`rebind_plan_review_job`) must see the rev as it stood before this whole reroute started, or its
+        # own earlier note would already read as drift nothing else made and the CAS would refuse to absorb it.
+        pre_rev = tasks_mod.load(self.layout, rec["task_id"]).rev if kind == "plan_review" else None
         rec = jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result="REROUTED", finished=now_iso(),
                                  error=reason, rerouted_to=lane, rerouted_job=job_overrides or None,
                                  rerouted_extra=extra or None)
@@ -684,10 +708,13 @@ class Supervisor:
         if task is None:
             jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", continued=True)
             return jobs_mod.read(self.layout, rec["attempt_id"])
-        self.dispatch(task, lane, note=f"rerouted from {rec['adapter']}", kind=kind,
-                      extra={"rerouted_from": rec["attempt_id"], **kind_extra},
-                      reason=f"fallback: {rec['adapter']} unavailable ({reason}); rerouted to {lane}",
-                      cause="reroute", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        new_rec = self.dispatch(task, lane, note=f"rerouted from {rec['adapter']}", kind=kind,
+                                extra={"rerouted_from": rec["attempt_id"], **kind_extra},
+                                reason=f"fallback: {rec['adapter']} unavailable ({reason}); rerouted to {lane}",
+                                cause="reroute", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        if kind == "plan_review" and kind_extra.get("plan_review_plan"):
+            plans_mod.rebind_plan_review_job(self.layout, kind_extra["plan_review_plan"], rec["task_id"], pre_rev,
+                                             new_rec["attempt_id"], kind_extra["plan_review_role"])
         jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", continued=True)
         return jobs_mod.read(self.layout, rec["attempt_id"])
 
@@ -695,7 +722,9 @@ class Supervisor:
         """The task and extras a reroute's successor dispatches with, by `kind` - diagnosis rebuilds via
         `diagnosis_mod.rebuild` (it tolerates a BLOCKED task on purpose, the common status for one, and returns
         None only once the task has moved past it: COMPLETE or CANCELLED, or when its own brief refused —
-        `_rebuild_or_refuse`) and carries its `diag_*` extras;
+        `_rebuild_or_refuse`) and carries its `diag_*` extras; `plan_review` rebuilds via
+        `plans_mod.rebuild_plan_review` the same way and carries its `plan_review_plan`/`plan_review_role`
+        extras - `reroute()` itself rebinds the plan's own stamped job id to the successor once this returns;
         every other kind just reloads the task, with the fallback's own model/effort (`rerouted_job`) merged
         into its job block. Both shapes carry the dispatch extras the reroute resolved (`rerouted_extra`:
         the same-vendor flag). All of it is read back from the refused record, where `reroute()` wrote
@@ -703,14 +732,19 @@ class Supervisor:
         (torn-write recovery) can never drift about what a reroute's successor carries - not its kind, not its
         extras and not its job. A review never reaches either (reroute() is never called for one).
 
-        `rerouted_job` is not applied to a diagnosis, matching `requeue()`'s own diagnosis branch (its prompt
-        and lane keys come from the diagnosis itself, not the task's job block)."""
+        `rerouted_job` is not applied to a diagnosis or a plan_review, matching `requeue()`'s own branches for
+        each (their prompt and lane keys come from the diagnosis or the plan itself, not the task's job block)."""
         extra = dict(rec.get("rerouted_extra") or {})
         if kind == diagnosis_mod.KIND:
             task = self._rebuild_or_refuse(diagnosis_mod.rebuild, rec, "diagnosis packet")
             if task is None:
                 return None, {}
             return task, {**{k: rec[k] for k in rec if k.startswith("diag_")}, **extra}
+        if kind == "plan_review":
+            task = self._rebuild_or_refuse(plans_mod.rebuild_plan_review, rec, "plan_review packet")
+            if task is None:
+                return None, {}
+            return task, {**{k: rec[k] for k in ("plan_review_plan", "plan_review_role") if k in rec}, **extra}
         task = tasks_mod.load(self.layout, rec["task_id"])
         overrides = rec.get("rerouted_job") or {}
         if overrides:
@@ -1808,15 +1842,18 @@ class Supervisor:
     def _repair_reroutes(self, task_id: str, recs: list[dict]) -> bool:
         """repair_continuations() for REROUTED records; True when the task's newest record was one (handled here).
 
-        A diagnosis reroute's successor is rebuilt the same way `reroute()`'s own live path does
-        (`_reroute_rebuild`, sharing one mechanism between the two callers): it is never gated on IN_PROGRESS
-        (diagnosis.rebuild tolerates a BLOCKED task on purpose, the common status for one) and it is always
-        marked `continued` once rebuilt — the diagnosis-shaped bug this guards against had two faces: a task
-        that WAS IN_PROGRESS got redispatched through the plain delivery branch below (losing the diagnosis's
-        own kind and every `diag_*` extra), and a task that was BLOCKED, as a diagnosis more commonly leaves it,
-        hit the delivery branch's `continue` before ever reaching the `continued` write and was revisited,
-        unrepaired, on every later tick. A delivery reroute keeps its own, narrower rule unchanged: it is only
-        ever redispatched while the task is still IN_PROGRESS.
+        A diagnosis or a plan_review reroute's successor is rebuilt the same way `reroute()`'s own live path
+        does (`_reroute_rebuild`, sharing one mechanism between the two callers): neither is ever gated on
+        IN_PROGRESS (`diagnosis.rebuild` tolerates a BLOCKED task on purpose, the common status for one, and a
+        plan's own subject is routinely BLOCKED or FAILED too — the state a recovery plan exists to repair) and
+        both are always marked `continued` once rebuilt — the diagnosis-shaped bug this guards against had two
+        faces: a task that WAS IN_PROGRESS got redispatched through the plain delivery branch below (losing the
+        diagnosis's own kind and every `diag_*` extra), and a task that was BLOCKED, as a diagnosis or a
+        plan_review subject more commonly is, hit the delivery branch's `continue` before ever reaching the
+        `continued` write and was revisited, unrepaired, on every later tick. A plan_review's own job id is
+        rebound on the plan the same way the live path does, once its successor is actually dispatched. A
+        delivery reroute keeps its own, narrower rule unchanged: it is only ever redispatched while the task is
+        still IN_PROGRESS.
 
         Either shape dispatches the payload the refused record itself carries - the fallback's own model and
         effort (`rerouted_job`) and the same-vendor flag (`rerouted_extra`) - not a plain attempt on the
@@ -1832,7 +1869,7 @@ class Supervisor:
                 if lane not in REGISTRY:
                     continue
                 kind = (r.get("spec") or {}).get("kind", "delivery")
-                if kind != diagnosis_mod.KIND:
+                if kind not in (diagnosis_mod.KIND, "plan_review"):
                     try:
                         status = tasks_mod.load(self.layout, task_id).status
                     except Exception:
@@ -1841,10 +1878,15 @@ class Supervisor:
                         continue
                 task, kind_extra = self._reroute_rebuild(r, kind)
                 if task is not None:
-                    self.dispatch(task, lane, note=f"rerouted from {r['adapter']}", kind=kind,
-                                  extra={"rerouted_from": r["attempt_id"], **kind_extra},
-                                  reason=f"fallback: {r['adapter']} unavailable ({r.get('error')}); rerouted to {lane}",
-                                  cause="reroute", attempt=r.get("attempt"), parent=r["attempt_id"])
+                    new_rec = self.dispatch(task, lane, note=f"rerouted from {r['adapter']}", kind=kind,
+                                            extra={"rerouted_from": r["attempt_id"], **kind_extra},
+                                            reason=f"fallback: {r['adapter']} unavailable ({r.get('error')}); rerouted to {lane}",
+                                            cause="reroute", attempt=r.get("attempt"), parent=r["attempt_id"])
+                    if kind == "plan_review" and kind_extra.get("plan_review_plan"):
+                        # No CAS here (`pre_rev=None`): the crashed call's own pre_rev was only ever a local
+                        # variable, lost with the process that held it, never durable anywhere to read back.
+                        plans_mod.rebind_plan_review_job(self.layout, kind_extra["plan_review_plan"], r["task_id"],
+                                                         None, new_rec["attempt_id"], kind_extra["plan_review_role"])
             jobs_mod.set_phase(self.layout, r["attempt_id"], "DONE", continued=True)
         return last.get("result") == "REROUTED"
 
