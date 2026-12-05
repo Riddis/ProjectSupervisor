@@ -39,11 +39,11 @@ MAX_INGEST_ERRORS = 3    # a record whose own ingest() call raises the same exce
 
 # The release that made every dispatch write a `record_digests` block on the job's own record (even empty, when
 # nothing was owed). The job record form at this head carries no framework-version field, so a record with no
-# block at all is bound by the one dating field every record already carries instead: `jobs.prepare`'s own
-# `created` dispatch timestamp (jobs.py, `now_iso()`). One dispatched before this date predates the field and
-# is read exactly as it always was, with a note, no migration owed; one dispatched at or after it with no block
-# is the shape a bypass would produce, and is refused — absence alone is never read as "this job predates it".
-RECORD_DIGESTS_SINCE = "2026-12-02T00:00:00+00:00"
+# block at all cannot be told apart, by its shape, from one a bypass stripped on purpose — a calendar cutoff
+# tried that once (refused once, for a delivery an upgrade's own clock happened to land on the wrong side of)
+# and is gone: absence of the block is read exactly as it always was, no date involved and no migration owed.
+# What a bypass cannot also forge is a digest already taken: a record the block DOES name, found missing or
+# changed, is refused regardless of when the job was dispatched (`_record_digest_problem`, `record_digest_mismatches`).
 
 GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
                                 # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
@@ -947,26 +947,21 @@ class Supervisor:
 
     def _record_digest_problem(self, rec: dict) -> str | None:
         """None when this attempt's three dispatch-time run-directory records still match the digest
-        `record_digests` took of them at dispatch, or when this record is bound to carry none. Otherwise the
-        one mismatch found, naming the record and what is wrong with it, for the caller to fold into a refusal
-        before `verify_mod.verify` ever reads the (possibly forged) record itself.
+        `record_digests` took of them at dispatch, or when this record carries no `record_digests` block at
+        all. Otherwise the one mismatch found, naming the record and what is wrong with it, for the caller to
+        fold into a refusal before `verify_mod.verify` ever reads the (possibly forged) record itself.
 
-        `record_digests` missing from the job record entirely (not merely empty) is read as "nothing was owed"
-        only when none of `RECORD_DIGEST_FILES` exists under this run directory either — a job kind that never
-        wrote any of them (review, diagnosis, a pre-attempt-model record), never the live risk this check
-        exists for. One that DOES hold at least one of the three, with no digest block to check it against, is
-        bound by `jobs.prepare`'s own `created` dispatch timestamp (the job record form at this head carries no
-        framework-version field): before `RECORD_DIGESTS_SINCE` it predates the field and is read exactly as it
-        always was, no migration owed before the loop may start; at or after it, the absence is itself the
-        shape a bypass would produce, and is refused."""
+        A missing block is never refused by itself: a job kind that never wrote any of the three (review,
+        diagnosis, a pre-attempt-model record) never owed one, and a job dispatched before this release wrote
+        none either — the two read alike, with no date in it, because the job record form at this head carries
+        no framework-version field to tell them apart, and a calendar cutoff that tried to stand in for one
+        refused a delivery its own clock landed on the wrong side of. What a bypass cannot also forge is a
+        digest already taken: a record the block DOES name, found missing or changed since dispatch, is
+        refused regardless of when the job was dispatched."""
         run_dir = (rec.get("spec") or {}).get("run_dir")
         digests = rec.get("record_digests")
         if digests is None:
-            has_records = run_dir and any((Path(run_dir) / name).exists() for name in verify_mod.RECORD_DIGEST_FILES)
-            if not has_records or _epoch(rec.get("created") or "") < _epoch(RECORD_DIGESTS_SINCE):
-                return None
-            return ("this attempt's own job record carries no record_digests block for the run-directory "
-                    "records it does hold, and was created at or after the release that always writes one")
+            return None
         mismatches = verify_mod.record_digest_mismatches(run_dir, digests)
         return mismatches[0] if mismatches else None
 

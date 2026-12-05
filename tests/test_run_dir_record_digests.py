@@ -3,9 +3,10 @@ authority_before.json, conditions.json, all beside each other in the attempt's o
 attempt itself can write them. A digest of each, taken the moment it is written and carried on the job's own
 record under state/ (never beside the files themselves), is what lets verification refuse a delivery whose own
 record no longer reads as it did at dispatch - deleted, or rewritten - instead of silently falling back or
-trusting a forged manifest. A job record with no digest block at all is read exactly as before this release,
-with no migration owed, but only while its own dispatch timestamp predates the release that started writing one;
-absence alone, on a record dated at or after it, is refused rather than trusted."""
+trusting a forged manifest. A job record with no digest block at all is read exactly as before this release, with
+no migration owed and no date involved: a calendar cutoff stood in for the framework-version field this job
+record form does not carry, refused a delivery its own clock landed on the wrong side of, and is gone - absence
+of the block is never, by itself, a reason to refuse."""
 from __future__ import annotations
 
 import json
@@ -15,7 +16,7 @@ import yaml
 
 from supervisor import jobs, tasks, verify
 from supervisor.adapters import REGISTRY, Result
-from supervisor.loop import RECORD_DIGESTS_SINCE, Supervisor
+from supervisor.loop import Supervisor
 from tests.conftest import make_task
 
 
@@ -147,9 +148,9 @@ def test_dispatch_always_writes_the_digest_block_present_even_when_empty(layout,
 
 
 def test_a_record_with_no_digest_block_from_before_the_release_falls_back_with_a_note(layout):
-    """One in-flight, pre-release record: dispatched before RECORD_DIGESTS_SINCE, so it predates the
-    `record_digests` field entirely - read exactly as verification has always read it, with the existing
-    fallback note, no migration owed before the loop may start."""
+    """One in-flight, pre-release record: dispatched by a version that never wrote the `record_digests`
+    field at all - read exactly as verification has always read it, with the existing fallback note, no
+    migration owed before the loop may start."""
     task = _owned_task(layout)
     run_dir = layout.runs / task.id / "T.a1"
     run_dir.mkdir(parents=True)
@@ -158,7 +159,7 @@ def test_a_record_with_no_digest_block_from_before_the_release_falls_back_with_a
     (run_dir / "before_manifest.json").write_text(json.dumps(verify.snapshot(layout, task)), encoding="utf-8")
     rec = jobs.write(layout, {"attempt_id": "T.a1", "task_id": task.id, "adapter": "python", "phase": "RUNNING",
                              "spec": {"kind": "delivery", "run_dir": str(run_dir)}, "handle": {},
-                             "created": "2026-11-01T00:00:00+00:00"})        # before RECORD_DIGESTS_SINCE
+                             "created": "2026-11-01T00:00:00+00:00"})
     assert "record_digests" not in rec
 
     v = _deliver(layout, rec, files=("mine/x.txt",), command="pytest mine/test_ok.py -p no:cacheprovider")
@@ -167,20 +168,24 @@ def test_a_record_with_no_digest_block_from_before_the_release_falls_back_with_a
     assert "fell back to the current configuration" in v.detail
 
 
-def test_a_record_with_no_digest_block_dated_at_or_after_the_release_is_refused(layout):
+def test_a_record_with_no_digest_block_is_accepted_whatever_its_own_dispatch_date(layout):
+    """The one case a calendar cutoff once got wrong: a delivery an upgrade's own clock happened to land on
+    the wrong side of, refused for a date rather than for anything the record itself showed. A missing
+    `record_digests` block is read the same way regardless of when the job was dispatched - here, a date
+    later than every other fixture in this file uses, well after any release this corpus names."""
     task = _owned_task(layout)
     run_dir = layout.runs / task.id / "T.a1"
     run_dir.mkdir(parents=True)
     (run_dir / "conditions.json").write_text(json.dumps(verify.resolved_conditions(layout)), encoding="utf-8")
     rec = jobs.write(layout, {"attempt_id": "T.a1", "task_id": task.id, "adapter": "python", "phase": "RUNNING",
                              "spec": {"kind": "delivery", "run_dir": str(run_dir)}, "handle": {},
-                             "created": RECORD_DIGESTS_SINCE})
+                             "created": "2027-06-01T00:00:00+00:00"})
     assert "record_digests" not in rec
 
     v = _deliver(layout, rec, files=("mine/x.txt",), command="pytest mine/test_ok.py -p no:cacheprovider")
 
-    assert v.ok is False
-    assert "record_digests" in v.detail
+    assert v.ok is True, v.detail
+    assert "record_digests" not in v.detail
 
 
 def test_a_job_record_built_without_any_run_dir_record_at_all_is_not_refused(layout):
@@ -193,7 +198,7 @@ def test_a_job_record_built_without_any_run_dir_record_at_all_is_not_refused(lay
     run_dir.mkdir(parents=True)
     rec = jobs.write(layout, {"attempt_id": "T.a1", "task_id": task.id, "adapter": "python", "phase": "RUNNING",
                              "spec": {"kind": "delivery", "run_dir": str(run_dir)}, "handle": {},
-                             "created": RECORD_DIGESTS_SINCE})
+                             "created": "2027-06-01T00:00:00+00:00"})
     assert "record_digests" not in rec
 
     v = _deliver(layout, rec, files=("mine/x.txt",), command="pytest mine/test_ok.py -p no:cacheprovider")
