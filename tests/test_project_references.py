@@ -1264,6 +1264,30 @@ def test_a_version_token_in_a_file_name_is_not_mistaken_for_a_finding_id(monkeyp
         assert expected_token in tokens, expected_token
 
 
+def test_a_python_version_marker_and_an_architecture_in_a_file_name_pass(monkeypatch, tmp_path):
+    """Two filename rows a required check once refused by accident: a Python version marker (`py3_11`) and a
+    processor architecture (`x86_64`) are not ids, but the underscore each one carries reads back as a hyphen
+    the same way a real id's would,
+    landing on `FINDING_ID_IN_FILENAME`'s letter-digit-hyphen-digit shape by accident. Freed by the literal in
+    the file-name rule itself, with the shape left to hold every other filename of its own pattern -- proven
+    against the real scan the same way the honest-version-token regression above is."""
+    import tests.test_project_references as guard
+    fake_changelog = tmp_path / "CHANGELOG.md"
+    fake_changelog.write_text(f"# Changelog\n\n## {CHANGELOG_CUTOFF_VERSION} — 2026-11-29\n",
+                              encoding="utf-8")
+    freed = {
+        "tools/zz_py3_11_shim.py",
+        "tools/zz_x86_64_build.py",
+    }
+    monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
+    monkeypatch.setattr(guard, "_repo_files", lambda: [fake_changelog])
+    monkeypatch.setattr(guard, "_tracked_paths", lambda: {"CHANGELOG.md"} | freed)
+    hits = guard._scan()
+    held_rels = {key[0] for key, _ in hits}
+    assert held_rels.isdisjoint(freed), held_rels & freed
+
+
 def test_gate_names_are_the_table_this_repository_really_defines():
     """`GATE_NAMES` is what lets `RELEASE_FINDING_CODE` skip a gate beside its own release as a self-reference
     instead of a citation -- held equal to the gate table `docs/BOUNDARY.md` actually defines, a literal `G1`-`G7`,

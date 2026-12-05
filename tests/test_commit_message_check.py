@@ -167,3 +167,43 @@ def test_the_last_reviews_own_id_family_is_refused_a_framework_prefix_body_is_no
     clean = checker.scan_message("fix: tidy the retry queue",
                                  "closes RF-16 and OT-02, this repository's own refusal and owner-task codes")
     assert clean == []
+
+
+# A required check's own first list: eight rows it once refused by accident even though each is this
+# repository's own ordinary vocabulary -- three algorithm names and a paper size (freed by a named literal) and
+# two pull-request references (freed by the `PR-` safe prefix) -- the shape itself untouched, so every other
+# member of its own family (the nine controls below) stays held. The two filename rows are not ids and are
+# freed by `tests/test_project_references.py`'s own filename rule instead; see that module's regression.
+FIRST_LIST_LITERALS = ["HS-256", "RS-256", "ES-256", "A4-10"]
+FIRST_LIST_PR_PREFIXED = ["PR-35", "PR-128"]
+
+
+def test_the_first_lists_literals_and_pr_prefix_pass_clean(checker):
+    for token in FIRST_LIST_LITERALS + FIRST_LIST_PR_PREFIXED:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations == [], f"{token} should pass clean, got {violations}"
+
+
+# Nine controls, each an invented id of the shape named beside it, never a real id of any project (the mapping
+# from invented id to shape lives in this task's own release record, not here). Every one must be refused both
+# before and after the fix that frees the first list above -- the last three are held by a named prefix (the
+# decision/inbox/issue id shapes) rather than by the review-finding shape itself. Built by concatenation, like
+# the samples above, at a split point that cannot itself be mistaken for a shorter id or a bare code, so this
+# file's own source carries none of the shapes it tests for.
+NINE_CONTROLS = {
+    "VX" + "7-04": "two capitals, a digit, a hyphen, two digits",
+    "Q" + "8-41": "a capital, a digit, a hyphen, two digits",
+    "D-74" + "2": "a decision id (held by the D- prefix): a capital, a hyphen, three digits",
+    "H-61" + "8": "an inbox/issue id (held by the H- prefix): a capital, a hyphen, three digits",
+    "I-30" + "5": "an inbox/issue id (held by the I- prefix): a capital, a hyphen, three digits",
+    "MW" + "-417": "two capitals, a hyphen, three digits",
+    "N" + "7-4": "a capital, a digit, a hyphen, one digit",
+    "B5" + "-9": "a capital, a digit, a hyphen, one digit",
+    "ZQ" + "-06": "two capitals, a hyphen, two digits",
+}
+
+
+def test_the_nine_controls_stay_refused(checker):
+    for token in NINE_CONTROLS:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations, f"{token} ({NINE_CONTROLS[token]}) should still be refused"
