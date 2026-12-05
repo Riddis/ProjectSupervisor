@@ -13,8 +13,6 @@
 import sys
 import time
 
-import pytest
-
 from supervisor import commands, jobs, tasks, testing
 from supervisor.adapters.base import Result
 from supervisor.loop import Supervisor
@@ -58,7 +56,7 @@ def _unforced_blocked(layout, tid="T", note="stop this, I want to look first"):
                                                                  "force": False}, actor="owner")
 
 
-# ---------------------------------------------------------------------- case 1 & 2: FL4-01, the open-job sequence
+# --------------------------------------- case 1 & 2: the owner's BLOCKED against an open job, and its release
 
 
 def test_forced_blocked_against_a_running_job_starts_no_further_attempt(layout):
@@ -159,7 +157,7 @@ def test_forced_blocked_with_no_open_job_is_unchanged(layout):
     assert task.forced and task.forced["by"] == "owner"
 
 
-# ---------------------------------------------------------------------- case 4: FL4-05, routed at once
+# ---------------------------------------------------------- case 4: a deterministic job's first failure, routed at once
 
 
 def test_a_deterministic_jobs_first_failure_is_routed_without_the_stall_grace(layout):
