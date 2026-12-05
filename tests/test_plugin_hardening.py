@@ -228,7 +228,19 @@ def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage
     assert not any(e["event"] == "loop_error" for e in events)
 
 
-def test_a_throwing_adapter_does_not_block_the_run_loop(layout):
+@pytest.mark.usefixtures("fake_claude")
+def test_a_throwing_adapter_does_not_block_the_run_loop(layout, monkeypatch):
+    """2.13.0: each task's classified first failure is now routed (retried, then diagnosed on the repeat) within
+    the same run, not held for the stall grace - `store.now_iso` is patched to a strictly increasing clock so
+    every retry's own second failure lands in a distinct second (ordinary second-resolution timestamps would
+    otherwise sometimes collide with the first one, reaching the diagnosis route on some runs and not others);
+    `fake_claude` keeps that now-deterministic diagnosis off the real model client the suite refuses to launch."""
+    import itertools
+    from supervisor import store as store_mod
+    counter = itertools.count()
+    monkeypatch.setattr(store_mod, "now_iso",
+                        lambda: f"2026-01-01T00:00:{next(counter):02d}+00:00")
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "owner"
     register(BoomAdapter())
     REGISTRY["boom_lane"].mode = "prepare"
     for tid in "ABCDEFG":
