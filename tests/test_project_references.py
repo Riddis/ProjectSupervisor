@@ -1117,7 +1117,7 @@ TWENTY_TWO_SAMPLES = [
     ("task id one digit", "see " + "T21" + "-4 for the contract", True),
     ("inbox id above 099", "answered in " + "H-13" + "5", True),
     ("decision id above 099", "decided in " + "D-13" + "1", True),
-    ("doc name, no suffix", "listed in " + "AFTER" + "_PHASE9 sec" + "tion 5", True),
+    ("doc name, no suffix", "listed in " + "ORBIT" + "_STAGE4 sec" + "tion 5", True),
     ("doc name, no suffix 2", "per the " + "LEDGER" + "_NOTES document", True),
     ("workstation path", "cloned to " + r"E:\Work\Framework", True),
     ("personal e-mail", "ask " + "jordan@coldmail.test", True),

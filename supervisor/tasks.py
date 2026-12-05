@@ -353,8 +353,8 @@ def validate_graph(tasks: dict[str, Task]) -> list[str]:
     return errors
 
 
-# {name}, S1..S6, EXP-1xx, T10-xx, round_N: shorthand a person reads — usually, but not always, never a file that will
-# exist (`out/xx.json` and `round_N_results.txt` are legal names), so these are warnings, not refusals
+# {name}, stage1..stage6, JOB-1xx, P3-xx, round_N: shorthand a person reads — usually, but not always, never a file
+# that will exist (`out/xx.json` and `round_N_results.txt` are legal names), so these are warnings, not refusals
 _PLACEHOLDER = re.compile(r"[{}]|\.\.(?!/)|(?<![A-Za-z])[0-9]*xx(?![A-Za-z])|_N(?![A-Za-z0-9])")
 # characters no file name can hold on Windows (`<id>` is the usual placeholder); `*?` are globs, `:` is checked as a drive
 _ILLEGAL = re.compile(r'[<>"|\x00-\x1f]')
@@ -410,7 +410,7 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     `runs/` or under `state/` outside the one shape `_store_scope_allowed` permits — the loop keeps both as a
     run's own evidence and never as a deliverable, so no artifact entry there can ever be satisfied.
 
-    Warnings — the spelling looks like prose or a placeholder ("runs contact sheets", "S1..S6", "EXP-1xx",
+    Warnings — the spelling looks like prose or a placeholder ("renders thumbnails", "stage1..stage6", "JOB-1xx",
     "round_N") but is a legal file name, and real projects do name files "Final Report.md" or "out/xx.json". The
     contract is accepted and the warning returned to the caller; an entry that already matches a file under `root`
     raises none.
