@@ -608,6 +608,23 @@ ALLOWED_INBOX_ISSUE_IDS = {"H-001", "H-002", "I-001", "I-002", "H-999", "H-777",
 # (`D-001-project-setup.md`, named that way in the setup skill and the interview doc for any project adopting
 # the framework) -- never a citation of this repository's own D-001.
 ALLOWED_DECISION_IDS = {"D-001", "D-900", "D-901"}
+# Three algorithm names and a paper size fit `FINDING_ID`'s two-letter-hyphen-digits and single-letter-digit-
+# hyphen-digits shapes by accident -- this repository's own ordinary vocabulary, never a citation. Freed by the
+# literal, not by widening either shape: the shape still holds every other member of its own family (the nine
+# invented controls `tests/test_commit_message_check.py` holds for exactly this reason).
+ALLOWED_FINDING_ID_LITERALS = {"HS-256", "RS-256", "ES-256", "A4-10"}
+# A pull-request reference: any digit run after `PR-` is this repository's own ordinary vocabulary regardless of
+# its value, so the next pull request is never caught by surprise. A prefix check, not a widened shape -- `PR-`
+# is excluded from `FINDING_ID`'s two-letter family the same way `RF-`/`OT-` already are, just checked here
+# instead of inside the pattern, since it is this project-commissioning repository's own release process that
+# writes "PR-<n>", not a shape every two-letter prefix shares.
+FINDING_ID_SAFE_PREFIXES = ("PR-",)
+
+
+def _is_allowed_finding_id(token: str) -> bool:
+    return token in ALLOWED_FINDING_ID_LITERALS or token.startswith(FINDING_ID_SAFE_PREFIXES)
+
+
 # `docs/plan/` documents a *new* project creates for itself, or a test's own invented artifact path: the
 # documented plan path (the setup skill, the interview doc and the template all name it) and one fixture's
 # stand-in document name, written and read inside that test alone.
@@ -878,6 +895,13 @@ FINDING_ID_IN_FILENAME = re.compile(
 TASK_ID_IN_FILENAME = re.compile(r"\bT\d{1,2}-\d{1,3}\b")
 DECISION_ID_IN_FILENAME = re.compile(r"\bD-\d{3,}\b")
 INBOX_ISSUE_ID_IN_FILENAME = re.compile(r"\bH-\d{3,}\b|\bOT-\d{3,}\b|\bI-\d{3,}\b")
+# A Python version marker and a processor architecture, read back through the same underscore-to-hyphen
+# translation as a real id, fit `FINDING_ID_IN_FILENAME`'s letter-digit-hyphen-digit shape by accident -- not an
+# id at all, so freed here by the literal rather than by widening the shape every other filename of that shape
+# is still held by. Built by concatenation, like the content-shape samples elsewhere in this file, so the
+# content-scanning `FINDING_ID` shape below does not also read this literal, uppercased exceptions list as a
+# citation in its own right.
+ALLOWED_FINDING_ID_FILENAME_LITERALS = {"PY" + "3-11", "X86" + "-64"}
 
 TEMPLATE_SAMPLES_REL = "supervisor/template/agents/schemas/"
 
@@ -906,6 +930,8 @@ def _scan_filenames(hits: list) -> None:
                 if rx is DECISION_ID_IN_FILENAME and token in ALLOWED_DECISION_IDS:
                     continue
                 if rx is INBOX_ISSUE_ID_IN_FILENAME and token in ALLOWED_INBOX_ISSUE_IDS:
+                    continue
+                if rx is FINDING_ID_IN_FILENAME and token in ALLOWED_FINDING_ID_FILENAME_LITERALS:
                     continue
                 _add(hits, rel, 0, token, f"{rel}: {label} in the file name, {token!r}")
 
@@ -956,6 +982,8 @@ def _scan() -> list[tuple[tuple[str, int, str], str]]:
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
             if not shipped_changelog_history:
                 for m in FINDING_ID.finditer(line):
+                    if _is_allowed_finding_id(m.group(0)):
+                        continue
                     _add(hits, rel, no, m.group(0), f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
                 for m in BARE_FINDING_CODE.finditer(line):
                     if (rel, no, m.group(0)) in PACKAGE_AREA_FINDING_CODE_EXCEPTIONS:
@@ -1112,6 +1140,8 @@ def _is_held(text: str) -> bool:
             if rx is DECISION_ID and m.group(0) in ALLOWED_DECISION_IDS:
                 continue
             if rx is INBOX_ISSUE_ID and m.group(0) in ALLOWED_INBOX_ISSUE_IDS:
+                continue
+            if rx is FINDING_ID and _is_allowed_finding_id(m.group(0)):
                 continue
             return True
     for m in DOC_NAME_BARE.finditer(text):
