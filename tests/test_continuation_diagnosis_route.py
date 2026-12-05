@@ -370,7 +370,8 @@ def start_manager_grant(layout, sup):
     make_task(layout, "T")
     tasks.set_status(layout, "T", "IN_PROGRESS")
     continuation_chain(layout, "T")
-    tasks.set_status(layout, "T", "BLOCKED", note="T.a4: capacity limit after 3 continuations")
+    # actor="loop" matches the loop's own write (loop.py:387,1648), not the owner's unforced BLOCKED
+    tasks.set_status(layout, "T", "BLOCKED", actor="loop", note="T.a4: capacity limit after 3 continuations")
     # attempt 5, not some far-off number: requeue()'s own crash-safety check ("a newer attempt already exists",
     # loop.py:157) keys off the attempt number alone, and a gap here would make a later fresh continuation's
     # attempt number look OLDER than this diagnosis job and never get dispatched.
