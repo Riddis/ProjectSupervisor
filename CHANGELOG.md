@@ -3,16 +3,16 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
-## 2.12.1 — 2026-12-02
+## 2.12.1 — 2026-12-03
 
 - **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a repository
   whose path merely began with this project's own -- a release worktree named after the project it releases,
   sitting beside it -- could never receive a commit either, because a wildcard deny rule matched it and a deny
   beats the task's own allow.** A session dispatched to a task naming an external root among its own declared
-  test roots may now commit there with exactly `git -C <root> commit -F <message file>`, whether or not that
-  root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
-  refused as a guard against an accidental commit there, not a claim that every spelling of that path is
-  caught. No spelling was added or dropped from the deny list, and no configuration key added.
+  test roots may now commit there with any `git -C <root> commit ...` invocation, not only `-F <message file>`,
+  whether or not that root's own path happens to begin with this project's; a commit aimed at this project's own
+  checkout is refused as a guard against an accidental commit there, not a claim that every spelling of that path
+  is caught. No spelling was added or dropped from the deny list, and no configuration key added.
 
 - **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
   interpreter could not be run by its absolute path, and a later review round never got its own instruction.**
@@ -42,7 +42,7 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
   instead of starting clean.** The guard now also reads a two-letter, round-numbered finding family; scans a
   tracked file's own name, not only its contents; treats every tracked file it can read as text rather than
   checking a fixed list of suffixes; fixes its changelog cutoff to a named, already-released version instead of
-  searching for the first unreleased header; and its own baseline is now empty, with two illustrative rows
+  searching for the first unreleased header; and its own baseline is now empty, with eighteen illustrative rows
   carried instead as named exceptions. Two prose sites that pointed at an earlier review are restated in
   neutral words.
 
