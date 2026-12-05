@@ -278,25 +278,28 @@ def _commit_rules_for(path: Path) -> list[str]:
 
 
 def _commit_deny_rules_for(path: Path) -> list[str]:
-    """The exact-path rules plus every other spelling that still names the same checkout: a wildcard-suffixed
-    path catches a subdirectory and a trailing separator in one pattern (a prefix match, so it also repeats
-    the exact path -- kept anyway, since that is the spelling a worker is most likely to type and a reviewer
-    most likely to check for); a fixed `git -C .*` entry, since a dispatched session's own cwd already is the
-    project root; both `--git-dir` spellings, denied for `commit` outright regardless of what repository
-    they would name, since `-C` is the only route a worker is ever told to use; both `--work-tree` spellings,
-    denied the same blanket way and for the same reason; a global `-c` option before the verb and `--no-pager`,
-    each denied outright since a worker is never told to use either; and the lower-case-drive and
-    `/<drive>/<rest>` Git Bash spellings of this same path, exact and wildcard-suffixed like the first two.
-    A relative subdirectory name with no leading dot and a `..` traversal from an allowed root cannot be
-    named here: neither is literal text, so no prefix rule can enumerate them."""
+    """The exact-path rules plus every other spelling that still names the same checkout: a wildcard rule
+    ends at a path separator, so it catches a subdirectory and a trailing separator without also matching an
+    unrelated repository whose path merely begins with this one, such as a release worktree named after the
+    project it releases, sitting beside it; a fixed `git -C .*` entry, since a dispatched session's own cwd
+    already is the project root; both `--git-dir` spellings, denied for `commit` outright regardless of what
+    repository they would name, since `-C` is the only route a worker is ever told to use; both `--work-tree`
+    spellings, denied the same blanket way and for the same reason; a global `-c` option before the verb and
+    `--no-pager`, each denied outright since a worker is never told to use either; and the lower-case-drive
+    and `/<drive>/<rest>` Git Bash spellings of this same path, exact and boundary-wildcarded like the first
+    two. A relative subdirectory name with no leading dot and a `..` traversal from an allowed root cannot be
+    named here: neither is literal text, so no prefix rule can enumerate them. This is a guard against an
+    accidental commit landing in this project's own checkout, not a claim that every spelling of its path is
+    caught."""
     spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
     posix = path.as_posix()
     other_spellings = [posix.lower(), "/" + posix[0].lower() + posix[2:]]
     other_spellings = [s for s in other_spellings if s not in spellings]
+    sep = lambda spelling: "\\" if "\\" in spelling else "/"
     rules = [f"Bash(git -C {spelling} commit *)" for spelling in spellings]
-    rules += [f"Bash(git -C {spelling}* commit *)" for spelling in spellings]
+    rules += [f"Bash(git -C {spelling}{sep(spelling)}* commit *)" for spelling in spellings]
     rules += [f"Bash(git -C {spelling} commit *)" for spelling in other_spellings]
-    rules += [f"Bash(git -C {spelling}* commit *)" for spelling in other_spellings]
+    rules += [f"Bash(git -C {spelling}{sep(spelling)}* commit *)" for spelling in other_spellings]
     rules += ["Bash(git -C .* commit *)", "Bash(git --git-dir=* commit *)", "Bash(git --git-dir * commit *)"]
     rules += ["Bash(git --work-tree=* commit *)", "Bash(git --work-tree * commit *)"]
     rules += ["Bash(git -c * commit *)", "Bash(git --no-pager commit *)"]
