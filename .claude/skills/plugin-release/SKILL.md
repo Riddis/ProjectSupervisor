@@ -109,3 +109,4 @@ the tag comes after the build, never before. Before writing it:
 - The package's suite on the installed wheel, against both.
 - The artifact identified: version, wheel name, sha256, commit and tag. For a package under the framework
   repository's `packages/`, its CI jobs (oldest framework and HEAD) green on the release commit.
+- The GitHub release carries a title, not only a tag and a body.
