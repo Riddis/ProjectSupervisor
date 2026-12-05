@@ -4,6 +4,7 @@ rendered views for verification; doctor reports policy config problems."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from supervisor.paths import Layout
 from tests.conftest import make_task
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 
 
 def _configure(root: Path, entries: list, modules: dict[str, str]) -> Layout:
@@ -184,8 +186,22 @@ def _boom_task(layout, tid):
     tasks._update(layout, tid, lambda d: d.update(job={"adapter": "boom_lane"}))
 
 
+@pytest.mark.usefixtures("fake_claude")
 @pytest.mark.parametrize("stage", ["prepare", "submit", "collect"])
-def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage):
+def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage, monkeypatch):
+    """2.13.0: a classified deterministic failure is routed the moment it happens, never held for the stall
+    grace, so this no longer sits at one job record. `store.now_iso` is patched to a strictly increasing clock
+    so the sweep sees the retry's own later failure as a distinct stop (ordinary second-resolution timestamps
+    would otherwise sometimes collide with the first one, since both happen inside the same `once()` turn) -
+    the one thing about this test's timing that changed; `fake_claude` (the same stub
+    tests/test_exception_route_and_checkpoints.py uses for a manager diagnosis) keeps the resulting exception
+    route off the real model client the suite refuses to launch."""
+    import itertools
+    from supervisor import store as store_mod
+    counter = itertools.count()
+    monkeypatch.setattr(store_mod, "now_iso",
+                        lambda: f"2026-01-01T00:00:{next(counter):02d}+00:00")
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "owner"
     register(BoomAdapter())
     REGISTRY["boom_lane"].mode = stage
     _boom_task(layout, "X")
@@ -199,9 +215,16 @@ def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage
     task = tasks.load(layout, "X")
     assert task.status == TaskStatus.FAILED
     assert f"{stage} exploded" in (task.delivery.verification.detail or "")
-    assert len(list(layout.jobs.glob("X.*.json"))) == 1                  # no retry storm
+    # this release routes the classified failure at once: the one retry (X.a2) is already dispatched and has
+    # itself failed the same way, and that repeat (normalize() strips the digits a timestamp differs by) takes
+    # the exception route at once instead of waiting out the old grace period - one manager diagnosis (X.a2.d1),
+    # never a second blind retry
+    assert sorted(r["attempt_id"] for r in jobs.for_task(layout, "X")) == ["X.a1.s1", "X.a2.d1", "X.a2.s1"]
+    diag = jobs.read(layout, "X.a2.d1")
+    assert diag["diag_level"] == "manager" and diag["diag_action"] == "owner"
     events = [json.loads(l) for l in layout.log.read_text().splitlines()]
     assert any(e["event"] == "adapter_error" and e.get("stage") == stage for e in events)
+    assert any(e["event"] == "issue_opened" for e in events)             # the exception route, not a silent stall
     assert not any(e["event"] == "loop_error" for e in events)
 
 

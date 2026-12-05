@@ -256,8 +256,12 @@ def test_claim_released_when_the_holder_died(layout):
         sup.once()
         events = _claim_events(layout)
         assert events and events[-1]["reason"] == "dead"
-        rec = jobs.for_task(layout, "A")[-1]
-        assert rec["phase"] in ("DONE", "FAILED")
+        # 2.13.0: the classified dead-holder failure is routed at once, so by the end of this same once() a
+        # retry (A.a1 is no longer the newest record) is already dispatched; the dead holder's own record is
+        # the one that settles DONE/FAILED here, never the retry still open behind it
+        recs = {r["attempt_id"]: r for r in jobs.for_task(layout, "A")}
+        rec = recs["A.a1.s1"]
+        assert rec["phase"] == "DONE" and rec["result"] == "FAILED"
 
 
 def test_a_loop_restart_with_the_holder_still_running_does_not_release_the_claim(layout):

@@ -40,26 +40,30 @@ def test_reconcile_advance_leaves_an_in_flight_revision_in_progress__pure_state(
 
 def test_a_queued_retry_running_keeps_the_task_in_progress_through_once(layout):
     """The real sequence, through the process adapter and a real loop turn: a deterministic job exits 3 (declared
-    retryable) -> FAILED -> the stall sweep queues the one retry -> once() launches it (it now sleeps, still
-    running) -- and in that same turn the task must still read IN_PROGRESS, with its job record RUNNING."""
-    marker = layout.root / "marker.txt"
-    code = f"import os, sys, time\nsys.exit(3) if not os.path.exists({str(marker)!r}) else time.sleep(20)\n"
+    retryable) -> FAILED -> 2.13.0 routes that classified failure's one retry at once, within the same turn that
+    detects it, never waiting out the old stall grace -- so there is no longer a window for this test to write a
+    marker file between the first failure and the retry's own launch (an external sweep_stalled(now=...) call
+    the test drove itself). The job's own script counts its invocations instead and sleeps from the second one
+    on, whichever turn that automatic retry happens to land in -- and the task must still read IN_PROGRESS while
+    it does."""
+    counter = layout.root / "counter.txt"
+    code = ("import os, sys, time\n"
+           f"p = {str(counter)!r}\n"
+            "n = int(open(p).read()) if os.path.exists(p) else 0\n"
+            "open(p, 'w').write(str(n + 1))\n"
+            "sys.exit(3) if n == 0 else time.sleep(20)\n")
     make_task(layout, "A", tests=[])
     tasks._update(layout, "A", lambda d: d.update(job={"adapter": "process", "argv": [sys.executable, "-c", code],
                                                         "retry_on": [3]}, artifacts=["A.txt"]))
     sup = Supervisor(layout, sleep_s=0)
     deadline = time.time() + 20
-    while time.time() < deadline and tasks.load(layout, "A").status != TaskStatus.FAILED:
+    while time.time() < deadline and "A.a2.s1" not in {r["attempt_id"] for r in jobs.for_task(layout, "A")}:
         sup.once()
         time.sleep(0.1)
-    assert tasks.load(layout, "A").status == TaskStatus.FAILED
-
-    marker.write_text("x")
-    assert sup.sweep_stalled(now=time.time() + 3600) == ["A"]
-    assert tasks.load(layout, "A").status == TaskStatus.IN_PROGRESS
+    assert "A.a2.s1" in {r["attempt_id"] for r in jobs.for_task(layout, "A")}      # the one retry, already launched
 
     try:
-        sup.once()  # launches A.a2 (now sleeping) and, in the same turn, runs reconcile_advance
+        sup.once()  # the retry (now sleeping) is open going into this turn; reconcile_advance runs over it here
 
         t = tasks.load(layout, "A")
         records = {r["attempt_id"]: r["phase"] for r in jobs.for_task(layout, "A")}
