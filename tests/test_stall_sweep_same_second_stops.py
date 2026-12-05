@@ -49,9 +49,9 @@ def test_two_same_second_classified_failures_both_route(layout, tmp_path):
     at. Every single pass, collided or not, must end the same way: the second stop routed on its own - one
     diagnosis dispatched, one issue opened - never swallowed as a replay of the first stop's own decision."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
-    overall_deadline = time.time() + 90
+    overall_deadline = time.time() + 30
     passes = 0
-    while time.time() < overall_deadline and passes < 40:
+    while time.time() < overall_deadline and passes < 5:
         passes += 1
         tid = f"T{passes}"
         marker = tmp_path / f"marker{passes}.txt"

@@ -199,7 +199,10 @@ def test_available_with_an_index_is_true_only_when_that_card_answers(monkeypatch
 
 
 def test_now_iso_is_utc_with_microsecond_resolution():
-    stamp = dt.datetime.fromisoformat(plugin.now_iso())
+    text = plugin.now_iso()
+    fraction = text[text.index(".") + 1:text.index("+")]
+    assert len(fraction) == 6 and fraction.isdigit()        # six-digit fractional part, not just present
+    stamp = dt.datetime.fromisoformat(text)
     assert stamp.utcoffset() == dt.timedelta(0)
 
 
