@@ -53,6 +53,11 @@ def _force_blocked(layout, tid="T", note="stop this, I want to look first"):
                                                                  "force": True}, actor="owner")
 
 
+def _unforced_blocked(layout, tid="T", note="stop this, I want to look first"):
+    return commands.submit_or_apply(layout, "task.set_status", {"task_id": tid, "status": "BLOCKED", "note": note,
+                                                                 "force": False}, actor="owner")
+
+
 # ---------------------------------------------------------------------- case 1 & 2: FL4-01, the open-job sequence
 
 
@@ -81,6 +86,32 @@ def test_forced_blocked_against_a_running_job_starts_no_further_attempt(layout):
         later = [d for d in _deliveries(layout, "T") if d["attempt_id"] != "T.a1.s1"]
         assert all(d["phase"] == "PREPARED" for d in later)  # queued at most, crash-safe, but never launched
         assert task.history[-1]["to"] == "BLOCKED" and task.history[-1]["by"] == "owner"
+
+
+def test_unforced_blocked_against_a_running_job_also_starts_no_further_attempt(layout):
+    """IN_PROGRESS -> BLOCKED is already a legal transition (ALLOWED), so an owner can stop a running task with the
+    ordinary command, no `force` needed. That path must hold exactly like the forced one - the gap is in reaching
+    BLOCKED at all with a job open, not in how the command happened to ask for it."""
+    _model_task(layout)
+    with testing.lane(_RunningJob(good=True)) as fake:
+        sup = Supervisor(layout, sleep_s=0)
+        sup.once()
+        sup.once()
+        assert jobs.for_task(layout, "T")[-1]["phase"] in jobs.OPEN_PHASES   # the job is still running
+
+        out = _unforced_blocked(layout)
+        assert out.get("ok") is True
+        assert tasks.load(layout, "T").status == TaskStatus.BLOCKED
+
+        fake.done = True
+        for _ in range(5):
+            sup.once()
+
+        task = tasks.load(layout, "T")
+        assert task.status == TaskStatus.BLOCKED          # never set back to IN_PROGRESS
+        assert task.held is not None                       # the unforced BLOCKED also carries a durable Hold
+        later = [d for d in _deliveries(layout, "T") if d["attempt_id"] != "T.a1.s1"]
+        assert all(d["phase"] == "PREPARED" for d in later)  # queued at most, crash-safe, but never launched
 
 
 def test_the_owners_own_release_resumes_the_task_normally(layout):
