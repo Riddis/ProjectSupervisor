@@ -1105,8 +1105,8 @@ def test_the_framework_repository_cites_no_other_project_history():
 # already uses for its own sample ids.
 TWENTY_TWO_SAMPLES = [
     ("hyphen finding, two letters", "closes a gap in the pipeline (" + "VX" + "-06)", True),
-    ("hyphen finding, FL family", "ZQ" + "-05" + "'s second hole: a flaky retry", True),
-    ("hyphen finding, PI family", "the ledger (" + "QK" + "-06) is held equal", True),
+    ("hyphen finding, two letters B", "ZQ" + "-05" + "'s second hole: a flaky retry", True),
+    ("hyphen finding, two letters C", "the ledger (" + "QK" + "-06) is held equal", True),
     ("round-number finding", "the queue drains strictly in order (" + "Q3" + "-2)", True),
     ("round-number finding F", "the pin (" + "S9" + "-4) is recorded", True),
     ("two-digit round finding", "must mean not checked (" + "V26" + "-01)", True),

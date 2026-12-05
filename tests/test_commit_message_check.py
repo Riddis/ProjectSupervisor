@@ -183,26 +183,26 @@ def test_the_first_lists_literals_and_pr_prefix_pass_clean(checker):
         assert violations == [], f"{token} should pass clean, got {violations}"
 
 
-# Nine controls, each an invented id of the shape named beside it, never a real id of any project (the mapping
-# from invented id to shape lives in this task's own release record, not here). Every one must be refused both
+# Nine controls, each an invented id, never a real id of any project (the mapping from invented id to the
+# shape it stands for lives in this task's own release record, not here). Every one must be refused both
 # before and after the fix that frees the first list above -- the last three are held by a named prefix (the
 # decision/inbox/issue id shapes) rather than by the review-finding shape itself. Built by concatenation, like
 # the samples above, at a split point that cannot itself be mistaken for a shorter id or a bare code, so this
 # file's own source carries none of the shapes it tests for.
-NINE_CONTROLS = {
-    "VX" + "7-04": "two capitals, a digit, a hyphen, two digits",
-    "Q" + "8-41": "a capital, a digit, a hyphen, two digits",
-    "D-74" + "2": "a decision id (held by the D- prefix): a capital, a hyphen, three digits",
-    "H-61" + "8": "an inbox/issue id (held by the H- prefix): a capital, a hyphen, three digits",
-    "I-30" + "5": "an inbox/issue id (held by the I- prefix): a capital, a hyphen, three digits",
-    "MW" + "-417": "two capitals, a hyphen, three digits",
-    "N" + "7-4": "a capital, a digit, a hyphen, one digit",
-    "B5" + "-9": "a capital, a digit, a hyphen, one digit",
-    "ZQ" + "-06": "two capitals, a hyphen, two digits",
-}
+NINE_CONTROLS = [
+    "VX" + "7-04",
+    "Q" + "8-41",
+    "D-74" + "2",
+    "H-61" + "8",
+    "I-30" + "5",
+    "MW" + "-417",
+    "N" + "7-4",
+    "B5" + "-9",
+    "ZQ" + "-06",
+]
 
 
 def test_the_nine_controls_stay_refused(checker):
     for token in NINE_CONTROLS:
         violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
-        assert violations, f"{token} ({NINE_CONTROLS[token]}) should still be refused"
+        assert violations, f"{token} should still be refused"
