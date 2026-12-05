@@ -408,8 +408,7 @@ class Supervisor:
         # Present on every dispatch from here on, even empty, never omitted: a job that writes nothing (a
         # review, a diagnosis, a conversation) or that fails before `gate.owned_for` is even asked has nothing
         # to digest, but still carries the key, so a reader can tell "nothing was owed" from "this predates the
-        # field" (jobs.prepare's own `created` timestamp is what tells those two apart later, in verify_mod's
-        # own check, never the key's absence alone).
+        # field" by the key's own presence or absence alone, never a date.
         job_extra["record_digests"] = {}
         # prior_round/digest_diff are this dispatch's own audit output, written beside
         # the run below; review_text_snapshot is the one of the three a LATER round still needs, so it alone stays
