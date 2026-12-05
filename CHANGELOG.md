@@ -5,15 +5,14 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## 2.12.1 — 2026-12-02
 
-- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a disguised
-  spelling of this project's own checkout could still receive one.** A session dispatched to a task naming an
-  external root among its own declared test roots may now commit there with exactly `git -C <root> commit -F
-  <message file>`; a commit aimed at this project's own checkout is refused in each of the spellings the deny
-  rules name -- the exact path, that path with a wildcard suffix, a `-C` path beginning with a dot, both
-  `--git-dir` forms, and a `-c`, `--no-pager` or `--work-tree` spelling and the lower-case drive and
-  `/<drive>/` spellings of the path -- and a spelling no prefix rule can enumerate, such as a relative
-  subdirectory name or a traversal from an allowed root, is not claimed to be refused. No configuration key
-  added.
+- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a repository
+  whose path merely began with this project's own -- a release worktree named after the project it releases,
+  sitting beside it -- could never receive a commit either, because a wildcard deny rule matched it and a deny
+  beats the task's own allow.** A session dispatched to a task naming an external root among its own declared
+  test roots may now commit there with exactly `git -C <root> commit -F <message file>`, whether or not that
+  root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
+  refused as a guard against an accidental commit there, not a claim that every spelling of that path is
+  caught. No spelling was added or dropped from the deny list, and no configuration key added.
 
 - **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
   interpreter could not be run by its absolute path, and a later review round never got its own instruction.**

@@ -191,16 +191,17 @@ def test_review_brief_tells_the_reviewer_the_finding_category_vocabulary(layout)
     assert set(packets.FINDING_CATEGORY_LIST.split(" | ")) == FINDING_CATEGORIES
 
 
-def test_the_commit_sentence_names_the_spellings_the_deny_rules_enumerate_not_every_spelling(layout, tmp_path):
+def test_the_commit_sentence_makes_no_claim_about_which_spellings_are_caught(layout, tmp_path):
     """The brief once promised a commit naming this project's own checkout was refused `however spelled` --
-    a claim wider than a prefix rule can ever enforce. It now names exactly the families `_commit_deny_rules_for`
-    emits, and separately says what a prefix rule cannot enumerate is not claimed."""
+    a claim wider than a prefix rule can ever enforce -- and a later wording still enumerated a list of
+    spellings as if that list were the whole of what the rule caught. It now only says the rule guards
+    against an accidental commit there, with no spelling claim at all, wide or narrow."""
     other = tmp_path.parent / "widget-lib"
     other.mkdir(exist_ok=True)
     make_task(layout, "T", test_roots=[str(other)])
     brief = packets.delivery_brief(layout, tasks.load(layout, "T"))
     assert "however spelled" not in brief
     assert "whatever its spelling" not in brief
-    assert ("a commit aimed at this project's own checkout is refused in each of the spellings the deny "
-            "rules name") in brief
-    assert "is not claimed to be refused" in brief
+    assert "refused in each of the spellings" not in brief
+    assert ("a commit aimed at this project's own checkout is refused as a guard against an accidental "
+            "commit there, not a claim that every spelling of that path is caught") in brief

@@ -14,8 +14,11 @@
 - Tools: `writer` (Read/Write/Edit/Glob/Grep/Bash), `reader`, `reviewer` (reads everything, writes only the run
   dir), `web` (adds WebSearch/WebFetch), `none`, or an explicit list. `dontAsk` auto-denies anything that would
   prompt, so every allowed tool is passed explicitly; Bash only through the allow patterns (`BASH_ALLOW` plus
-  `routing.yaml claude.bash_allow`), destructive git always denied. Denials are recorded in the delivery notes and
-  `result.json`; they are never fatal by themselves.
+  `routing.yaml claude.bash_allow`). `push`/`reset`/`checkout`/`rebase` and a bare `git commit` are denied
+  outright; a path-flagged `git -C <root> commit` is allowed only for a root a task names outside this
+  project's own checkout, and a commit aimed at the checkout itself is denied as a guard against an
+  accidental commit there, not as an exhaustive list of blocked spellings. Denials are recorded in the
+  delivery notes and `result.json`; they are never fatal by themselves.
 - Environment: `*_API_KEY`/`*_TOKEN`/… and vendor-nesting markers removed (subscription login only),
   `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, `SUPERVISOR_ATTEMPT=<attempt>` for crash recovery.
 - Before launch the adapter checks capacity (`state/runtime/usage_claude.json`, reserves from
