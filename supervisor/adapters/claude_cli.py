@@ -49,6 +49,28 @@ FALLBACK_LIMIT_S = 3600
 FOLLOW_UP_TIMEOUT_S = 120    # synchronous inside settle(); keep short (known limitation, see runbook)          # synthetic window when the CLI reports a limit but no measurement is available
 
 
+def last_structured_result(evs: list[dict], result_kind: str) -> Optional[dict]:
+    """The session's own last result event, unless an earlier one already carries a complete structured result
+    and every one after it does not: a reply to a stale background notification, with none, must not discard a
+    delivery an earlier turn in the same session already gave in full. An `is_error` event is never a candidate
+    (its text is a CLI error message, not a worker's answer) but is never skipped over silently either -- when
+    nothing later qualifies, the session's actual last result event is returned exactly as before, so a limit or
+    an auth failure (matched against that event below) is unaffected, and a lone result with no structured
+    content still reaches the one follow-up it always did."""
+    results = [e for e in evs if e.get("type") == "result"]
+    if not results:
+        return None
+    for e in reversed(results):
+        if e.get("is_error"):
+            continue
+        try:
+            structured_result(e.get("result") or "", result_kind)
+        except ValueError:
+            continue
+        return e
+    return results[-1]
+
+
 def classify_status(obj: dict) -> str:
     """Map a result object's status/verdict onto the Result status enum (review verdicts never become COMPLETE unless ACCEPT)."""
     if "verdict" in obj:
@@ -549,7 +571,7 @@ class ClaudeCliAdapter(ProcessAdapter):
         layout = Layout(spec["root"])
         self.ingest_live(spec)
         evs = self.events(run_dir)
-        final = next((e for e in reversed(evs) if e.get("type") == "result"), None)
+        final = last_structured_result(evs, spec.get("result_kind", "delivery"))
         stderr = (run_dir / "stderr.txt").read_text(encoding="utf-8", errors="replace") if (run_dir / "stderr.txt").exists() else ""
         # Diagnostics are matched ONLY against stderr, system/error events and an is_error result — never against the
         # model's ordinary answer (a runbook that mentions "/login" must not fail the task).  Review #5.

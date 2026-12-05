@@ -1343,7 +1343,10 @@ class Supervisor:
             # 1.7.0: a session stopped by its time limit (supervisor.timeouts) was busy or stalled, not wrong — a
             # fresh session continues from its HANDOFF.md instead of spending a revision.
             return self.requeue(rec, result, "time limit (hard cap)" if timed_out == "cap" else "time limit (idle)")
-        if result.status in ("PARTIAL", "BLOCKED") and run_dir and handoff.incomplete(Path(run_dir)):
+        # A BLOCKED result is never a handoff, whatever HANDOFF.md's first line says: the worker said it cannot
+        # proceed, not that it ran out of room, and re-sending the same brief into the same environment reproduces
+        # the same block -- it is routed as any other BLOCKED result is, below.
+        if result.status == "PARTIAL" and run_dir and handoff.incomplete(Path(run_dir)):
             return self.requeue(rec, result, "time limit handoff" if _handoff_reason(run_dir) == "time limit" else "capacity handoff")
         if kind == "review":
             review_mod.ingest(self, rec, result)
@@ -1768,7 +1771,9 @@ class Supervisor:
                 self._repair_capped_escalation(task_id, last, recs)
                 continue
             run_dir = (last.get("spec") or {}).get("run_dir")
-            needs = last.get("result") == "DEFERRED" or (last.get("result") in ("PARTIAL", "BLOCKED") and run_dir
+            # A BLOCKED record is never a handoff to recover here either -- same rule as ingest()'s own check,
+            # whatever HANDOFF.md's first line says.
+            needs = last.get("result") == "DEFERRED" or (last.get("result") == "PARTIAL" and run_dir
                                                            and handoff.incomplete(Path(run_dir)))
             if last["phase"] == "DONE" and needs and not last.get("continued") and last["adapter"] in REGISTRY:
                 try:
