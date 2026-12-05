@@ -146,3 +146,21 @@ def test_task_author_skill_names_job_templates():
     text = _read("supervisor/template/_dot_claude/skills/task-author/SKILL.md")
     assert "job_templates.yaml" in text
     assert "preflight" in text
+
+
+def test_declared_write_check_documents_its_two_stated_limits():
+    """The declared-write check's own section states, as a framework rule, that a test_roots entry outside
+    the project is not scanned at all, and that an addition it keeps inside the task's own scope still never
+    becomes part of the reviewed delivery itself."""
+    text = " ".join(_read("docs/TASK_CONTRACT.md").split())
+    assert "not scanned by this check at all" in text
+    assert "protected by its own commits, review and CI" in text
+    assert "kept without becoming part of the reviewed delivery itself" in text
+    assert "the owner is told once" in text
+
+
+def test_record_digests_documented_with_its_rule():
+    text = " ".join(_read("docs/TASK_CONTRACT.md").split())
+    assert "Record digests (2.12.1)" in text
+    assert "record_digests" in text
+    assert "absence alone is never, by itself, a reason to refuse" in text
