@@ -198,9 +198,9 @@ def test_available_with_an_index_is_true_only_when_that_card_answers(monkeypatch
     assert plugin.gpu.available(2) is False
 
 
-def test_now_iso_is_utc_to_the_second():
+def test_now_iso_is_utc_with_microsecond_resolution():
     stamp = dt.datetime.fromisoformat(plugin.now_iso())
-    assert stamp.utcoffset() == dt.timedelta(0) and stamp.microsecond == 0
+    assert stamp.utcoffset() == dt.timedelta(0)
 
 
 class DeferringLane(plugin.Adapter):

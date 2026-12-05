@@ -188,19 +188,13 @@ def _boom_task(layout, tid):
 
 @pytest.mark.usefixtures("fake_claude")
 @pytest.mark.parametrize("stage", ["prepare", "submit", "collect"])
-def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage, monkeypatch):
+def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage):
     """2.13.0: a classified deterministic failure is routed the moment it happens, never held for the stall
-    grace, so this no longer sits at one job record. `store.now_iso` is patched to a strictly increasing clock
-    so the sweep sees the retry's own later failure as a distinct stop (ordinary second-resolution timestamps
-    would otherwise sometimes collide with the first one, since both happen inside the same `once()` turn) -
-    the one thing about this test's timing that changed; `fake_claude` (the same stub
-    tests/test_exception_route_and_checkpoints.py uses for a manager diagnosis) keeps the resulting exception
-    route off the real model client the suite refuses to launch."""
-    import itertools
-    from supervisor import store as store_mod
-    counter = itertools.count()
-    monkeypatch.setattr(store_mod, "now_iso",
-                        lambda: f"2026-01-01T00:00:{next(counter):02d}+00:00")
+    grace, so this no longer sits at one job record. The retry's own later failure lands a few real
+    microseconds after the first, not a patched or future clock - `store.now_iso` now carries microsecond
+    resolution, so the sweep tells the two stops apart the same way production does; `fake_claude` (the same
+    stub tests/test_exception_route_and_checkpoints.py uses for a manager diagnosis) keeps the resulting
+    exception route off the real model client the suite refuses to launch."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "owner"
     register(BoomAdapter())
     REGISTRY["boom_lane"].mode = stage
@@ -229,17 +223,12 @@ def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage
 
 
 @pytest.mark.usefixtures("fake_claude")
-def test_a_throwing_adapter_does_not_block_the_run_loop(layout, monkeypatch):
+def test_a_throwing_adapter_does_not_block_the_run_loop(layout):
     """2.13.0: each task's classified first failure is now routed (retried, then diagnosed on the repeat) within
-    the same run, not held for the stall grace - `store.now_iso` is patched to a strictly increasing clock so
-    every retry's own second failure lands in a distinct second (ordinary second-resolution timestamps would
-    otherwise sometimes collide with the first one, reaching the diagnosis route on some runs and not others);
-    `fake_claude` keeps that now-deterministic diagnosis off the real model client the suite refuses to launch."""
-    import itertools
-    from supervisor import store as store_mod
-    counter = itertools.count()
-    monkeypatch.setattr(store_mod, "now_iso",
-                        lambda: f"2026-01-01T00:00:{next(counter):02d}+00:00")
+    the same run, not held for the stall grace - every retry's own second failure lands a few real microseconds
+    after the first, not a patched or future clock, since `store.now_iso` now carries microsecond resolution
+    and the sweep tells the two stops apart the same way production does; `fake_claude` keeps that
+    now-deterministic diagnosis off the real model client the suite refuses to launch."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "owner"
     register(BoomAdapter())
     REGISTRY["boom_lane"].mode = "prepare"

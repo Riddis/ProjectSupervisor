@@ -29,7 +29,11 @@ nothing extra.
   task stays exactly where the owner put it, held, until they release it themselves, whether or not the command
   carried a force flag. Separately, a deterministic job that fails outright, or one whose failure already
   carries a classified outcome, is now retried or diagnosed within the same turn instead of sitting failed for
-  up to ten minutes with nothing visibly happening.
+  up to ten minutes with nothing visibly happening. That same-turn routing made a retry's own failure land
+  inside the same wall-clock second as the failure that caused it a common case rather than a rare one, and a
+  timestamp with only a second of resolution could then make the sweep mistake the second stop for the first
+  one already decided; a timestamp now carries microsecond resolution, so the two stops are never mistaken for
+  each other and the second one is routed exactly like the first.
 
 - **Fixed: a session was judged by the literal last result event in its own transcript, even one that carried
   no structured result at all, and a BLOCKED result could be mistaken for a capacity handoff.** A session's
