@@ -1994,7 +1994,9 @@ class Supervisor:
     def sweep_stalled(self, now: float | None = None) -> list[str]:
         """Safety net under escalation: a task FAILED or BLOCKED with nothing in flight for it and nothing waiting on
         the owner is a silent stall, whatever left it there (an adapter that vanished, a launch that never got a
-        handle, a diagnosis deferred for capacity, a record from before this sweep existed). After a grace period:
+        handle, a diagnosis deferred for capacity, a record from before this sweep existed). After a grace period
+        - except a deterministic lane's own FAILED result, already classified the moment it happened and routed
+        here at once, exactly as a failed model-lane job already is elsewhere:
 
           1. no escalation since it stopped → escalation.record_failure("stalled"), keyed by the stop, so it is
              decided once: a FAILED task gets a retry within the budget, a BLOCKED one goes to diagnosis;
@@ -2025,7 +2027,20 @@ class Supervisor:
                 continue
             stop = next((h for h in reversed(task.history or []) if h.get("to") == task.status.value), None)
             at = str((stop or {}).get("at") or task.updated or "")
-            if not at or now - _epoch(at) < grace:
+            if not at:
+                continue
+            records = jobs_mod.for_task(self.layout, task.id)
+            deliveries = [r for r in records if jobs_mod.kind_of(r) == "delivery"]
+            # the newest attempt's newest session: jobs_mod.sort_key (attempt, kind, seq fields only, no
+            # id-suffix fallback) is already oldest-first, so the max is the newest.
+            latest_delivery = max(deliveries, key=jobs_mod.sort_key) if deliveries else None
+            state = escalation_mod._load(self.layout, task.id)
+            # A deterministic lane's FAILED result is classified the moment it happens (loop.record_outcome's
+            # own note_process_outcome) - a known exit code, same as a failed model job already routed on the
+            # spot. The grace below is the back-off for a SILENT stall nothing has looked at yet; a failure
+            # this sweep can already name needs none of it.
+            classified = bool(latest_delivery) and latest_delivery["attempt_id"] in state.get("process_outcomes", {})
+            if now - _epoch(at) < grace and not classified:
                 continue
             if task.held:
                 continue                                          # a deliberate hold, durable on the task itself, by
@@ -2038,15 +2053,9 @@ class Supervisor:
             if any(max(str((i.get("applied") or {}).get("at") or ""), str(i.get("answered_at") or "")) >= at
                    and (i.get("applied") or {}).get("skipped") != "deferred" for i in mine):
                 continue          # a REQUEUE/CANCEL answered this stop; a DEFER/free-text one is a comment, not one
-            records = jobs_mod.for_task(self.layout, task.id)
-            deliveries = [r for r in records if jobs_mod.kind_of(r) == "delivery"]
-            # the newest attempt's newest session: jobs_mod.sort_key (attempt, kind, seq fields only, no
-            # id-suffix fallback) is already oldest-first, so the max is the newest.
-            latest_delivery = max(deliveries, key=jobs_mod.sort_key) if deliveries else None
             if latest_delivery and latest_delivery.get("adapter") == "human":
                 continue                                          # the owner's own answer (REJECT/MORE_LIKE) failed it
             key = f"stall:{at}"
-            state = escalation_mod._load(self.layout, task.id)
             last_note = str((stop or {}).get("note") or "")
             run_dir = next((a.run_dir for a in reversed(task.attempts) if a.run_dir), None)
             report = worker_report(Result(status=task.status.value), run_dir,

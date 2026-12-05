@@ -1183,13 +1183,25 @@ AUTOMATIC_ACTORS = frozenset({"loop", "escalation"})
 def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: str = "system", note: str = "",
                force: bool = False) -> Task:
     """Manual/loop transition following ALLOWED. COMPLETE is refused here (use advance()) unless the OWNER forces it
-    with a note; a forced change is persisted on the task (`forced`), rendered, and logged."""
+    with a note; a forced change is persisted on the task (`forced`), rendered, and logged. A forced BLOCKED against
+    a task with an open job also sets the same durable `held` identity `hold()` uses, so the command's own BLOCKED
+    outlasts that job; with nothing open there is nothing that would undo it, so this stays as it is today."""
     status = TaskStatus(status)
     if force and (actor != "owner" or not note.strip()):
         raise TaskError("forcing a status requires actor=owner and a non-empty note")
     if status == TaskStatus.COMPLETE and not force:
         raise TaskError(f"{task_id}: COMPLETE is only reachable through delivery records (advance) or an owner force")
     before = {}
+    force_hold = False
+    if force and status == TaskStatus.BLOCKED:
+        # A forced BLOCKED against a task with work still running must stay true once that work finishes, or the
+        # command only looked like it succeeded: without a durable Hold, the loop's own launch path (which never
+        # reverses an owner Hold) sees nothing to stop it, sets the task back to IN_PROGRESS the moment the open
+        # job settles, and starts the next attempt the owner's own command just asked to stop. A task with
+        # nothing running has nothing that would undo the status on its own, so this is reached only when it
+        # matters.
+        from . import jobs as jobs_mod
+        force_hold = any(r["phase"] in jobs_mod.OPEN_PHASES for r in jobs_mod.for_task(layout, task_id))
 
     def fn(doc):
         current = TaskStatus(doc.get("status") or TaskStatus.NOT_STARTED.value)
@@ -1203,6 +1215,8 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
             doc["held"] = None    # any actor but the loop's own automatic writers releases a Hold on a move off BLOCKED
         if force:
             doc["forced"] = {"by": actor, "at": store.now_iso(), "to": status.value, "note": note}
+        if force_hold:
+            doc["held"] = {"by": actor, "at": store.now_iso(), "note": note}
     try:
         t = _update(layout, task_id, fn)
     except _NoChange:

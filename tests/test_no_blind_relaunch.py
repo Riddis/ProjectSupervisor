@@ -5,20 +5,30 @@ Reproduces, at the head this fix lands on top of:
     sweep instead of going straight to diagnosis with its own output;
   - a running delivery attempt survives a `task.set_job`/`task.patch` that changes what it is actually running.
 A timeout or a declared-retryable exit still gets its one retry, unchanged - covered here too, so the fix cannot
-narrow that case while widening this one."""
+narrow that case while widening this one. A classified deterministic failure is now routed the moment it happens,
+never waiting out the stall sweep's own grace period, so every case below that reaches a classification drives
+the real loop until it acts, instead of calling the sweep by hand with a future `now`."""
 import json
+import os
 import sys
 import time
+
+import pytest
 
 from supervisor import commands, jobs, store, tasks
 from supervisor.adapters import REGISTRY
 from supervisor.loop import Supervisor
 from supervisor.models.task import TaskStatus
 from tests.conftest import make_task
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 
 
 def delivery_records(layout, tid):
     return [r for r in jobs.for_task(layout, tid) if (r.get("spec") or {}).get("kind", "delivery") == "delivery"]
+
+
+def diag_records(layout, tid):
+    return [r for r in jobs.for_task(layout, tid) if (r.get("spec") or {}).get("kind") == "diagnosis"]
 
 
 def process_task(layout, tid, argv, retry_on=None):
@@ -40,52 +50,60 @@ def run_to_failed(layout, tid, timeout=20):
     raise AssertionError(f"{tid} never reached FAILED")
 
 
-class Recorder(Supervisor):
-    """Stands in for the loop's own dispatch during a sweep (same pattern as test_no_silent_failures.py): the
-    real escalation decision runs (issue, diagnosis budget, ...) but nothing is actually launched, so a retry and
-    a diagnosis are told apart by name alone."""
-    def __init__(self, layout):
-        super().__init__(layout, sleep_s=0)
-        self.sent = []
-
-    def dispatch(self, task, adapter_name, note="dispatch", **kw):
-        self.sent.append((task.id, kw.get("kind", "delivery"), note))
-        return {"attempt_id": f"{task.id}.x{len(self.sent)}"}
+def _run_until(sup, predicate, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline and not predicate():
+        sup.once()
+        time.sleep(0.05)
+    assert predicate(), "condition never became true"
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_deterministic_exit_is_not_relaunched_and_diagnosis_carries_the_output(layout):
     from supervisor.escalation import process_outcome_retryable
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
     process_task(layout, "T", [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(3)"])
-    run_to_failed(layout, "T")
+    sup = run_to_failed(layout, "T")
     assert len(delivery_records(layout, "T")) == 1
     assert process_outcome_retryable(layout, "T", "T.a1.s1") is False       # classified at the time it failed
-    sup = Recorder(layout)
-    assert sup.sweep_stalled(now=time.time() + 15 * 60) == ["T"]
-    assert [s[1] for s in sup.sent] == ["diagnosis"]                     # not a second delivery
+    # routed at once: the production loop above already carries the classification, and the very next turns of
+    # the same loop below dispatch the diagnosis with no explicit grace, no future `now` of our own
+    _run_until(sup, lambda: diag_records(layout, "T"))
+    assert len(diag_records(layout, "T")) == 1
     assert len(delivery_records(layout, "T")) == 1                       # no second launch, ever
     issue = store.read(layout.issues / "I-001.yaml")
     assert "boom" in issue["detail"]                                     # the worker's own output travels with it
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_zero_exit_without_result_json_is_captured_not_lost(layout):
     """`parse_result` tested `if code:` — a child that exits 0 with no `result.json` of its own (a deterministic
     contract violation, since this adapter always needs one) read back as "lost" (no `exit_code` in `raw`),
     which `_process_failure_retryable` always retries. `code is not None` captures the real 0 and lets it be
     classified like any other deterministic exit."""
     from supervisor.escalation import process_outcome_retryable
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
     process_task(layout, "T", [sys.executable, "-c", "pass"])      # exits 0, writes no result.json
-    run_to_failed(layout, "T")
+    sup = run_to_failed(layout, "T")
     assert process_outcome_retryable(layout, "T", "T.a1.s1") is False
+    _run_until(sup, lambda: diag_records(layout, "T"))              # routed at once, straight to diagnosis
 
 
-def test_a_declared_retryable_exit_still_gets_one_retry_after_the_grace_period(layout):
+def test_a_declared_retryable_exit_still_gets_one_retry_without_waiting_for_the_grace_period(layout):
+    """Stops the moment the retry is dispatched - never ticking further - because this exit is retryable: left
+    running, the retry would itself exit 7 again, and a repeated signature escalates at once (unaffected by this
+    fix), which is a different case than the one this test is for."""
     from supervisor.escalation import process_outcome_retryable
     process_task(layout, "T", [sys.executable, "-c", "import sys; sys.exit(7)"], retry_on=[7])
-    run_to_failed(layout, "T")
+    sup = Supervisor(layout, sleep_s=0)
+    deadline = time.time() + 20
+    while time.time() < deadline and len(delivery_records(layout, "T")) < 2:
+        sup.once()
+        time.sleep(0.05)
+    assert len(delivery_records(layout, "T")) == 2           # dispatched at once - no sweep call, no future `now`
     assert process_outcome_retryable(layout, "T", "T.a1.s1") is True
-    sup = Recorder(layout)
-    assert sup.sweep_stalled(now=time.time() + 15 * 60) == ["T"]
-    assert sup.sent and sup.sent[0][1] == "delivery" and "revision after stalled" in sup.sent[0][2]
+    job_notes = [j.get("note") or "" for a in tasks.load(layout, "T").attempts for j in a.jobs]
+    assert any("revision after stalled" in n for n in job_notes)
 
 
 _WRITE_OWN_FAILURE = ("import json, os, pathlib; "
@@ -93,15 +111,18 @@ _WRITE_OWN_FAILURE = ("import json, os, pathlib; "
                       "json.dumps({'status': 'FAILED', 'error': 'bad input'}))")
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_job_authored_failed_result_is_not_treated_as_lost(layout):
     """`parse_result` returned the job's own `result.json` payload as `raw` unchanged - a deliberate FAILED the
     job wrote about itself carries no `exit_code` key (nothing here ever ran `proc.poll()` to get one), the same
     shape `_process_failure_retryable` already reads as "no exit code ever came back" (a crash, an adopted
     handle) and always retries."""
     from supervisor.escalation import process_outcome_retryable
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
     process_task(layout, "T", [sys.executable, "-c", _WRITE_OWN_FAILURE])
-    run_to_failed(layout, "T")
+    sup = run_to_failed(layout, "T")
     assert process_outcome_retryable(layout, "T", "T.a1.s1") is False
+    _run_until(sup, lambda: diag_records(layout, "T"))               # routed at once, straight to diagnosis
 
 
 _WRITE_OWN_FAILURE_AND_EXIT = ("import json, os, pathlib, sys; "
@@ -109,11 +130,13 @@ _WRITE_OWN_FAILURE_AND_EXIT = ("import json, os, pathlib, sys; "
                               "json.dumps({'status': 'FAILED', 'error': 'bad input'})); sys.exit(5)")
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_job_authored_failure_s_captured_exit_code_is_logged_for_a_human_to_audit(layout):
     """`parse_result` captures `proc.poll()`'s exit code onto a job-authored result, but
     `_process_failure_retryable` returns at its `job_authored` check before ever reading it - a write nothing
     read. The `job_done` log line is where an operator already reads a finished attempt's outcome; it now
     carries the captured exit code too, instead of leaving it only in memory."""
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"      # this exit is not retryable, so it is routed at once too
     process_task(layout, "T", [sys.executable, "-c", _WRITE_OWN_FAILURE_AND_EXIT])
     run_to_failed(layout, "T")
     done = [json.loads(e) for e in layout.log.read_text().splitlines()
@@ -123,7 +146,7 @@ def test_a_job_authored_failure_s_captured_exit_code_is_logged_for_a_human_to_au
 
 def test_a_lost_process_is_still_retried_not_diagnosed(layout):
     """A process the adapter never got a result from (killed, crashed, adopted after a restart) is unknown, not
-    ruled out: the same back-off as today, never an immediate exception route."""
+    ruled out: still the one retry, now dispatched at once rather than after the sweep's own grace."""
     from supervisor.escalation import process_outcome_retryable
     process_task(layout, "T", [sys.executable, "-c", "import time; time.sleep(30)"])
     sup = Supervisor(layout, sleep_s=0)
@@ -131,9 +154,9 @@ def test_a_lost_process_is_still_retried_not_diagnosed(layout):
     rec = jobs.read(layout, "T.a1.s1")
     REGISTRY["process"].terminate(rec["handle"])
     time.sleep(0.5)
-    Supervisor(layout, sleep_s=0).once()
-    assert tasks.load(layout, "T").status == TaskStatus.FAILED
+    _run_until(sup, lambda: len(delivery_records(layout, "T")) >= 2)
     assert process_outcome_retryable(layout, "T", "T.a1.s1") is True
+    assert not diag_records(layout, "T")                        # retried, never diagnosed
 
 
 def test_a_running_attempt_is_superseded_when_its_job_changes(layout):

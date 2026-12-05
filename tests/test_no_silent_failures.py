@@ -149,15 +149,16 @@ def test_idle_alert_stays_quiet_while_work_is_eligible(layout):
     assert Recorder(layout).alert_if_idle(now=time.time() + 99999) is None
 
 
-def test_a_failed_deterministic_run_waits_for_the_sweep_then_retries(layout):
+def test_a_failed_deterministic_run_is_classified_and_retried_at_once(layout):
+    """A deterministic lane's own FAILED result is classified the moment it happens and the sweep inside the
+    very same turn already acts on it - no future `now`, no separate sweep call, the way an unclassified silent
+    stall still needs (`test_sweep_waits_for_the_grace_period`, untouched by this fix)."""
     job_task(layout, "T", "report_failed")
     sup = Supervisor(layout, sleep_s=0)
     sup.once()
     t = tasks.load(layout, "T")
-    assert t.status == TaskStatus.FAILED and len(delivery_records(layout, "T")) == 1     # no immediate retry
     assert "the tool crashed half way" in t.delivery.verification.detail
-    assert sup.sweep_stalled(now=time.time() + 15 * 60) == ["T"]
-    assert len(delivery_records(layout, "T")) == 2                                          # backed-off retry
+    assert len(delivery_records(layout, "T")) == 2                                          # already retried
 
 
 def test_an_owner_rejection_of_a_human_task_is_not_auto_retried(layout):

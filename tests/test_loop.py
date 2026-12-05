@@ -135,6 +135,8 @@ def test_crash_after_result_before_done_ingests_without_rerun(layout):
 
 
 def test_lost_process_marks_failed(layout):
+    """A lost process is classified retryable the moment it is collected, so the one retry it is owed is already
+    dispatched - routed at once, same turn, rather than waiting for the stall sweep's own grace."""
     proc_task(layout, "P", seconds=30)
     sup = Supervisor(layout, sleep_s=0)
     rec = sup.dispatch(tasks.load(layout, "P"), "process")
@@ -144,8 +146,8 @@ def test_lost_process_marks_failed(layout):
     time.sleep(0.5)
     Supervisor(layout, sleep_s=0).once()
     assert jobs.read(layout, job_id)["phase"] == "DONE"
-    assert tasks.load(layout, "P").status == TaskStatus.FAILED
     assert "lost" in tasks.load(layout, "P").delivery.verification.detail
+    assert tasks.load(layout, "P").status == TaskStatus.IN_PROGRESS       # already retried, not left FAILED
 
 
 def test_overlapping_owned_paths_are_serialised(layout):
