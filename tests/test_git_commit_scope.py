@@ -18,6 +18,16 @@ def _other_checkout(tmp_path) -> Path:
     return other
 
 
+def _sibling_checkout(layout) -> Path:
+    """A repository beside this project's own checkout whose path merely begins with it (`<root>-other`),
+    the shape of a release worktree named after the project it releases -- not a subdirectory of the project
+    and not related to it by directory hierarchy at all, only by the two paths sharing a string prefix."""
+    project_root = Path(layout.root).resolve()
+    sibling = project_root.parent / (project_root.name + "-other")
+    sibling.mkdir(exist_ok=True)
+    return sibling
+
+
 def _prepared_command(layout, task_id):
     from supervisor.adapters import REGISTRY
     ad = REGISTRY["claude_cli"]
@@ -108,3 +118,48 @@ def test_a_relative_subdirectory_and_a_traversal_are_not_claimed_as_refused(layo
     traversal = f"git -C {other.resolve().as_posix()}/../../.. commit -F msg.txt"
     assert not any(_rule_matches(rule, relative_subdir) for rule in deny)
     assert not any(_rule_matches(rule, traversal) for rule in deny)
+
+
+def test_a_sibling_whose_path_begins_with_the_projects_own_path_may_commit_in_one_plain_form(layout, tmp_path):
+    """A repository named `<root>-other`, beside this project's own checkout, is not inside it and not a
+    subdirectory of it -- only its path, as a string, happens to begin with the project's own. A task may
+    declare it as a `test_roots` entry, which earns it an exact-path allow rule; a wildcard-suffixed deny rule
+    built with no boundary character also matches it (the deny list's own path plus any suffix at all), and a
+    deny beats an allow. The one plain commit form the brief states must go through."""
+    sibling = _sibling_checkout(layout)
+    make_task(layout, "T", test_roots=[str(sibling)])
+    argv = _prepared_command(layout, "T")
+    allow = argv[argv.index("--allowedTools") + 1: argv.index("--disallowedTools")]
+    deny = argv[argv.index("--disallowedTools") + 1:]
+    commit_cmd = f"git -C {sibling.resolve().as_posix()} commit -F msg.txt"
+    assert any(_rule_matches(rule, commit_cmd) for rule in allow)
+    assert not any(_rule_matches(rule, commit_cmd) for rule in deny)
+
+
+def test_a_commit_naming_the_projects_own_path_exactly_is_still_refused(layout, tmp_path):
+    sibling = _sibling_checkout(layout)
+    make_task(layout, "T", test_roots=[str(sibling)])
+    argv = _prepared_command(layout, "T")
+    deny = argv[argv.index("--disallowedTools") + 1:]
+    project_posix = Path(layout.root).resolve().as_posix()
+    commit_cmd = f"git -C {project_posix} commit -F msg.txt"
+    assert any(_rule_matches(rule, commit_cmd) for rule in deny)
+
+
+def test_the_deny_rules_spelling_list_is_unchanged():
+    """Narrowing where the wildcard rules end must not add a spelling or drop one: still the same four --
+    the exact path, its native-separator form, its lower-case-drive form and its `/<drive>/<rest>` Git Bash
+    form -- asserted together, not one at a time."""
+    from supervisor.adapters.claude_cli import _commit_deny_rules_for
+    project_root = Path("D:/Repos/Widget-Lib").resolve()
+    rules = _commit_deny_rules_for(project_root)
+    posix = project_root.as_posix()
+    native = str(project_root)
+    exact = [r for r in rules if r.startswith("Bash(git -C ") and r.endswith(" commit *)")
+             and "*" not in r[len("Bash(git -C "):-len(" commit *)")]]
+    assert exact == [f"Bash(git -C {s} commit *)" for s in
+                      (posix, native, posix.lower(), "/" + posix[0].lower() + posix[2:])]
+
+
+def test_the_four_other_deny_rows_are_unchanged_as_a_list():
+    assert GIT_DENY[:4] == ["Bash(git push *)", "Bash(git reset *)", "Bash(git checkout *)", "Bash(git rebase *)"]
