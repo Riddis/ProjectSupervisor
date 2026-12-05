@@ -3,6 +3,65 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.13.0 — 2026-12-05
+
+**No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
+is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
+nothing extra.
+
+- **Added: a class B recovery plan inside a task's own scope is judged by a configured approver instead of
+  waiting for the owner.** The plan-review dispatch sends a confined, read-only job against the plan's subject
+  task the same way a delivery, a review or a diagnosis already is routed; an approving verdict applies the
+  plan with no owner item created at any point, a revising verdict leaves the plan refused with the approver's
+  own findings and the subject task free to leave that state by itself, and an owner-class plan still reaches
+  the owner exactly as before. A role never approves its own plan, and a plan re-classified above its own
+  recorded approval at apply time stops and reopens the owner's item instead of applying silently. A capacity
+  deferral, a hard time limit, an incomplete handoff and a login reroute each now carry the same approval
+  forward to its own successor rather than falling through to an ordinary write attempt on the subject task; a
+  closed job that never recorded a verdict is noticed by the stall sweep rather than read as still open. The
+  owner is told afterward by three records they can read — the plan document, one log event, and a note on the
+  subject task naming the plan, the approving role and what it created — never by an item they must answer.
+
+- **Fixed: an owner's BLOCKED against a task with an open job did not durably hold, and a deterministic job's
+  own first failure waited out a long stall grace instead of being routed at once.** Forcing BLOCKED on a task
+  whose job was still running looked like it worked, then silently stopped the moment that job finished and the
+  task kept going; an ordinary, unforced BLOCKED on a running task never held at all. Both forms now hold: the
+  task stays exactly where the owner put it, held, until they release it themselves, whether or not the command
+  carried a force flag. Separately, a deterministic job that fails outright, or one whose failure already
+  carries a classified outcome, is now retried or diagnosed within the same turn instead of sitting failed for
+  up to ten minutes with nothing visibly happening.
+
+- **Fixed: a session was judged by the literal last result event in its own transcript, even one that carried
+  no structured result at all, and a BLOCKED result could be mistaken for a capacity handoff.** A session's
+  outcome is now read from the last result event that actually parses as a complete, structured result of the
+  declared kind, falling back to the literal last event only when none of them qualify; a BLOCKED result is
+  never treated as a capacity or time-limit handoff, whatever its own handoff file's first line happens to say.
+
+- **Fixed: the commit-permission rule's wildcard deny for this project's own checkout had no path-separator
+  boundary, so a repository whose path merely began with this project's own could never receive a commit
+  either.** A session dispatched to a task naming an external root among its own declared test roots may now
+  commit there with the plain `git -C <root> commit -F <message file>` form even when that root's own path
+  happens to begin with this project's; a commit aimed at this project's own checkout is still refused, now
+  described as a guard against an accidental commit there rather than a claim that every spelling of that path
+  is caught. No spelling was added to or dropped from the deny list, and no configuration key was added.
+
+- **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
+  pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
+  review-finding id.** Three algorithm names and one paper size are now freed by a named literal, and a
+  pull-request reference by a safe prefix with any digits after it; two file names carrying a toolchain tag are
+  freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
+  other member of the same shape family still refuses exactly as before. A split document name, a
+  commit-message test's own pointer into this repository's history, and two shorthand comments in the task
+  module are each restated as invented, neutral examples that still illustrate the same shape.
+
+- **Fixed: a dispatch-conditions paragraph, the addition check's two stated limits, and the record-digest
+  section lagged the code in the task-contract document; the digest check's calendar cutoff could refuse an
+  honest record dated after its own release; and four package releases carried no title.** The documentation
+  now matches what shipped; a missing record-digest block is read the same way regardless of a job's own
+  dispatch date, and only a digest that is present and no longer matches still refuses a delivery; the four
+  package releases are titled, and the plugin-release checklist now asks for a title as one of its own closing
+  checks.
+
 ## 2.12.1 — 2026-12-03
 
 - **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a repository
