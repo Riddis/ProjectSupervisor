@@ -1141,3 +1141,180 @@ def test_every_refusal_code_this_repository_can_produce_is_documented():
         f"documented but missing from plans.REFUSAL_RULES: {sorted(documented - rules)}; "
         f"in plans.REFUSAL_RULES but not documented: {sorted(rules - documented)}"
     )
+
+
+# ------------------------------------------------------------------ the metacharacter clause is narrowed for the
+# field paths a decision record names as prose; the control-character half, the secret scan, and every field
+# the record does not name stay on the whole scan, unchanged.
+
+PUNCT_PROSE = "read the two forms; check the [intake] queue, then `confirm` it\nand file the note"
+
+
+def _codes_for(refusals, field):
+    return [r["code"] for r in refusals if r["field"] == field]
+
+
+def _create_task_op(task_id="T2", **fields):
+    fields.setdefault("title", "t")
+    fields.setdefault("objective", "o")
+    fields.setdefault("owner_role", "engineer")
+    fields.setdefault("cost_category", "deterministic")
+    return {"op": "create_task", "task": {"id": task_id, **fields}}
+
+
+def _patch_op(task="T1", **fields):
+    return {"op": "patch_contract", "task": task, "fields": fields}
+
+
+@pytest.mark.parametrize("op_builder, field", [
+    (lambda: _create_task_op(title=PUNCT_PROSE), "task.title"),
+    (lambda: _create_task_op(objective=PUNCT_PROSE), "task.objective"),
+    (lambda: _create_task_op(acceptance=PUNCT_PROSE), "task.acceptance"),
+    (lambda: _create_task_op(review_note=PUNCT_PROSE), "task.review_note"),
+    (lambda: _create_task_op(actions=[PUNCT_PROSE]), "task.actions[0]"),
+    (lambda: _create_task_op(tests=[PUNCT_PROSE]), "task.tests[0]"),
+], ids=["task.title", "task.objective", "task.acceptance", "task.review_note", "task.actions[0]", "task.tests[0]"])
+def test_prose_field_passes_with_ordinary_punctuation_create_task(layout, op_builder, field):
+    """Each of `create_task`'s six freed field paths carries a semicolon, a bracket pair, a backtick and a line
+    break together, and the plan is accepted whole: none of them is a field anything executes."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[op_builder()])
+    _, refusals = plans.validate(doc, layout)
+    assert refusals == [], (field, refusals)
+
+
+@pytest.mark.parametrize("fields_kwargs, field", [
+    ({"review_note": PUNCT_PROSE}, "fields.review_note"),
+    ({"actions": [PUNCT_PROSE]}, "fields.actions[0]"),
+    ({"tests": [PUNCT_PROSE]}, "fields.tests[0]"),
+], ids=["fields.review_note", "fields.actions[0]", "fields.tests[0]"])
+def test_prose_field_passes_with_ordinary_punctuation_patch_contract(layout, fields_kwargs, field):
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[_patch_op(**fields_kwargs)])
+    _, refusals = plans.validate(doc, layout)
+    assert refusals == [], (field, refusals)
+
+
+@pytest.mark.parametrize("field_name, expected_other_code", [
+    ("title", "RF-15"), ("objective", "RF-15"), ("acceptance", "RF-16"),
+], ids=["fields.title", "fields.objective", "fields.acceptance"])
+def test_patch_contract_authority_fields_lose_only_the_metacharacter_refusal(layout, field_name,
+                                                                             expected_other_code):
+    """`fields.title`, `fields.objective` and `fields.acceptance` are on the freed list, but `patch_contract`
+    already refuses all three on another ground (RF-15, RF-16) before this narrowing is ever reached -- the
+    decision record says this narrowing never decides them. This is that case: the ordinary-punctuation refusal
+    disappears, the authority refusal does not."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[_patch_op(**{field_name: PUNCT_PROSE})])
+    _, refusals = plans.validate(doc, layout)
+    field_path = f"fields.{field_name}"
+    assert "RF-03" not in _codes_for(refusals, field_path), refusals
+    assert expected_other_code in codes(refusals), refusals
+
+
+def test_plan_reason_stays_free_of_the_metacharacter_scan(layout):
+    """The plan's own `reason` was already outside the operation scan -- it is redacted, never refused, because
+    the scans run per operation and `reason` is not one. This confirms that and changes nothing about it."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan()
+    doc["reason"] = PUNCT_PROSE
+    _, refusals = plans.validate(doc, layout)
+    assert refusals == []
+
+
+@pytest.mark.parametrize("op_builder, field", [
+    (lambda: _create_task_op(test_roots=[PUNCT_PROSE]), "task.test_roots[0]"),
+    (lambda: _create_task_op(approval_note=PUNCT_PROSE), "task.approval_note"),
+], ids=["task.test_roots[0]", "task.approval_note"])
+def test_executed_or_default_fields_stay_refused_for_ordinary_punctuation(layout, op_builder, field):
+    """Neither a test root nor an ordinary operation field such as `approval_note` is on the freed list: each
+    still carries the same semicolon-bracket-backtick-linebreak string into an RF-03 refusal at the same field
+    path as before this narrowing."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[op_builder()])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, field), (field, refusals)
+
+
+def test_check_command_and_cwd_stay_refused_for_ordinary_punctuation_in_the_value_scan(layout):
+    """The full pipeline's own `checks_to_tests` normalisation moves a command that does not resolve against the
+    allow-list (ordinary punctuation among the reasons it would not) out of `checks` and into `tests` before any
+    refusal runs — the one recorded cause `test_prose_in_checks_is_still_normalised_not_refused` already pins —
+    so a check command carrying a shell operator can never reach the metacharacter clause by that path at all.
+    The clause itself is exercised directly here, at the value-scan layer, on both `command` and `cwd`: neither
+    is on the freed list."""
+    op = {"op": "create_task", "task": {"id": "T2", "title": "t", "objective": "o",
+                                        "checks": [{"command": PUNCT_PROSE, "cwd": PUNCT_PROSE}]}}
+    refusals = plans._command_shaped_refusals(0, op, {}, layout)
+    fields = {r.field for r in refusals}
+    assert "task.checks[0].command" in fields, refusals
+    assert "task.checks[0].cwd" in fields, refusals
+
+
+def test_dependency_edit_stays_refused_for_ordinary_punctuation(layout):
+    from tests.conftest import make_task
+    make_task(layout, "T0", status="NOT_STARTED")
+    make_task(layout, "T1", status="BLOCKED", deps=["T0"])
+    doc = base_plan(ops=[{"op": "add_dependency", "task": "T1", "depends_on": [PUNCT_PROSE]}])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, "depends_on[0]"), refusals
+
+
+def test_job_argv_and_params_stay_refused_for_ordinary_punctuation(layout):
+    """A job's argv is not a field path to free or keep -- `SetJobOp` forbids it structurally (RF-04) -- but the
+    value scan still runs on the raw operation dict ahead of that shape check, exactly as it did before this
+    narrowing. A templated parameter with no declared `type` is likewise never on the freed list."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    _write_templates(layout, {"t1": {"adapter": "process", "may_be_set_by": ["plan"], "params": {"note": {}}}})
+    doc = base_plan(ops=[{"op": "set_job", "task": "T1", "template": "t1",
+                         "params": {"note": PUNCT_PROSE}, "argv": [PUNCT_PROSE]}])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, "argv[0]"), refusals
+    assert "RF-03" in _codes_for(refusals, "params.note"), refusals
+
+
+def test_declared_path_slot_stays_refused_for_ordinary_punctuation(layout):
+    """A parameter declared `type: path` is freed from RF-03's path-separator clause, never from its
+    metacharacter clause (`_path_param_fields`'s own docstring) -- this narrowing does not touch that
+    distinction."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    _write_templates(layout, {"t1": {"adapter": "process", "may_be_set_by": ["plan"],
+                                     "params": {"script": {"type": "path", "roots": ["scripts"]}}}})
+    doc = base_plan(ops=[{"op": "set_job", "task": "T1", "template": "t1",
+                         "params": {"script": "scripts/" + PUNCT_PROSE}}])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, "params.script"), refusals
+
+
+def test_nul_control_character_stays_refused_in_a_freed_and_a_kept_field(layout):
+    """A control character that is not a line break or a carriage return survives this narrowing everywhere: it
+    refuses `task.objective` (freed) exactly as it refuses `task.checks[0].cwd` (kept). The check's own
+    `command` resolves against the allow-list so `checks_to_tests` leaves the entry in place (a NUL-bearing
+    command would instead be moved to `tests`, the freed list, and prove nothing about `cwd`)."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[_create_task_op(objective="bad\x00objective",
+                                         checks=[{"command": "python -m pytest tests", "cwd": "bad\x00cwd"}])])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, "task.objective"), refusals
+    assert "RF-03" in _codes_for(refusals, "task.checks[0].cwd"), refusals
+
+
+def test_secret_shaped_value_stays_refused_in_a_freed_and_a_kept_field(layout):
+    """Same shape as the control-character case above, for RF-21: the secret-shaped value lives in `cwd` so the
+    check's own `command` still resolves and the entry is not moved to `tests` by normalisation."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    secret = "sk-ant-" + "a" * 24          # shaped like a credential, is none
+    doc = base_plan(ops=[_create_task_op(objective=secret,
+                                         checks=[{"command": "python -m pytest tests", "cwd": secret}])])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-21" in _codes_for(refusals, "task.objective"), refusals
+    assert "RF-21" in _codes_for(refusals, "task.checks[0].cwd"), refusals
