@@ -55,11 +55,23 @@ def lltask(layout, base_url, tid="LL", mode="ok", vram_mb=0):
                       cost_category="local", artifacts=[])
 
 
+def _kind(rec):
+    """This record's kind, read the same way `supervisor.jobs.kind_of` would (`docs/PLUGIN_API.md`'s
+    `running_job` names `kind` a documented job-record field) without importing a framework internal: the
+    promoted `kind` field when set, `spec["kind"]` otherwise, `"delivery"` when neither is - the shape an
+    ordinary delivery record has always had, on every framework in this package's own range, kind field or not."""
+    return rec.get("kind") or (rec.get("spec") or {}).get("kind") or "delivery"
+
+
+def _deliveries(layout, tid):
+    return [r for r in testing.jobs(layout, tid) if _kind(r) == "delivery"]
+
+
 def run_until_done(layout, tid, timeout=20):
     deadline = time.time() + timeout
     while time.time() < deadline:
         sup = testing.drive(layout, iterations=1)
-        recs = testing.jobs(layout, tid)
+        recs = _deliveries(layout, tid)
         if recs and recs[-1]["phase"] in ("DONE", "FAILED"):
             return sup
         time.sleep(0.1)
@@ -72,8 +84,9 @@ def test_schema_valid_response_completes(layout, fake_server):
     t = testing.task(layout, "LL")
     assert t.status == "COMPLETE"
     # attempt_id is no longer promised to parse as "<task>.a<n>" (docs/PLUGIN_API.md, Adapter.prepare) - take
-    # run_dir from the job record's own spec rather than rebuilding it from a guessed id.
-    run_dir = Path(testing.jobs(layout, "LL")[-1]["spec"]["run_dir"])
+    # run_dir from the job record's own spec rather than rebuilding it from a guessed id, and from the adapter's
+    # own delivery record rather than the last record written for the task (a diagnosis job can land behind it).
+    run_dir = Path(_deliveries(layout, "LL")[-1]["spec"]["run_dir"])
     result = json.loads((run_dir / "result.json").read_text())
     assert result["status"] == "COMPLETE" and result["answer"]["caption"] == "a red fox"
 
@@ -81,7 +94,7 @@ def test_schema_valid_response_completes(layout, fake_server):
 def test_schema_invalid_response_fails(layout, fake_server):
     lltask(layout, fake_server, mode="bad")
     run_until_done(layout, "LL")
-    run_dir = Path(testing.jobs(layout, "LL")[-1]["spec"]["run_dir"])
+    run_dir = Path(_deliveries(layout, "LL")[-1]["spec"]["run_dir"])
     result = json.loads((run_dir / "result.json").read_text())
     assert result["status"] == "FAILED" and "schema validation failed" in result["error"]
 

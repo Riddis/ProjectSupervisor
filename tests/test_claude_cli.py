@@ -43,7 +43,9 @@ def run_until_done(layout, tid, timeout=20):
     deadline = time.time() + timeout
     while time.time() < deadline:
         sup.once()
-        recs = jobs.for_task(layout, tid)
+        # the adapter's own delivery record, not the last record written for the task: a classified
+        # deterministic failure's diagnosis job can land behind it in the same turn (2.13.0).
+        recs = [r for r in jobs.for_task(layout, tid) if jobs.kind_of(r) == "delivery"]
         if recs and (recs[-1]["phase"] in ("DONE", "FAILED") or float(recs[-1].get("deferred_until") or 0) > time.time()):
             return sup                                              # finished, or parked on a capacity deferral
         time.sleep(0.2)
