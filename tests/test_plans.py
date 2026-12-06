@@ -875,10 +875,10 @@ def test_a_clean_patch_onto_a_created_task_validates(layout):
     assert "T2" in report.scope
 
 
-# ------------------------------------------------------------------ FL5-01: one pass names every refusal it can
-# find, not one layer at a time across successive corrections -- RF-03 (the value scan), RF-15 (the field-set
-# check) and RF-18 (the contract warnings) together, on one create_task whose objective, inherited fields and
-# reviewer are each wrong in a different layer.
+# ------------------------------------------------------------------ one pass names every refusal it can find,
+# not one layer at a time across successive corrections -- RF-03 (the value scan), RF-15 (the field-set check)
+# and RF-18 (the contract warnings) together, on one create_task whose objective, inherited fields and reviewer
+# are each wrong in a different layer.
 
 def test_one_pass_names_every_layers_refusal_together(layout):
     """An invented plan with three independent defects in one create_task: a semicolon in the objective (the
