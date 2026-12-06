@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
@@ -214,7 +215,18 @@ def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage
     # the exception route at once instead of waiting out the old grace period - one manager diagnosis (X.a2.d1),
     # never a second blind retry
     assert sorted(r["attempt_id"] for r in jobs.for_task(layout, "X")) == ["X.a1.s1", "X.a2.d1", "X.a2.s1"]
+    # the dispatch above is already done after the three ticks; only its ingestion may still be in flight on a
+    # slower runner, so the wait is bounded on that condition instead of a fixed further tick count, on the
+    # same supervisor instance, keeping the per-tick checks the fixed loop above already made
     diag = jobs.read(layout, "X.a2.d1")
+    deadline = time.time() + 25
+    while not diag.get("diag_action"):
+        if time.time() > deadline:
+            raise AssertionError("the diagnosis record never carried its own action")
+        assert sup.once() == "RUN"
+        assert sup.errors == []
+        time.sleep(0.1)
+        diag = jobs.read(layout, "X.a2.d1")
     assert diag["diag_level"] == "manager" and diag["diag_action"] == "owner"
     events = [json.loads(l) for l in layout.log.read_text().splitlines()]
     assert any(e["event"] == "adapter_error" and e.get("stage") == stage for e in events)

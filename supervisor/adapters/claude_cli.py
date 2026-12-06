@@ -285,15 +285,18 @@ def _commit_deny_rules_for(path: Path) -> list[str]:
     already is the project root; both `--git-dir` spellings, denied for `commit` outright regardless of what
     repository they would name, since `-C` is the only route a worker is ever told to use; both `--work-tree`
     spellings, denied the same blanket way and for the same reason; a global `-c` option before the verb and
-    `--no-pager`, each denied outright since a worker is never told to use either; and the lower-case-drive
-    and `/<drive>/<rest>` Git Bash spellings of this same path, exact and boundary-wildcarded like the first
-    two. A relative subdirectory name with no leading dot and a `..` traversal from an allowed root cannot be
-    named here: neither is literal text, so no prefix rule can enumerate them. This is a guard against an
-    accidental commit landing in this project's own checkout, not a claim that every spelling of its path is
-    caught."""
+    `--no-pager`, each denied outright since a worker is never told to use either; and, for a path that really
+    begins with a drive letter and a colon, the lower-case-drive and `/<drive>/<rest>` Git Bash spellings of
+    this same path, exact and boundary-wildcarded like the first two -- the Git Bash form has no meaning for a
+    path that never had a drive letter to remap, so it is not invented for one. A relative subdirectory name
+    with no leading dot and a `..` traversal from an allowed root cannot be named here: neither is literal
+    text, so no prefix rule can enumerate them. This is a guard against an accidental commit landing in this
+    project's own checkout, not a claim that every spelling of its path is caught."""
     spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
     posix = path.as_posix()
-    other_spellings = [posix.lower(), "/" + posix[0].lower() + posix[2:]]
+    other_spellings = [posix.lower()]
+    if len(posix) > 1 and posix[1] == ":" and posix[0].isalpha():
+        other_spellings.append("/" + posix[0].lower() + posix[2:])
     other_spellings = [s for s in other_spellings if s not in spellings]
     sep = lambda spelling: "\\" if "\\" in spelling else "/"
     rules = [f"Bash(git -C {spelling} commit *)" for spelling in spellings]

@@ -75,10 +75,12 @@ def test_the_other_four_deny_rows_are_unchanged():
 
 
 def test_a_commit_naming_this_project_in_the_cheap_neighbouring_spellings_is_refused(layout, tmp_path):
-    """Six spellings a prefix rule can still enumerate, each cheap because it names a fixed flag or a fixed
+    """Cheap spellings a prefix rule can still enumerate, each cheap because it names a fixed flag or a fixed
     alternate spelling of the project root rather than a value the rule would have to vary: a global `-c`
     option before the verb, `--no-pager`, both `--work-tree` forms, the lower-case-drive spelling of the
-    project root (a case-insensitive filesystem), and its `/<drive>/<rest>` Git Bash spelling."""
+    project root (a case-insensitive filesystem), and, when the fixture root is actually drive-lettered, its
+    `/<drive>/<rest>` Git Bash spelling -- the fixture root is a real OS path, posix on a POSIX checkout, so
+    that last spelling is only ever meaningful on Windows."""
     other = _other_checkout(tmp_path)
     make_task(layout, "T", test_roots=[str(other)])
     argv = _prepared_command(layout, "T")
@@ -89,9 +91,10 @@ def test_a_commit_naming_this_project_in_the_cheap_neighbouring_spellings_is_ref
     assert "Bash(git --work-tree * commit *)" in deny
     project_posix = Path(layout.root).resolve().as_posix()
     lower = project_posix.lower()
-    gitbash = "/" + project_posix[0].lower() + project_posix[2:]
     assert f"Bash(git -C {lower} commit *)" in deny
-    assert f"Bash(git -C {gitbash} commit *)" in deny
+    if len(project_posix) > 1 and project_posix[1] == ":" and project_posix[0].isalpha():
+        gitbash = "/" + project_posix[0].lower() + project_posix[2:]
+        assert f"Bash(git -C {gitbash} commit *)" in deny
 
 
 def _rule_matches(rule: str, cmd: str) -> bool:
@@ -146,19 +149,32 @@ def test_a_commit_naming_the_projects_own_path_exactly_is_still_refused(layout, 
     assert any(_rule_matches(rule, commit_cmd) for rule in deny)
 
 
+def _exact_rules(rules):
+    return [r for r in rules if r.startswith("Bash(git -C ") and r.endswith(" commit *)")
+            and "*" not in r[len("Bash(git -C "):-len(" commit *)")]]
+
+
 def test_the_deny_rules_spelling_list_is_unchanged():
-    """Narrowing where the wildcard rules end must not add a spelling or drop one: still the same four --
-    the exact path, its native-separator form, its lower-case-drive form and its `/<drive>/<rest>` Git Bash
-    form -- asserted together, not one at a time."""
+    """Narrowing where the wildcard rules end must not add a spelling or drop one: still the same four for a
+    genuine Windows drive-letter path -- the exact path, its native-separator form, its lower-case-drive form
+    and its `/<drive>/<rest>` Git Bash form -- asserted together, not one at a time. Pure path classes drive
+    both shapes through the helper directly, so neither case depends on the platform the test happens to run
+    on: a real `Path` built from a Windows-looking string and resolved on a POSIX checkout does not stay
+    drive-lettered (it resolves under the runner's own working directory instead), which is a different,
+    harmless path shape, not the one this test means to pin."""
+    from pathlib import PurePosixPath, PureWindowsPath
     from supervisor.adapters.claude_cli import _commit_deny_rules_for
-    project_root = Path("D:/Repos/Widget-Lib").resolve()
-    rules = _commit_deny_rules_for(project_root)
-    posix = project_root.as_posix()
-    native = str(project_root)
-    exact = [r for r in rules if r.startswith("Bash(git -C ") and r.endswith(" commit *)")
-             and "*" not in r[len("Bash(git -C "):-len(" commit *)")]]
+
+    win = PureWindowsPath("D:/Repos/Widget-Lib")
+    posix, native = win.as_posix(), str(win)
+    exact = _exact_rules(_commit_deny_rules_for(win))
     assert exact == [f"Bash(git -C {s} commit *)" for s in
                       (posix, native, posix.lower(), "/" + posix[0].lower() + posix[2:])]
+
+    nix = PurePosixPath("/home/runner/work/ProjectSupervisor/ProjectSupervisor/widget-lib")
+    posix = nix.as_posix()
+    exact = _exact_rules(_commit_deny_rules_for(nix))
+    assert exact == [f"Bash(git -C {s} commit *)" for s in (posix, posix.lower())]
 
 
 def test_the_four_other_deny_rows_are_unchanged_as_a_list():
