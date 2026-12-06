@@ -2569,6 +2569,38 @@ def apply_plan_review(layout: Layout, plan_id: str, verdict: str, role: str, *,
     raise PlanError(f"plan_review verdict {verdict!r} is not APPROVE, REVISE or OWNER")
 
 
+def _correction_after_revise(supervisor, task_id: str, plan_id: str, doc: dict) -> None:
+    """The approver's REVISE reaches the plan's own proposing diagnosis the same way a validator's own
+    refusal already does: `diagnosis._dispatch_correction`, on the SAME job. That job is terminal by now,
+    but still findable by this plan's own id -- `diagnosis.dispatch` names a diagnosis job after the plan it
+    goes on to propose, so `jobs.resolve` reads its `diag_*` extras back from the plan's id alone, no fresh
+    lookup needed. A plan that already carries `revisions` has spent its one correction already (a checker's
+    refusal, or an earlier REVISE) and goes to the owner instead, exactly as a twice-refused plan does today;
+    the same route when no adapter is registered for the proposing role at all. A plan with no
+    `proposer_role`, or none findable by this id (proposed some other way than a diagnosis), is left exactly
+    as `apply_plan_review`'s own REVISE already left it -- a state the subject can leave by itself."""
+    layout = supervisor.layout
+    proposer_role = doc.get("proposer_role")
+    if not proposer_role:
+        return
+    diag_rec = jobs_mod.resolve(layout, plan_id)
+    if diag_rec is None:
+        return
+    try:
+        task = tasks_mod.load(layout, task_id)
+    except tasks_mod.TaskError:
+        return
+    from . import diagnosis as diagnosis_mod
+    if doc.get("revisions"):
+        diagnosis_mod._route_plan_to_owner(layout, task, diag_rec, proposer_role, doc,
+                                           "the corrected plan was refused again")
+        return
+    if diagnosis_mod._dispatch_correction(supervisor, task, diag_rec, proposer_role, doc) is None:
+        diagnosis_mod._route_plan_to_owner(layout, task, diag_rec, proposer_role, doc,
+                                           f"no adapter is registered for the {proposer_role!r} role; the "
+                                           "correction turn could not be dispatched")
+
+
 def ingest_plan_review(supervisor, rec: dict, result) -> None:
     """The `plan_review` job's result, read back and handed to `apply_plan_review` — the loop's own ingest
     hook for this kind, built the same way `review.ingest`/`diagnosis.ingest` are: find the plan this job
@@ -2576,7 +2608,9 @@ def ingest_plan_review(supervisor, rec: dict, result) -> None:
     decide what it means. A plan no longer naming this exact job (a stale or replayed record) is discarded, the
     same drift guard `review.ingest` runs against a moved digest. A crashed, timed out or malformed decision
     never loops silently `awaiting_approval` forever: it escalates straight to the owner, the same fallback
-    `diagnosis.ingest` takes for its own unusable result.
+    `diagnosis.ingest` takes for its own unusable result. `REVISE` additionally hands the now-refused
+    document to `_correction_after_revise`, which finds the plan's own proposing diagnosis and gives it the
+    one correction turn a checker's refusal already gets.
 
     RF-20 refuses a subject with any open job, and this `plan_review` job is itself the open one until it
     closes — closed here, before `apply_plan_review`'s own `APPROVE` path ever calls `apply()`, exactly as
@@ -2602,8 +2636,10 @@ def ingest_plan_review(supervisor, rec: dict, result) -> None:
         return
     findings = [f for f in obj.get("findings") or [] if isinstance(f, dict)]
     question = str(obj.get("question") or "")
-    apply_plan_review(layout, plan_id, decision, role, findings=findings or None, question=question or None,
-                      by=f"plan_review:{role}")
+    doc = apply_plan_review(layout, plan_id, decision, role, findings=findings or None, question=question or None,
+                            by=f"plan_review:{role}")
+    if decision == "REVISE":
+        _correction_after_revise(supervisor, task_id, plan_id, doc)
 
 
 def _refuse_held_subject(layout: Layout, plan_id: str, subject_id: str) -> dict:
