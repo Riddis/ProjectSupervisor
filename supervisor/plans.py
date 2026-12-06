@@ -2440,16 +2440,39 @@ def rebind_plan_review_job(layout: Layout, plan_id: str, subject_id: str, pre_re
     this exact job (RF-20) the whole time since, so nothing else could have moved it in the meantime for an
     unconditional refresh to hide. Keeps `ingest_plan_review`'s drift guard recognising the session that
     actually answers for this plan, and `_plan_review_job_live` finding it, across however many continuations
-    or reroutes it takes to get a verdict."""
+    or reroutes it takes to get a verdict.
+
+    Also where this job's own approval first binds to what it was dispatched against, and where that binding is
+    carried forward rather than dropped: the very first call here (from `open_plan_review`'s own dispatch) finds
+    no `approval` yet and stamps one — the digest and class `_open_owner_choice` would have stamped for the
+    owner's own route, over the operations and `expected_rev` exactly as they stand at that moment, before the
+    approver has read a word of them. A later call (a continuation or a reroute of the same session) finds that
+    stamp already there and leaves its digest alone, except for folding in the one mutation this call itself may
+    just have caused — the CAS absorption two lines above, the same rev bump `_append_done` already folds into
+    an approval mid-apply rather than letting it register as drift nobody asked about. Anything else that moved
+    the operations in between is still caught, unabsorbed, the next time this plan's own digest is compared."""
     def fn(d):
         d["plan_review"] = {"job": new_job, "role": role}
         expected = dict(d.get("expected_rev") or {})
+        moved = False
         if subject_id in expected and (pre_rev is None or expected.get(subject_id) == pre_rev):
             try:
-                expected[subject_id] = tasks_mod.load(layout, subject_id).rev
+                current_rev = tasks_mod.load(layout, subject_id).rev
             except tasks_mod.TaskError:
-                pass
+                current_rev = None
+            if current_rev is not None and current_rev != expected[subject_id]:
+                expected[subject_id] = current_rev
+                moved = True
         d["expected_rev"] = expected
+        approval = d.get("approval")
+        if approval and approval.get("operations_digest"):
+            if moved:
+                approval["operations_digest"] = operations_digest(d.get("operations") or [], expected)
+        elif not approval:
+            cls = authority(d, tasks_mod.load_all(layout), layout)
+            if cls != CLASS_A:
+                d["approval"] = {"operations_digest": operations_digest(d.get("operations") or [], expected),
+                                 "class": cls}
         return d
     store.update(path_for(layout, plan_id), fn)
 
