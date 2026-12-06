@@ -875,6 +875,50 @@ def test_a_clean_patch_onto_a_created_task_validates(layout):
     assert "T2" in report.scope
 
 
+# ------------------------------------------------------------------ FL5-01: one pass names every refusal it can
+# find, not one layer at a time across successive corrections -- RF-03 (the value scan), RF-15 (the field-set
+# check) and RF-18 (the contract warnings) together, on one create_task whose objective, inherited fields and
+# reviewer are each wrong in a different layer.
+
+def test_one_pass_names_every_layers_refusal_together(layout):
+    """An invented plan with three independent defects in one create_task: a semicolon in the objective (the
+    value scan, RF-03), the four fields a created task inherits from its subject and may not set itself (the
+    field-set check, RF-15), and a reviewer configured onto the very same adapter and model as its own
+    owner_role (the contract warnings, RF-18). One pass must name all three, not refuse on the first it finds
+    and leave the other two for a correction turn that cannot see them yet."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[{"op": "create_task", "task": {
+        "id": "T2", "title": "triage the inbound ticket",
+        "objective": "Read the two intake forms; decide which queue gets the ticket, and say why.",
+        "owner_role": "chief_architect", "cost_category": "claude",
+        "phase": 2, "priority": 7, "escalation": "senior_pm", "human_approval": "none",
+        "reviewer": ["senior_pm"], "artifacts": ["docs/triage-note.md"], "evidence": "review"}}])
+    _, refusals = plans.validate(doc, layout)
+    by_code = {r["code"]: r for r in refusals}
+    assert "RF-03" in by_code, codes(refusals)
+    assert by_code["RF-03"]["field"] == "task.objective"
+    assert "RF-15" in by_code, codes(refusals)
+    assert by_code["RF-15"]["field"] == "task"
+    assert "sets escalation, human_approval, phase, priority" in by_code["RF-15"]["message"]
+    assert "RF-18" in by_code, codes(refusals)
+    assert by_code["RF-18"]["field"] == "task"
+    assert "resolves to the same adapter and model as owner_role" in by_code["RF-18"]["message"]
+
+
+def test_one_pass_still_passes_a_plan_with_no_defect(layout):
+    """The fix must not add a refusal where none belongs: a create_task with clean prose, no inherited field
+    and no reviewer at all still validates clean, same as before this fix."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[{"op": "create_task", "task": {
+        "id": "T2", "title": "triage the inbound ticket",
+        "objective": "Read the two intake forms and decide which queue gets the ticket.",
+        "owner_role": "engineer", "cost_category": "deterministic"}}])
+    _, refusals = plans.validate(doc, layout)
+    assert refusals == [], refusals
+
+
 def test_rf19_expected_rev_must_name_the_subject(layout):
     """A plan that simply omits `expected_rev` got no staleness check at all: the subject's rev is the one every
     plan reads and writes, so a plan that does not state it is stale by construction."""
