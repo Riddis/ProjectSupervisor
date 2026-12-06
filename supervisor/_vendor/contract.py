@@ -442,10 +442,15 @@ def result_object(text, kind, schema_version=1):
     text = text or ""
     fenced = re.findall(r"```[ \t]*(?:json|JSON)?[ \t]*\r?\n?(.*?)```", text, re.DOTALL)
     values = []
+    unparsable = None                          # the last fenced candidate's own message, kept only if it looked like JSON
     for candidate in fenced:
+        stripped = candidate.strip()
+        if not stripped.startswith("{"):       # an ordinary code fence was never offered as a result object
+            continue
         try:
-            value = json.loads(candidate.strip())
-        except (TypeError, json.JSONDecodeError):
+            value = json.loads(stripped)
+        except (TypeError, json.JSONDecodeError) as exc:
+            unparsable = str(exc)
             continue
         value = _unwrap_kind(value, kind)
         if isinstance(value, dict) and value.get("kind") == kind:
@@ -454,6 +459,8 @@ def result_object(text, kind, schema_version=1):
         values = [v for v in (_unwrap_kind(o, kind) for o in _embedded_objects(text)) if isinstance(v, dict) and v.get("kind") == kind]
     distinct = {json.dumps(v, sort_keys=True): v for v in values if v.get("schema_version") == schema_version}
     if len(distinct) != 1:
+        if not distinct and unparsable:
+            raise ValueError(f"Found a fenced {kind} block that could not be parsed: {unparsable[:400]}")
         raise ValueError(f"Expected exactly one schema_version {schema_version} {kind} JSON result, found {len(distinct)}")
     return next(iter(distinct.values()))
 
