@@ -1231,14 +1231,30 @@ def test_plan_reason_stays_free_of_the_metacharacter_scan(layout):
     assert refusals == []
 
 
+def _set_job_op(**fields):
+    fields.setdefault("task", "T1")
+    fields.setdefault("template", "t1")
+    return {"op": "set_job", **fields}
+
+
 @pytest.mark.parametrize("op_builder, field", [
     (lambda: _create_task_op(test_roots=[PUNCT_PROSE]), "task.test_roots[0]"),
     (lambda: _create_task_op(approval_note=PUNCT_PROSE), "task.approval_note"),
-], ids=["task.test_roots[0]", "task.approval_note"])
+    (lambda: _create_task_op(id=PUNCT_PROSE), "task.id"),
+    (lambda: _create_task_op(reviewer=[PUNCT_PROSE]), "task.reviewer[0]"),
+    (lambda: _create_task_op(evidence=PUNCT_PROSE), "task.evidence"),
+    (lambda: _create_task_op(owned_paths=[PUNCT_PROSE]), "task.owned_paths[0]"),
+    (lambda: _patch_op(test_roots=[PUNCT_PROSE]), "fields.test_roots[0]"),
+    (lambda: _set_job_op(template=PUNCT_PROSE), "template"),
+    (lambda: {"op": "resume", "task": "T1", "as": PUNCT_PROSE}, "as"),
+], ids=["task.test_roots[0]", "task.approval_note", "task.id", "task.reviewer[0]", "task.evidence",
+        "task.owned_paths[0]", "fields.test_roots[0]", "template", "as"])
 def test_executed_or_default_fields_stay_refused_for_ordinary_punctuation(layout, op_builder, field):
     """Neither a test root nor an ordinary operation field such as `approval_note` is on the freed list: each
     still carries the same semicolon-bracket-backtick-linebreak string into an RF-03 refusal at the same field
-    path as before this narrowing."""
+    path as before this narrowing. `id`, `reviewer[i]`, `evidence`, `owned_paths[i]`, `fields.test_roots[i]`,
+    `template` and `as` are the same ground, named individually here because a reviewer found the kept list
+    pinned by field, not by shape, and these seven field paths had no case of their own."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[op_builder()])
@@ -1246,19 +1262,30 @@ def test_executed_or_default_fields_stay_refused_for_ordinary_punctuation(layout
     assert "RF-03" in _codes_for(refusals, field), (field, refusals)
 
 
-def test_check_command_and_cwd_stay_refused_for_ordinary_punctuation_in_the_value_scan(layout):
+def test_check_command_stays_refused_for_ordinary_punctuation_in_the_value_scan(layout):
     """The full pipeline's own `checks_to_tests` normalisation moves a command that does not resolve against the
     allow-list (ordinary punctuation among the reasons it would not) out of `checks` and into `tests` before any
     refusal runs — the one recorded cause `test_prose_in_checks_is_still_normalised_not_refused` already pins —
-    so a check command carrying a shell operator can never reach the metacharacter clause by that path at all.
-    The clause itself is exercised directly here, at the value-scan layer, on both `command` and `cwd`: neither
-    is on the freed list."""
+    so a command carrying a shell operator can never reach the metacharacter clause through `validate()` at all;
+    the clause is exercised directly here, at the value-scan layer, on the bare dict shape and the bare
+    command-string shape `_check_tuple` also recognises. Neither `command` is on the freed list."""
     op = {"op": "create_task", "task": {"id": "T2", "title": "t", "objective": "o",
-                                        "checks": [{"command": PUNCT_PROSE, "cwd": PUNCT_PROSE}]}}
+                                        "checks": [{"command": PUNCT_PROSE, "cwd": "ok"}, PUNCT_PROSE]}}
     refusals = plans._command_shaped_refusals(0, op, {}, layout)
     fields = {r.field for r in refusals}
     assert "task.checks[0].command" in fields, refusals
-    assert "task.checks[0].cwd" in fields, refusals
+    assert "task.checks[1]" in fields, refusals
+
+
+def test_check_cwd_stays_refused_for_ordinary_punctuation_through_validate(layout):
+    """`cwd` has no analogue of `checks_to_tests`'s move: a command that *does* resolve stays in `checks`, so its
+    `cwd` reaches the metacharacter clause through the public `validate()` entry point like any other kept field,
+    not only through the private scan called directly. Neither is on the freed list."""
+    from tests.conftest import make_task
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(ops=[_create_task_op(checks=[{"command": "python -m pytest tests", "cwd": PUNCT_PROSE}])])
+    _, refusals = plans.validate(doc, layout)
+    assert "RF-03" in _codes_for(refusals, "task.checks[0].cwd"), refusals
 
 
 def test_dependency_edit_stays_refused_for_ordinary_punctuation(layout):
