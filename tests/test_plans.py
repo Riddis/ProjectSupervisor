@@ -85,7 +85,7 @@ def test_plan_with_one_unknown_op_is_refused_whole(layout):
 def test_rf03_command_shaped_value(layout):
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
-    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"review_note": "fix; rm -rf /"}}])
+    doc = base_plan(ops=[{"op": "patch_contract", "task": "T1", "fields": {"artifacts": ["x", "fix; rm -rf y"]}}])
     _, refusals = plans.validate(doc, layout)
     assert_only(refusals, "RF-03")
 
@@ -877,27 +877,30 @@ def test_a_clean_patch_onto_a_created_task_validates(layout):
 
 # ------------------------------------------------------------------ one pass names every refusal it can find,
 # not one layer at a time across successive corrections -- RF-03 (the value scan), RF-15 (the field-set check)
-# and RF-18 (the contract warnings) together, on one create_task whose objective, inherited fields and reviewer
-# are each wrong in a different layer.
+# and RF-18 (the contract warnings) together, on one create_task whose approval note, inherited fields and
+# reviewer are each wrong in a different layer. The objective itself carries the same ordinary punctuation and
+# is accepted: it is a freed field, and this is not the layer that decides it.
 
 def test_one_pass_names_every_layers_refusal_together(layout):
-    """An invented plan with three independent defects in one create_task: a semicolon in the objective (the
-    value scan, RF-03), the four fields a created task inherits from its subject and may not set itself (the
-    field-set check, RF-15), and a reviewer configured onto the very same adapter and model as its own
-    owner_role (the contract warnings, RF-18). One pass must name all three, not refuse on the first it finds
-    and leave the other two for a correction turn that cannot see them yet."""
+    """An invented plan with three independent defects in one create_task: a semicolon in the approval note (the
+    value scan, RF-03 -- the objective carries one too, and is not refused for it, because that field is freed),
+    the four fields a created task inherits from its subject and may not set itself (the field-set check,
+    RF-15), and a reviewer configured onto the very same adapter and model as its own owner_role (the contract
+    warnings, RF-18). One pass must name all three, not refuse on the first it finds and leave the other two
+    for a correction turn that cannot see them yet."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[{"op": "create_task", "task": {
         "id": "T2", "title": "triage the inbound ticket",
         "objective": "Read the two intake forms; decide which queue gets the ticket, and say why.",
+        "approval_note": "escalate; page whoever is on call",
         "owner_role": "chief_architect", "cost_category": "claude",
         "phase": 2, "priority": 7, "escalation": "senior_pm", "human_approval": "none",
         "reviewer": ["senior_pm"], "artifacts": ["docs/triage-note.md"], "evidence": "review"}}])
     _, refusals = plans.validate(doc, layout)
     by_code = {r["code"]: r for r in refusals}
     assert "RF-03" in by_code, codes(refusals)
-    assert by_code["RF-03"]["field"] == "task.objective"
+    assert by_code["RF-03"]["field"] == "task.approval_note"
     assert "RF-15" in by_code, codes(refusals)
     assert by_code["RF-15"]["field"] == "task"
     assert "sets escalation, human_approval, phase, priority" in by_code["RF-15"]["message"]
@@ -1187,8 +1190,10 @@ def test_prose_field_passes_with_ordinary_punctuation_create_task(layout, op_bui
 @pytest.mark.parametrize("fields_kwargs, field", [
     ({"review_note": PUNCT_PROSE}, "fields.review_note"),
     ({"actions": [PUNCT_PROSE]}, "fields.actions[0]"),
-    ({"tests": [PUNCT_PROSE]}, "fields.tests[0]"),
-], ids=["fields.review_note", "fields.actions[0]", "fields.tests[0]"])
+    # "t" is `make_task`'s own default `tests` entry; `tests` is add-only (RF-16), so it joins the new one
+    # rather than replacing it -- the new entry still lands at `fields.tests[1]`, still a freed path.
+    ({"tests": ["t", PUNCT_PROSE]}, "fields.tests[1]"),
+], ids=["fields.review_note", "fields.actions[0]", "fields.tests[1]"])
 def test_prose_field_passes_with_ordinary_punctuation_patch_contract(layout, fields_kwargs, field):
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")

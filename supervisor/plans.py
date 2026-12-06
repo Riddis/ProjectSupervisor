@@ -143,6 +143,12 @@ EXCLUSIVE = "."
 _SHELL_META = set(";&|`$><(){}\n\r\x00")
 _PATH_SEP = set("/\\")
 
+# What a prose field keeps screening for even once `_is_prose_field` frees it: a strict subset of `_SHELL_META`,
+# derived from it rather than listed again, so this can only ever narrow that set, never name a character it does
+# not already carry. `\x00` is the one member of `_SHELL_META` that is a control character rather than a shell
+# operator or a line break, and it stays refused in every field, prose included.
+_PROSE_KEPT_META = _SHELL_META - set(";&|`$><(){}\n\r")
+
 EVIDENCE_ORDER = {"review": 0, "auto": 1, "commands": 2}
 
 DEFAULT_MAX_OPS = 8
@@ -321,6 +327,36 @@ def _is_contract_content(field_path: str) -> bool:
     return field_path.startswith("task.") or field_path.startswith("fields.")
 
 
+# The closed, named field paths a prose sentence may be written into, exactly as a decision record spells them:
+# a scalar field by its bare name, a list field by every one of its own indices. Nothing else is on this list.
+_PROSE_SCALAR_FIELDS = frozenset({"title", "objective", "acceptance", "review_note"})
+_PROSE_LIST_FIELDS = frozenset({"actions", "tests"})
+_PROSE_LIST_INDEX_RE = re.compile(r"^(?:" + "|".join(sorted(_PROSE_LIST_FIELDS)) + r")\[\d+\]$")
+
+
+def _is_prose_field(field_path: str) -> bool:
+    """A string a human writes for another human to read, never a value anything runs: `task.title`,
+    `task.objective`, `task.acceptance`, `task.review_note`, every `task.actions[i]`, every `task.tests[i]`, and
+    the same six spellings under `fields.` instead of `task.`. Freeing one of these narrows only the
+    metacharacter half of RF-03's value scan (`_command_shaped_refusals`'s own `_PROSE_KEPT_META`) — the
+    control-character half, RF-21's secret-shaped scan, and RF-03's path-separator clause (already narrowed by
+    `_is_contract_content`, on a different list, for a different reason) are none of them touched here.
+
+    Five executed slots are never on this list, whatever a future field adds beside them: a check's own
+    `command` and `cwd` (inside `checks[i]`, `_check_tuple`'s own shape — the string that is actually run, and
+    the directory it runs in), a `set_job`'s `template` and every `params.<name>` it carries, including a slot
+    declared `type: path` (`_path_param_fields` frees that slot from the separator clause only, never from this
+    one), and `test_roots[i]`, the roots a check's own `cwd` is bounded by. A job's own argv is not a sixth slot
+    to name: `SetJobOp` forbids the key outright (RF-04), so there is no field path here to free or keep."""
+    for prefix in ("task.", "fields."):
+        if not field_path.startswith(prefix):
+            continue
+        rest = field_path[len(prefix):]
+        if rest in _PROSE_SCALAR_FIELDS or _PROSE_LIST_INDEX_RE.match(rest):
+            return True
+    return False
+
+
 def _check_tuple(c: Any) -> tuple:
     """A check entry's whole content (command, cwd, timeout_s), whatever shape it arrives in — the task's own
     `Check` model, a plan's dict, or a bare command string — so a restatement is recognised by content and not by
@@ -384,14 +420,20 @@ def _command_shaped_refusals(op_index: int, op: dict, templates: dict, layout: L
     """`field_path` walks every key and value an operation carries (`_iter_strings`), so it is itself built from
     data a plan controls — a credential-shaped *key* makes `field_path` the thing that must not travel, exactly
     as much as a value would. Both the message and the refusal's own `field` go through `_safe`, never the raw
-    path, for that reason."""
+    path, for that reason.
+
+    A prose field (`_is_prose_field`) is screened against `_PROSE_KEPT_META` rather than the whole of
+    `_SHELL_META`: a human sentence's own semicolon, bracket, backtick or line break bounds nothing, but the one
+    character of `_SHELL_META` that is a control character rather than punctuation stays refused there exactly
+    as it does everywhere else."""
     allowed_path_fields = _path_param_fields(op, templates)
     out = []
     for field_path, s in _iter_strings(op, ""):
         if field_path == "op":
             continue
         safe_field = _safe(field_path, layout)
-        if any(c in s for c in _SHELL_META):
+        meta = _PROSE_KEPT_META if _is_prose_field(field_path) else _SHELL_META
+        if any(c in s for c in meta):
             out.append(_rf("RF-03", op_index, safe_field,
                            _safe(f"{field_path!r} contains a shell metacharacter or control character", layout)))
             continue
