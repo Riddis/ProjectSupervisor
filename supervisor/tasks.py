@@ -353,8 +353,8 @@ def validate_graph(tasks: dict[str, Task]) -> list[str]:
     return errors
 
 
-# {name}, S1..S6, EXP-1xx, T10-xx, round_N: shorthand a person reads — usually, but not always, never a file that will
-# exist (`out/xx.json` and `round_N_results.txt` are legal names), so these are warnings, not refusals
+# {name}, stage1..stage6, JOB-1xx, P3-xx, round_N: shorthand a person reads — usually, but not always, never a file
+# that will exist (`out/xx.json` and `round_N_results.txt` are legal names), so these are warnings, not refusals
 _PLACEHOLDER = re.compile(r"[{}]|\.\.(?!/)|(?<![A-Za-z])[0-9]*xx(?![A-Za-z])|_N(?![A-Za-z0-9])")
 # characters no file name can hold on Windows (`<id>` is the usual placeholder); `*?` are globs, `:` is checked as a drive
 _ILLEGAL = re.compile(r'[<>"|\x00-\x1f]')
@@ -410,7 +410,7 @@ def artifact_problems(tasks: Iterable[Task], root: Path | None = None) -> tuple[
     `runs/` or under `state/` outside the one shape `_store_scope_allowed` permits — the loop keeps both as a
     run's own evidence and never as a deliverable, so no artifact entry there can ever be satisfied.
 
-    Warnings — the spelling looks like prose or a placeholder ("runs contact sheets", "S1..S6", "EXP-1xx",
+    Warnings — the spelling looks like prose or a placeholder ("renders thumbnails", "stage1..stage6", "JOB-1xx",
     "round_N") but is a legal file name, and real projects do name files "Final Report.md" or "out/xx.json". The
     contract is accepted and the warning returned to the caller; an entry that already matches a file under `root`
     raises none.
@@ -1183,13 +1183,28 @@ AUTOMATIC_ACTORS = frozenset({"loop", "escalation"})
 def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: str = "system", note: str = "",
                force: bool = False) -> Task:
     """Manual/loop transition following ALLOWED. COMPLETE is refused here (use advance()) unless the OWNER forces it
-    with a note; a forced change is persisted on the task (`forced`), rendered, and logged."""
+    with a note; a forced change is persisted on the task (`forced`), rendered, and logged. A BLOCKED set by any
+    actor but the loop's own automatic writers, against a task with an open job, also sets the same durable `held`
+    identity `hold()` uses, so the command's own BLOCKED outlasts that job; with nothing open there is nothing that
+    would undo it, so this stays as it is today."""
     status = TaskStatus(status)
     if force and (actor != "owner" or not note.strip()):
         raise TaskError("forcing a status requires actor=owner and a non-empty note")
     if status == TaskStatus.COMPLETE and not force:
         raise TaskError(f"{task_id}: COMPLETE is only reachable through delivery records (advance) or an owner force")
     before = {}
+    blocked_hold = False
+    if status == TaskStatus.BLOCKED and actor not in AUTOMATIC_ACTORS:
+        # A BLOCKED against a task with work still running must stay true once that work finishes, or the command
+        # only looked like it succeeded: without a durable Hold, the loop's own launch path (which never reverses
+        # an owner Hold) sees nothing to stop it, sets the task back to IN_PROGRESS the moment the open job
+        # settles, and starts the next attempt the command just asked to stop. This is not conditioned on `force`:
+        # IN_PROGRESS -> BLOCKED is already a legal transition (ALLOWED), so an unforced BLOCKED hits the very
+        # same gap. A task with nothing running has nothing that would undo the status on its own, so this is
+        # reached only when it matters, and the loop's own automatic BLOCKED writes (`AUTOMATIC_ACTORS`) never
+        # qualify - a hold is a deliberate, non-automatic decision, the same line release() already draws.
+        from . import jobs as jobs_mod
+        blocked_hold = any(r["phase"] in jobs_mod.OPEN_PHASES for r in jobs_mod.for_task(layout, task_id))
 
     def fn(doc):
         current = TaskStatus(doc.get("status") or TaskStatus.NOT_STARTED.value)
@@ -1203,6 +1218,8 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
             doc["held"] = None    # any actor but the loop's own automatic writers releases a Hold on a move off BLOCKED
         if force:
             doc["forced"] = {"by": actor, "at": store.now_iso(), "to": status.value, "note": note}
+        if blocked_hold:
+            doc["held"] = {"by": actor, "at": store.now_iso(), "note": note}
     try:
         t = _update(layout, task_id, fn)
     except _NoChange:

@@ -120,7 +120,12 @@ def rotate_log(path: Path, max_bytes: int = ROTATE_MAX_BYTES, keep: int = ROTATE
 
 
 def now_iso() -> str:
-    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    # Microsecond resolution: two calls a few milliseconds apart - a retry that fails inside the same
+    # wall-clock second as the failure that caused it is the common case once a classified failure is routed
+    # the moment it happens - must not compare equal or collide on a string built from either. A document
+    # written before this change carries no fractional part at all; it still orders correctly beside one
+    # written after ('+' sorts before '.', so the earlier, fraction-less string still sorts first).
+    return dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds")
 
 
 def _default_loader(yaml_module=yaml):

@@ -149,21 +149,60 @@ def test_range_argument_accepts_a_range_of_clean_commits(checker, disposable_rep
     assert capsys.readouterr().out == ""
 
 
-def test_the_last_reviews_own_id_family_is_refused_a_framework_prefix_body_is_not(checker):
-    """A past review's own id family -- two letters, a round digit, a hyphen, then digits -- passed through
-    this check unheld: three real commit bodies after v2.10.0 cite it directly, so each must be refused here
-    exactly as it would be refused by this file's own invented samples above; the real commit text is read
-    live by its own sha (never written into this repository's source), so nothing of another project's review
-    history is ever committed here even as a regression fixture. A body carrying only this repository's own
-    `RF-`/`OT-` prefixes, never that family, must stay clean."""
-    shas = ["8e10591", "9b1738d", "7885ad2"]
-    for sha in shas:
-        raw = subprocess.run(["git", "-C", str(REPO), "log", "-1", "--format=%B", sha],
-                             check=True, capture_output=True, text=True).stdout
-        lines = [ln for ln in raw.splitlines() if ln.strip() and not ln.startswith("Co-Authored-By:")]
-        subject, body = lines[0], "\n".join(lines[1:])
-        violations = checker.scan_message(subject, body)
-        assert violations, f"{sha} should be refused for citing the last review's own id family"
+# Built by concatenation, like the samples above, so this file's own source carries none of the shape it
+# tests for. Three invented ids of the two-letter-round-digit-hyphen-digits family (the shape a round-scoped
+# review label uses) -- none a real id of any project, this repository's own history included.
+_ROUND_FAMILY_SAMPLES = ["ZX" + "9-14", "KV" + "3-07", "QW" + "6-22"]
+
+
+def test_the_two_letter_round_family_is_refused_a_framework_prefix_body_is_not(checker):
+    """A two-letter, round-digit, hyphen, digits id passed through this check unheld until the shape was
+    widened to cover it: each of three invented samples of that shape must be refused here exactly as it
+    would be refused by `SIX_SAMPLES` above. A body carrying only this repository's own `RF-`/`OT-` prefixes,
+    never that family, must stay clean."""
+    for token in _ROUND_FAMILY_SAMPLES:
+        violations = checker.scan_message("fix: tidy the retry queue", f"closes a gap found as {token}")
+        assert violations, f"{token} should be refused for carrying the two-letter round-number family shape"
     clean = checker.scan_message("fix: tidy the retry queue",
                                  "closes RF-16 and OT-02, this repository's own refusal and owner-task codes")
     assert clean == []
+
+
+# A required check's own first list: eight rows it once refused by accident even though each is this
+# repository's own ordinary vocabulary -- three algorithm names and a paper size (freed by a named literal) and
+# two pull-request references (freed by the `PR-` safe prefix) -- the shape itself untouched, so every other
+# member of its own family (the nine controls below) stays held. The two filename rows are not ids and are
+# freed by `tests/test_project_references.py`'s own filename rule instead; see that module's regression.
+FIRST_LIST_LITERALS = ["HS-256", "RS-256", "ES-256", "A4-10"]
+FIRST_LIST_PR_PREFIXED = ["PR-35", "PR-128"]
+
+
+def test_the_first_lists_literals_and_pr_prefix_pass_clean(checker):
+    for token in FIRST_LIST_LITERALS + FIRST_LIST_PR_PREFIXED:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations == [], f"{token} should pass clean, got {violations}"
+
+
+# Nine controls, each an invented id, never a real id of any project (the mapping from invented id to the
+# shape it stands for lives in this task's own release record, not here). Every one must be refused both
+# before and after the fix that frees the first list above -- the last three are held by a named prefix (the
+# decision/inbox/issue id shapes) rather than by the review-finding shape itself. Built by concatenation, like
+# the samples above, at a split point that cannot itself be mistaken for a shorter id or a bare code, so this
+# file's own source carries none of the shapes it tests for.
+NINE_CONTROLS = [
+    "VX" + "7-04",
+    "Q" + "8-41",
+    "D-74" + "2",
+    "H-61" + "8",
+    "I-30" + "5",
+    "MW" + "-417",
+    "N" + "7-4",
+    "B5" + "-9",
+    "ZQ" + "-06",
+]
+
+
+def test_the_nine_controls_stay_refused(checker):
+    for token in NINE_CONTROLS:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations, f"{token} should still be refused"

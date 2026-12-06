@@ -76,6 +76,8 @@ files = [
   "supervisor/loop.py",
   "supervisor/models/task.py",
   "supervisor/packets.py",
+  "supervisor/plans.py",                  # a plan_review continuation's own fallback adapter default, the
+                                           # same literal diagnosis.py's own rebuild() already carries (2.13.0)
   "supervisor/policy.py",
   "supervisor/review.py",
   "supervisor/scheduler.py",

@@ -198,9 +198,12 @@ def test_available_with_an_index_is_true_only_when_that_card_answers(monkeypatch
     assert plugin.gpu.available(2) is False
 
 
-def test_now_iso_is_utc_to_the_second():
-    stamp = dt.datetime.fromisoformat(plugin.now_iso())
-    assert stamp.utcoffset() == dt.timedelta(0) and stamp.microsecond == 0
+def test_now_iso_is_utc_with_microsecond_resolution():
+    text = plugin.now_iso()
+    fraction = text[text.index(".") + 1:text.index("+")]
+    assert len(fraction) == 6 and fraction.isdigit()        # six-digit fractional part, not just present
+    stamp = dt.datetime.fromisoformat(text)
+    assert stamp.utcoffset() == dt.timedelta(0)
 
 
 class DeferringLane(plugin.Adapter):

@@ -6,6 +6,7 @@ when `commands.apply_all` runs."""
 from __future__ import annotations
 
 from supervisor import commands, plans, store, tasks as tasks_mod
+from supervisor.loop import Supervisor
 from tests.conftest import make_task
 
 
@@ -119,7 +120,7 @@ def test_propose_then_owner_plan_apply_stalls_and_the_sweep_still_resumes_it(lay
                                      "resumption above class A would find none to ask about")
     assert stalled["approval"]["class"] == plans.CLASS_B
 
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == [plan_id]
     result = store.read(plans.path_for(layout, plan_id))
     assert result["status"] == "applied"

@@ -43,7 +43,9 @@ def run_until_done(layout, tid, timeout=20):
     deadline = time.time() + timeout
     while time.time() < deadline:
         sup.once()
-        recs = jobs.for_task(layout, tid)
+        # the adapter's own delivery record, not the last record written for the task: a classified
+        # deterministic failure's diagnosis job can land behind it in the same turn (2.13.0).
+        recs = [r for r in jobs.for_task(layout, tid) if jobs.kind_of(r) == "delivery"]
         if recs and (recs[-1]["phase"] in ("DONE", "FAILED") or float(recs[-1].get("deferred_until") or 0) > time.time()):
             return sup                                              # finished, or parked on a capacity deferral
         time.sleep(0.2)
@@ -289,3 +291,49 @@ def test_followup_tells_a_still_waiting_worker_nothing_will_notify_it(layout):
     ask = (run_dir / "followup_prompt.md").read_text(encoding="utf-8")
     assert "No notification will ever arrive" in ask
     assert "state as it stands now" in ask
+
+
+def _invented_delivery(n):
+    return {"kind": "delivery", "schema_version": 1, "status": "COMPLETE", "artifacts": [f"out/piece-{n}.txt"],
+            "notes": f"invented delivery number {n} of an invented sequence"}
+
+
+def _invented_result_event(text, is_error=False, session="made-up-session"):
+    return {"type": "result", "subtype": "success", "is_error": is_error, "result": text, "session_id": session,
+            "duration_ms": 7, "modelUsage": {}, "permission_denials": []}
+
+
+def test_a_stale_reply_with_no_json_does_not_discard_an_earlier_complete_result(layout):
+    """Invented fixture, same shape as a long session that answers several separate turns, each ending with its
+    own complete result, before one last turn (a reply to a stale background notification) ends with none: the
+    attempt reads as whichever complete result the session gave last, not as a failure. Never a copy of any real
+    transcript — every string here (session id, notes, artifact names) is made up for this test alone."""
+    ad = REGISTRY["claude_cli"]
+    ctask(layout, mode="stale")   # a fruitless follow-up too, same as the real shape this fixture invents
+    spec = ad.prepare(layout, tasks.load(layout, "C"), "C.a1")
+    rd = __import__("pathlib").Path(spec["run_dir"])
+    events = [{"type": "system", "subtype": "init", "session_id": "made-up-session"}]
+    for n in range(3):
+        events.append({"type": "assistant", "message": {"content": [{"type": "text", "text": f"turn {n}"}]}})
+        text = f"Working on part {n}.\n\n```json\n" + json.dumps(_invented_delivery(n)) + "\n```"
+        events.append(_invented_result_event(text))
+        events.append({"type": "system", "subtype": "background_tasks_changed"})
+    events.append({"type": "assistant", "message": {"content": [{"type": "text", "text": "noticed a stale ping"}]}})
+    events.append(_invented_result_event("Just acknowledging a background notification; nothing else to add."))
+    (rd / "stdout.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n", encoding="utf-8")
+    r = ad.parse_result(spec, {})
+    assert r.status == "COMPLETE" and r.notes == "invented delivery number 2 of an invented sequence"
+
+
+def test_a_lone_result_with_no_json_still_fails_after_a_fruitless_followup(layout):
+    """The one-result-event case the fix must not touch: nothing earlier to fall back to, so the session still
+    gets its one follow-up, and a follow-up that also comes back with no JSON (the `stale` fake mode: a reply to
+    a stale notification both times) still fails with the same message as before this fix."""
+    ctask(layout, mode="stale")
+    run_until_done(layout, "C")
+    run_dir = layout.runs / "C" / "C.a1.s1"
+    assert (run_dir / "followup_stdout.jsonl").exists()
+    recs = jobs.for_task(layout, "C")
+    assert recs[0]["result"] == "FAILED"
+    t = tasks.load(layout, "C")
+    assert "no structured result after follow-up" in (t.delivery.verification.detail or "")

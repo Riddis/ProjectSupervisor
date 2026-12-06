@@ -33,7 +33,7 @@ from tests.test_project_references import (  # noqa: E402
     ALLOWED_ATTRIBUTION_SUBJECTS, ALLOWED_DECISION_IDS, ALLOWED_DOC_NAME_STEMS, ALLOWED_INBOX_ISSUE_IDS,
     ALLOWED_MD_PLACEHOLDERS, ALLOWED_PROPER_POSSESSIVES, ALLOWED_RECORD_OWNERS, ALLOWED_RECORD_PATHS,
     ALLOWED_RUNTIME_MD_NAMES, TRACKED_BASENAMES, TRACKED_STEMS,
-    _is_allowed_task_id,
+    _is_allowed_finding_id, _is_allowed_task_id,
 )
 
 
@@ -66,7 +66,8 @@ def _per_line_hits(line: str) -> list[tuple[str, str]]:
         if m.group(1) not in ALLOWED_RECORD_PATHS:
             hits.append(("a record's path", m.group(0)))
     for m in FINDING_ID.finditer(line):
-        hits.append(("review-finding id", m.group(0)))
+        if not _is_allowed_finding_id(m.group(0)):
+            hits.append(("review-finding id", m.group(0)))
     for m in BARE_FINDING_CODE.finditer(line):
         hits.append(("a bare review-finding code", m.group(0)))
     allowed_sections = [m.span() for m in PLAN_SECTION.finditer(line)]

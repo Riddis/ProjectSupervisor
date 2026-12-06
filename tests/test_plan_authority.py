@@ -1,18 +1,43 @@
 """supervisor/plans.py's authority classes and the approval lane: `plans.authority()` classifies every validated plan into A, B or the owner class,
 total over the closed vocabulary; `resume_plans()` routes a freshly validated plan by that class — class A on the
-spot, class B and the owner class each behind exactly one typed `apply_plan` choice. Class B is designed for a
-`plan_review` job instead (`open_plan_review`/`apply_plan_review`, tested below as standalone building blocks),
-but nothing in this tree dispatches that job yet, so `resume_plans()` does not route there until the
-dispatch exists. The approver is never the proposer (RF-23)."""
+spot, the owner class behind one typed `apply_plan` choice, and class B behind its own one `plan_review`
+approval session (`open_plan_review`/`apply_plan_review`), dispatched through `supervisor.dispatch` like any
+other agent job. The approver is never the proposer (RF-23). `supervisor/test_plan_review_dispatch.py` carries
+the full seven-case regression for the dispatch itself; this module is the authority classifier and the
+approval lane's own building blocks."""
 from __future__ import annotations
+
+import sys
+from pathlib import Path
 
 import pytest
 
 from supervisor import inbox as inbox_mod
 from supervisor import plans, store
 from supervisor import tasks as tasks_mod
+from supervisor.adapters import REGISTRY
+from supervisor.loop import Supervisor
 
 APPROVER_ROUTING = "plan:\n  approver: [chief_architect, senior_pm]\n"
+
+FAKE_PLAN_REVIEW = str(Path(__file__).resolve().parent / "fixtures" / "fake_plan_review.py")
+
+
+class _FakePlanReviewClaude(REGISTRY["claude_cli"].__class__):
+    name = "claude_cli"
+
+    def command(self, spec):
+        argv = super().command(spec)
+        return [sys.executable, FAKE_PLAN_REVIEW, "--fake-role", spec.get("role", "")] + argv[1:]
+
+
+@pytest.fixture(autouse=True)
+def _fake_claude(monkeypatch):
+    """Every `plan_review` job this module dispatches runs the stand-in approver (`APPROVE` by default), never
+    the real `claude` binary -- this module is about the authority classifier and the approval lane, not about
+    the model's own behaviour."""
+    monkeypatch.setitem(REGISTRY, "claude_cli", _FakePlanReviewClaude())
+    monkeypatch.setattr("supervisor.capacity.require", lambda layout_, engine: None)
 
 
 def _write_routing(layout, text):
@@ -235,7 +260,7 @@ def test_open_plan_review_job_is_attempt_scoped_when_the_subject_names_an_attemp
     doc = base_plan(subject="T1", ops=[_create_op("T2")])
     doc["subject"]["attempt"] = 1
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    plans.open_plan_review(layout, "T1.d1")
+    plans.open_plan_review(Supervisor(layout, sleep_s=0), "T1.d1")
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["plan_review"]["job"] == "T1.a1.p1"
     task = tasks_mod.load(layout, "T1")
@@ -253,7 +278,7 @@ def test_class_a_dependency_inversion_applies_with_no_approval_at_all(layout):
     doc = base_plan(subject="T1", ops=[{"op": "remove_dependency", "task": "T1", "depends_on": ["T0"]},
                                        {"op": "add_dependency", "task": "T0", "depends_on": ["T1"]}])
     plans.propose(layout, doc, by="diagnosis")
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["status"] == "applied"
@@ -262,35 +287,34 @@ def test_class_a_dependency_inversion_applies_with_no_approval_at_all(layout):
     assert inbox_mod.all_items(layout) == []
 
 
-def test_class_b_reaches_the_owner_as_one_typed_choice_until_the_dispatch_exists(layout):
-    """`open_plan_review` only ever mints a `plan_review` job id — nothing in this tree submits it to an
-    adapter — so routing a class B plan there and stopping left it `awaiting_approval` forever with no job behind
-    it and an empty inbox. Until that dispatch exists, `resume_plans()` routes class B through the same owner
-    path the owner authority class and the no-approver escalation already use, never minting a dead
-    `plan_review`."""
+def test_class_b_reaches_its_one_approval_session_not_the_owner(layout):
+    """`resume_plans()` routes a class B plan to its one approval session (`open_plan_review`), dispatched for
+    real through `supervisor.dispatch` — never the owner's `apply_plan` choice, which stays for the owner
+    authority class and the no-approver escalation alone. The full seven-case regression for what happens once
+    the session answers lives in `test_plan_review_dispatch.py`; this is the one-sweep routing decision."""
     from tests.conftest import make_task
     _write_routing(layout, APPROVER_ROUTING)
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(subject="T1", ops=[_create_op("T2")])
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    acted = plans.resume_plans(layout)
+    sup = Supervisor(layout, sleep_s=0)
+    acted = plans.resume_plans(sup)
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["status"] == "awaiting_approval", "a class B plan is never auto-applied"
     assert not (layout.tasks / "T2.yaml").exists()
-    assert not stored.get("plan_review"), "no dead job id is minted for a plan nothing will ever dispatch"
-    items = inbox_mod.open_items(layout, "owner")
-    assert len(items) == 1
-    item = items[0]
-    assert item["choices"][0]["id"] == "apply_plan"
-    effect = item["choices"][0]["effect"]
-    assert effect["op"] == "apply_plan" and effect["plan"] == "T1.d1"
-    assert effect["operations_digest"], "the approval must bind to the operations, not only the plan's name"
-    assert "class B" in item["summary"], item["summary"]
+    assert stored["plan_review"]["role"] == "chief_architect", "the approver, never the proposer senior_pm"
+    assert not stored.get("owner_item"), "class B never reaches the owner as prose"
+    assert inbox_mod.all_items(layout) == []
+    job_id = stored["plan_review"]["job"]
+    from supervisor import jobs as jobs_mod
+    assert any(r.get("attempt_id") == job_id for r in jobs_mod.for_task(layout, "T1")), \
+        "a real job record behind the id, not only a minted one"
 
-    # idempotent: a second sweep (a retried turn) never opens a second item
-    plans.resume_plans(layout)
-    assert len(inbox_mod.open_items(layout, "owner")) == 1
+    # idempotent: a second sweep (a retried turn) never opens a second job or item
+    plans.resume_plans(sup)
+    assert plans.load_plan(layout, "T1.d1")["plan_review"]["job"] == job_id
+    assert inbox_mod.all_items(layout) == []
 
 
 def test_owner_class_reaches_the_owner_as_one_typed_choice_not_prose(layout):
@@ -298,7 +322,8 @@ def test_owner_class_reaches_the_owner_as_one_typed_choice_not_prose(layout):
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(subject="T1", ops=[_create_op("T2", cost_category="paid")])
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    acted = plans.resume_plans(layout)
+    sup = Supervisor(layout, sleep_s=0)
+    acted = plans.resume_plans(sup)
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["status"] == "awaiting_approval"
@@ -312,21 +337,21 @@ def test_owner_class_reaches_the_owner_as_one_typed_choice_not_prose(layout):
     assert effect["operations_digest"], "the approval must bind to the operations, not only the plan's name"
     assert "APPLY_PLAN" in item["allowed_responses"]
 
-    plans.resume_plans(layout)
+    plans.resume_plans(sup)
     assert len(inbox_mod.open_items(layout, "owner")) == 1, "never a second item on a repeat sweep"
 
 
 def test_class_b_with_no_approver_available_escalates_to_the_owner_with_the_reason(layout):
-    """`open_plan_review`'s own no-candidate branch (`approver_role()` resolving to `(None, reason)` because the
-    only configured approver is the proposer, RF-23) — exercised directly, since `resume_plans()` no longer
-    reaches `open_plan_review` for class B at all (every class B plan escalates to the owner regardless of
-    `plan.approver`, until the dispatch exists) and so can no longer be the thing that proves this branch."""
+    """`open_plan_review`'s own no-candidate branch: `approver_role()` resolves `(None, reason)` because the
+    only configured approver is the proposer (RF-23), so the dispatch this function would otherwise make is
+    never attempted at all — the plan escalates to the owner with that reason named, exactly as the owner
+    authority class does."""
     from tests.conftest import make_task
     _write_routing(layout, "plan:\n  approver: [senior_pm]\n")
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(subject="T1", ops=[_create_op("T2")])
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    stored = plans.open_plan_review(layout, "T1.d1")
+    stored = plans.open_plan_review(Supervisor(layout, sleep_s=0), "T1.d1")
     assert not stored.get("plan_review"), "no job is minted when no candidate qualifies"
     items = inbox_mod.open_items(layout, "owner")
     assert len(items) == 1
@@ -341,7 +366,7 @@ def test_held_subject_is_refused_rf22_and_never_reaches_the_owner(layout):
     result = plans.propose(layout, doc, by="diagnosis")
     assert result["status"] == "refused"
     assert any(r["code"] == "RF-22" for r in result["refusals"])
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == []
     assert inbox_mod.all_items(layout) == []
 
@@ -357,7 +382,7 @@ def test_a_hold_placed_after_validation_is_refused_before_any_approval_record_op
     doc = base_plan(subject="T1", ops=[_create_op("T2")])
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
     tasks_mod.hold(layout, "T1", "owner", note="wait")
-    acted = plans.resume_plans(layout)
+    acted = plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert acted == ["T1.d1"]
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["status"] == "refused"
@@ -368,17 +393,21 @@ def test_a_hold_placed_after_validation_is_refused_before_any_approval_record_op
 
 
 # ------------------------------------------------------------------ apply_plan_review(): the typed result.
-# `resume_plans()` no longer routes a class B plan through `open_plan_review` (nothing dispatches the job
-# it mints) — these tests are about `apply_plan_review()`'s own handling of a verdict once a review job exists,
-# so the fixture calls `open_plan_review()` directly rather than going through the sweep.
+# These tests are about `apply_plan_review()`'s own handling of a verdict once a review session exists -- the
+# fixture dispatches one for real (`open_plan_review`), then closes the job record itself exactly as
+# `ingest_plan_review` would before handing a verdict to `apply_plan_review` (RF-20 refuses a subject with any
+# open job, and this job is itself the open one until it closes), so each test below can call
+# `apply_plan_review()` directly with any verdict it chooses, not only the one the fake adapter answered with.
 
 def _propose_class_b(layout, plan_id="T1.d1"):
+    from supervisor import jobs as jobs_mod
     from tests.conftest import make_task
     _write_routing(layout, APPROVER_ROUTING)
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(subject="T1", ops=[_create_op("T2")], plan_id=plan_id)
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    plans.open_plan_review(layout, plan_id)
+    stored = plans.open_plan_review(Supervisor(layout, sleep_s=0), plan_id)
+    jobs_mod.set_phase(layout, stored["plan_review"]["job"], "DONE")
     return plans.load_plan(layout, plan_id)
 
 
@@ -447,7 +476,7 @@ def test_open_plan_review_absorbs_only_its_own_rev_bump_not_a_move_it_did_not_ma
     store.update(tasks_mod.path_for(layout, "T1"), lambda d: d)      # a move open_plan_review did not make
     assert tasks_mod.load(layout, "T1").rev != recorded
 
-    plans.open_plan_review(layout, "T1.d1")
+    plans.open_plan_review(Supervisor(layout, sleep_s=0), "T1.d1")
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["expected_rev"]["T1"] == recorded, "the independent move is never silently absorbed here"
 
@@ -477,11 +506,11 @@ def test_doctor_does_not_warn_when_every_plan_approver_is_configured(layout):
     assert not check.warn
 
 
-# ------------------------------------------------------------------ the class B
-# approval lane is a dead end under the real loop -- `open_plan_review` mints a `plan_review` job id nothing ever
-# dispatches, `resume_plans()` never revisits an `awaiting_approval` plan once that field is set, and a subject
-# waiting on it reads `why_not_runnable`'s `resource_claimed` fallback ("nothing currently claims it"), a code
-# that contradicts its own detail.
+# ------------------------------------------------------------------ the class B approval lane under the real
+# loop: `open_plan_review` dispatches the `plan_review` job for real, so `Supervisor.once()` alone (never
+# `resume_plans()` or `apply_plan_review()` called by hand) must reach an actionable state within a bounded
+# number of turns -- the full seven-case regression for what happens once the session answers lives in
+# `test_plan_review_dispatch.py`.
 
 CLASS_B_LOOP_ROUTING = ("plan:\n  approver: [chief_architect, senior_pm]\nroles:\n  chief_architect:\n"
                        "    adapter: claude_cli\n  senior_pm:\n    adapter: claude_cli\n  engineer:\n"
@@ -489,13 +518,11 @@ CLASS_B_LOOP_ROUTING = ("plan:\n  approver: [chief_architect, senior_pm]\nroles:
 
 
 def test_class_b_under_the_real_loop_reaches_an_actionable_state_within_bounded_turns(layout):
-    """The review's own turn-by-turn case: a class B plan proposed under the real loop (`Supervisor.once()`,
-    not `resume_plans()` called alone and not `apply_plan_review()` called by hand) must not merely sit
-    `awaiting_approval` forever with a minted `plan_review` id nothing dispatches, `jobs.for_task` empty and the
-    inbox empty. Within a bounded number of turns it must reach either a dispatched `plan_review` job with a
-    real job record behind it, or an owner item -- something an operator can act on."""
+    """The loop's own turn-by-turn case: a class B plan proposed under the real loop (`Supervisor.once()`,
+    not `resume_plans()` called alone and not `apply_plan_review()` called by hand) must reach, within a
+    bounded number of turns, either a dispatched `plan_review` job with a real job record behind it, or an
+    owner item -- something an operator can act on, never a plan left silently `awaiting_approval`."""
     from supervisor import jobs as jobs_mod
-    from supervisor.loop import Supervisor
     from tests.conftest import make_task
     _write_routing(layout, CLASS_B_LOOP_ROUTING)
     make_task(layout, "T1", status="BLOCKED", owned_paths=["x"])
@@ -530,7 +557,8 @@ def test_awaiting_approval_plan_with_no_live_job_behind_it_is_noticed_exactly_on
         return d
     store.update(plans.path_for(layout, "T1.d1"), fn)
 
-    acted = plans.resume_plans(layout)
+    sup = Supervisor(layout, sleep_s=0)
+    acted = plans.resume_plans(sup)
     assert acted == ["T1.d1"], "the sweep must notice and act on the orphaned plan_review"
     stored = plans.load_plan(layout, "T1.d1")
     items = inbox_mod.open_items(layout, "owner")
@@ -538,7 +566,39 @@ def test_awaiting_approval_plan_with_no_live_job_behind_it_is_noticed_exactly_on
     assert items[0]["choices"][0]["id"] == "apply_plan"
     assert stored.get("owner_item") == items[0]["id"]
 
-    again = plans.resume_plans(layout)
+
+def test_awaiting_approval_plan_whose_job_closed_with_no_verdict_is_also_noticed(layout):
+    """The companion to the orphaned-job case above: a `plan_review` naming a job that genuinely has a record
+    behind it, but one that already finished (`DONE`) with no verdict ever reaching `apply_plan_review` -- a
+    session that crashed, was replayed under a stale drift guard, or ran out of continuations -- must be
+    noticed the same way, not read as live just because a record for that id exists somewhere (`jobs.for_task`
+    reads the archive too). `_plan_review_job_live` must read the record's own phase, not merely its existence."""
+    from supervisor import jobs as jobs_mod
+    from tests.conftest import make_task
+    _write_routing(layout, APPROVER_ROUTING)
+    make_task(layout, "T1", status="BLOCKED")
+    doc = base_plan(subject="T1", ops=[_create_op("T2")])
+    plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
+    sup = Supervisor(layout, sleep_s=0)
+    stored = plans.open_plan_review(sup, "T1.d1")
+    job_id = stored["plan_review"]["job"]
+    assert job_id, "a real job was dispatched"
+    # The session finished with no verdict ever read back (a crash, a discarded drift-guard replay, a budget
+    # exhausted) -- closed here exactly as ingest_plan_review/requeue would leave it, with no successor queued.
+    jobs_mod.set_phase(layout, job_id, "DONE", result="FAILED")
+
+    acted = plans.resume_plans(sup)
+
+    assert acted == ["T1.d1"], "a closed, verdict-less job must be noticed, not read as still live"
+    reloaded = plans.load_plan(layout, "T1.d1")
+    items = inbox_mod.open_items(layout, "owner")
+    assert len(items) == 1
+    assert items[0]["choices"][0]["id"] == "apply_plan"
+    assert reloaded.get("owner_item") == items[0]["id"]
+    # Idempotent: a second sweep must not act again (the owner_item guard), however many ticks run.
+    assert plans.resume_plans(sup) == []
+
+    again = plans.resume_plans(sup)
     assert again == [], "nothing left to act on"
     assert len(inbox_mod.open_items(layout, "owner")) == 1, "never a second item on a repeat sweep"
 
@@ -553,7 +613,7 @@ def test_why_not_runnable_for_a_subject_waiting_on_a_plan_approval_names_the_rea
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(subject="T1", ops=[_create_op("T2")])
     plans.propose(layout, doc, by="diagnosis", proposer_role="senior_pm")
-    plans.resume_plans(layout)
+    plans.resume_plans(Supervisor(layout, sleep_s=0))
     stored = plans.load_plan(layout, "T1.d1")
     assert stored["status"] == "awaiting_approval"
     task = tasks_mod.load(layout, "T1")

@@ -42,6 +42,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from . import inbox as inbox_mod
+from . import jobs as jobs_mod
 from . import policy as policy_mod
 from . import store
 from . import tasks as tasks_mod
@@ -1627,6 +1628,12 @@ def revise(layout: Layout, plan_id: str, doc: dict, by: str) -> dict:
         to = "refused" if refusals else "awaiting_approval"
         d["history"] = _history(d, by, to)
         d["status"] = to
+        # A prior `plan_review` (its job finished, its REVISE already recorded on the plan that is now being
+        # corrected) answers for the OLD operations, never these — cleared here so a corrected plan that
+        # reaches `awaiting_approval` is routed by `resume_plans`'s own fresh-plan branch (a new class, a new
+        # approval session if it is class B) rather than read by `_plan_review_job_live` as a parked approval
+        # with nothing left to continue it.
+        d.pop("plan_review", None)
         if refusals:
             d["refusals"] = refusals
         else:
@@ -1779,11 +1786,14 @@ def _promote_to_applying(layout: Layout, plan_id: str, order: list[int], report:
         d["resume_count"] = 0
         d["report"] = report
         if not d.get("approval"):
-            # Reached with no approval already recorded only by the owner's own hand-apply route (`plan.apply`,
-            # gated to an owner identity the same way `_open_owner_choice`'s button is) — a human running that
-            # command is still the approval, so promotion records here what `_open_owner_choice` would have
-            # stamped onto the owner's own click: the digest and the re-derived class, no item id, since no
-            # inbox item was ever opened for this route. Left unset for class A, which asks for none of this.
+            # Reached with no approval already recorded by either human-facing route that skips
+            # `_open_owner_choice`: the owner's own hand-apply route (`plan.apply`, gated to an owner identity the
+            # same way `_open_owner_choice`'s button is) and a role's own `plan_review` APPROVE
+            # (`apply_plan_review`, which stamps `plan_review.verdict` but never this `approval` field). Either
+            # way promotion records here what `_open_owner_choice` would have stamped: the digest and the
+            # re-derived class, no item id, since no inbox item was ever opened for this route — this is exactly
+            # the stamp the re-classification check below later compares a resumption's class against, whichever
+            # route wrote it. Left unset for class A, which asks for none of this.
             cls = authority(d, tasks_mod.load_all(layout), layout)
             if cls != CLASS_A:
                 digest = operations_digest(d.get("operations") or [], d.get("expected_rev") or {})
@@ -1832,6 +1842,26 @@ def _advance_expected_rev(layout: Layout, expected_rev: dict) -> dict:
     return out
 
 
+def _note_owner_record(layout: Layout, plan_id: str, doc: dict, role: str | None) -> None:
+    """The record the owner reads instead of an item, once a class B plan applies under a role's own approval:
+    a note on the subject task naming the plan, the approving role and what the plan created — so the page the
+    owner already reads for that task shows it, with nothing to answer. Beside the plan document's own
+    `plan_review.role` and the `plan_review_approved` log event, this is the third of the three places this
+    record is kept, so the owner can read it without answering anything. Best-effort: a lock timeout here is
+    never a reason to leave the plan itself unmarked applied."""
+    subject_id = (doc.get("subject") or {}).get("task")
+    if not subject_id or not role:
+        return
+    created = [p for p in (_op_phrase(op) for op in doc.get("operations") or []
+                          if isinstance(op, dict) and op.get("op") != "resume") if p]
+    what = "; ".join(created) or "repaired its own scope"
+    try:
+        tasks_mod.add_note(layout, subject_id, f"plan {plan_id} approved by {role}: {what}",
+                          actor=f"plan_review:{role}")
+    except Exception:                                  # noqa: BLE001 - a record, never a reason to fail apply()
+        pass
+
+
 def _finish_applied(layout: Layout, plan_id: str) -> dict:
     def fn(d):
         d["history"] = _history(d, "applier", "applied")
@@ -1839,6 +1869,9 @@ def _finish_applied(layout: Layout, plan_id: str) -> dict:
         return d
     doc = store.update(path_for(layout, plan_id), fn)
     _log_quiet(layout, "plan_applied", plan=plan_id)
+    review = doc.get("plan_review") or {}
+    if review.get("verdict") == "APPROVE":
+        _note_owner_record(layout, plan_id, doc, review.get("role"))
     return doc
 
 
@@ -2158,24 +2191,24 @@ def cancel_plan(layout: Layout, plan_id: str, by: str = "owner") -> dict:
 
 # ----------------------------------------------------------------------- routing a freshly validated plan by its
 # own authority class: class A is applied on the spot (below, in `resume_plans`); the owner class opens
-# exactly one inbox item carrying the `apply_plan` choice and waits for the owner. Class B is meant to open one
-# `plan_review` job and wait for its typed verdict (`open_plan_review`/`apply_plan_review`, built and tested
-# below) — but nothing in this tree submits that job to an adapter yet (no packet builder, no loop ingest hook,
-# no `agents/schemas/plan_review.json`), so minting the id and stopping there leaves the plan
-# `awaiting_approval` forever with no job behind it and nothing in the inbox. Until that dispatch is built,
-# `resume_plans()` routes class B through this same owner path instead of through `open_plan_review` — not a
-# second, dead-end lane. Each of the two entry points here is idempotent on
-# the field it writes (`owner_item`), so calling either again once that field is set is a no-op — the sweep that
-# drives them may run every turn without ever opening a second item.
+# exactly one inbox item carrying the `apply_plan` choice and waits for the owner. Class B opens one
+# `plan_review` job, dispatched to the role `plan.approver` resolves exactly like any other agent job (prepared
+# through `supervisor.dispatch`, read back by `ingest_plan_review` below, applied or refused through
+# `apply_plan_review`) and waits for its typed verdict; no owner item is ever opened for it on the way in. Each
+# of the two owner-facing entry points here is idempotent on the field it writes (`owner_item`), so calling
+# either again once that field is set is a no-op — the sweep that drives them may run every turn without ever
+# opening a second item.
 
 def _open_owner_choice(layout: Layout, plan_id: str, doc: dict, *, reason: str | None = None,
                        dedup_suffix: str = "") -> dict:
     """Exactly one inbox item carrying the owner-only `apply_plan` choice, the owner class's own typed
     choice — a typed button, never prose. Reached by a plan whose own class is `owner` (a metered
     `create_task`); by a class B plan for which `approver_role()` found nobody available (if none is,
-    the plan goes to the owner with the reason named); by every other class B plan, until the `plan_review`
-    dispatch exists (above); by a plan found `awaiting_approval` with a `plan_review` naming a job
-    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, or a job lost;
+    the plan goes to the owner with the reason named); by a class B plan whose own approval session could not
+    produce a usable decision (`ingest_plan_review`'s own fallback); by a plan found `awaiting_approval` with a
+    `plan_review` naming a job
+    that is not live (`_plan_review_job_live`, below) — a store written by an earlier version, a job lost, or a
+    session that finished with no verdict and nothing left to continue it;
     and by `_refuse_reclassified_plan` once a prior approval no longer covers the class the plan now reads at
     (`dedup_suffix` there is the new class, so the fresh item's `dedup_key` never collides with the stale one it
     replaces — `inbox.create`'s own dedup_key rule returns an already-answered item unchanged, which would
@@ -2249,14 +2282,131 @@ def _open_owner_question(layout: Layout, plan_id: str, doc: dict, role: str, que
     return doc
 
 
-def open_plan_review(layout: Layout, plan_id: str, *, by: str = "loop") -> dict:
-    """Class B's one approval session: resolve `plan.approver` (never the proposer, RF-23) and mint
-    exactly one `plan_review` job id against the plan's subject task — a new job kind, additive to the existing
-    id derivation (`tasks.JobId`/`tasks.allocate_job`). Attempt-scoped when the subject names an attempt (RF-19
-    already compares it with current_attempt), task-scoped like a diagnosis raised before any delivery exists
-    only when it does not. No approver available escalates to the owner instead, with the reason named, never
-    silently dropped. Idempotent: a plan that already carries `plan_review` or `owner_item` is returned
-    unchanged, so a repeated call from the sweep never opens a second job."""
+PLAN_REVIEW_RESULT_CONTRACT = (
+    "## Result contract\nEnd your answer with exactly one fenced JSON block:\n"
+    '```json\n{"kind":"plan_review","schema_version":1,"decision":"APPROVE|REVISE|OWNER",'
+    '"findings":[{"code":"...","message":"..."}],"summary":"one paragraph",'
+    '"question":"(OWNER) the one decision only the owner can take"}\n```\n'
+    "`APPROVE` applies every operation exactly as proposed, through the same applier the owner's own `apply_plan` "
+    "choice uses. `REVISE` returns the plan refused, with `findings` quoted to whoever corrects it next — a free "
+    "`message` on each is enough, a `code` is optional. `OWNER` is for a plan you cannot judge alone; `question` "
+    "names the one decision only the owner can take, and the plan is left waiting for them, never refused. Do "
+    "not modify anything; judge the operations as written.\n")
+
+
+def _plan_review_brief(layout: Layout, doc: dict, role: str) -> str:
+    """The one packet a `plan_review` job ever sends: the plan's own `reason` and normalised `operations`,
+    nothing else — no role card, no attempt history — because what this session judges is the document, not the
+    task's story. Screened through the same packet gate every other dispatched prompt passes (a credential- or
+    secret-shaped value already cannot reach a plan's own fields, RF-21/RF-03, but the gate is the one chokepoint
+    every packet goes through regardless of what wrote it)."""
+    plan_id = doc.get("id")
+    subject_id = (doc.get("subject") or {}).get("task")
+    ops_yaml = yaml.safe_dump({"operations": doc.get("operations")}, sort_keys=False)
+    text = (
+        f"# Plan review for {plan_id}\n\nRole: {role}. Repository: {layout.root}\n\n"
+        f"A recovery plan proposes to repair {subject_id} inside its own scope. Judge it: `APPROVE` applies it "
+        "exactly as written, `REVISE` sends it back with findings naming what is wrong, `OWNER` raises the one "
+        "question only the owner can answer.\n\n"
+        f"## Why this plan exists\n{doc.get('reason') or ''}\n\n"
+        f"## Operations\n```yaml\n{ops_yaml}```\n\n" + PLAN_REVIEW_RESULT_CONTRACT)
+    return policy_mod.assert_packet_clean(text, layout, f"plan_review packet {plan_id}")
+
+
+def _plan_review_task_view(layout: Layout, subject_id: str, role: str, adapter_name: str, prompt: str,
+                           overrides: dict) -> Task:
+    """The subject task, dispatched as the approver's own job — the same shape `diagnosis._task_view` and
+    `review._review_task_view` build for their own roles: `owner_role` becomes the approver's, `job` carries the
+    prompt and a `result_kind` the adapter and the ingest side both read, and the lane is confined read-only
+    (`review.review_lane`) because judging a plan is reading, never writing to the repository it judges."""
+    from . import review as review_mod
+    task = tasks_mod.load(layout, subject_id)
+    task_doc = task.model_dump(mode="json")
+    task_doc["owner_role"] = role
+    task_doc["job"] = {"adapter": adapter_name, "role": role, "prompt": prompt, "result_kind": "plan_review",
+                       **review_mod.review_lane(layout, role), **overrides}
+    return Task.model_validate(task_doc)
+
+
+def rebuild_plan_review(layout: Layout, rec: dict) -> Task | None:
+    """Task view for a capacity continuation or a login-failure reroute of a `plan_review` job — built the same
+    way `diagnosis.rebuild` is, and read by the loop through the same `_rebuild_or_refuse` wrapper: the plan
+    must still be waiting on exactly this job (the same drift guard `ingest_plan_review` applies against
+    `plan_review.job`) and the subject task must still be readable, or the continuation ends with no successor,
+    exactly as a diagnosis whose task moved on already does. The adapter stays the one the original job's own
+    spec named (continuations and reroutes keep the approver's role; `reroute()` itself is what actually moves
+    the dispatch to a different lane, by passing that lane as `loop.dispatch`'s own `adapter_name`, never by
+    anything this view carries), matching `requeue()`'s own diagnosis branch, which applies no override either."""
+    plan_id = rec.get("plan_review_plan")
+    role = rec.get("plan_review_role")
+    if not plan_id or not role:
+        return None
+    doc = load_plan(layout, plan_id)
+    if doc is None or (doc.get("plan_review") or {}).get("job") != rec["attempt_id"]:
+        return None
+    subject_id = (doc.get("subject") or {}).get("task")
+    try:
+        tasks_mod.load(layout, subject_id)
+    except tasks_mod.TaskError:
+        return None
+    adapter_name = (rec.get("spec") or {}).get("adapter", "claude_cli")
+    prompt = _plan_review_brief(layout, doc, role)
+    return _plan_review_task_view(layout, subject_id, role, adapter_name, prompt, {})
+
+
+def rebind_plan_review_job(layout: Layout, plan_id: str, subject_id: str, pre_rev: int | None, new_job: str,
+                           role: str) -> None:
+    """A continuation or a reroute gives a `plan_review` job a fresh attempt id — `loop.dispatch`'s own
+    allocation never reuses one — so the plan's own stamped job id moves with it: the same write
+    `open_plan_review`'s first dispatch makes, done again here for its successor.
+
+    `pre_rev` is the subject's own rev read before the FIRST write this whole dispatching call makes to it
+    (by the caller — `loop.requeue`/`loop.reroute` each have their own earliest such write, never only the one
+    inside `loop.dispatch`): `expected_rev` is refreshed to the subject's current rev only when the plan's own
+    recorded value still equals `pre_rev`, the same CAS `open_plan_review`'s first dispatch uses, so a move
+    something else made in this same window is never silently absorbed (`test_open_plan_review_absorbs_only_
+    its_own_rev_bump...`). `None` skips the CAS and refreshes unconditionally, the same trust
+    `_advance_expected_rev` already places in one of this plan's own operations — the one call site this
+    covers is `_repair_reroutes()`'s torn-write recovery, where the original dispatching call's own `pre_rev`
+    was only ever a local variable, lost with the process that held it, and the subject has been pinned behind
+    this exact job (RF-20) the whole time since, so nothing else could have moved it in the meantime for an
+    unconditional refresh to hide. Keeps `ingest_plan_review`'s drift guard recognising the session that
+    actually answers for this plan, and `_plan_review_job_live` finding it, across however many continuations
+    or reroutes it takes to get a verdict."""
+    def fn(d):
+        d["plan_review"] = {"job": new_job, "role": role}
+        expected = dict(d.get("expected_rev") or {})
+        if subject_id in expected and (pre_rev is None or expected.get(subject_id) == pre_rev):
+            try:
+                expected[subject_id] = tasks_mod.load(layout, subject_id).rev
+            except tasks_mod.TaskError:
+                pass
+        d["expected_rev"] = expected
+        return d
+    store.update(path_for(layout, plan_id), fn)
+
+
+def open_plan_review(supervisor, plan_id: str, *, by: str = "loop") -> dict:
+    """Class B's one approval session: resolve `plan.approver` (never the proposer, RF-23) and dispatch exactly
+    one `plan_review` job against the plan's subject task through `supervisor.dispatch` — the same path every
+    other agent job (a delivery, a review, a diagnosis) is prepared and launched by, never a second mechanism
+    beside it. A new job kind, additive to the existing id derivation (`tasks.JobId`/`tasks.allocate_job`):
+    attempt-scoped when the subject names an attempt (RF-19 already compares it with current_attempt),
+    task-scoped like a diagnosis raised before any delivery exists only when it does not.
+
+    `supervisor` (the running loop, not only its `layout`) is what lets this dispatch for real rather than only
+    mint an id nothing would ever submit. No approver available, no adapter registered for the resolved role, or
+    a packet this plan's own reason cannot pass, each escalate to the owner instead, with the reason named, never
+    silently dropped; a capacity deferral caught HERE, before the job is even dispatched (`lane_for`'s own
+    `CapacityDeferred`), is not one of those — it costs no attempt, no record is ever written, and the plan is
+    simply revisited by a later sweep, same as any other job a lane cannot serve this turn. A deferral reported
+    mid-session, once the job is already dispatched, is a different story — `loop.requeue` queues a continuation
+    for the SAME `plan_review` job (`rebuild_plan_review`, `rebind_plan_review_job`), never the owner and never
+    a silent stall.
+
+    Idempotent: a plan that already carries `plan_review` or `owner_item` is returned unchanged, so a repeated
+    call from the sweep never opens a second job."""
+    layout = supervisor.layout
     doc = load_plan(layout, plan_id)
     if doc is None:
         raise PlanError(f"no such plan {plan_id!r}")
@@ -2267,38 +2417,51 @@ def open_plan_review(layout: Layout, plan_id: str, *, by: str = "loop") -> dict:
     role, reason = approver_role(layout, doc.get("proposer_role"))
     if role is None:
         return _open_owner_choice(layout, plan_id, doc, reason=reason)
+    from . import review as review_mod
+    from ._vendor.contract import CapacityDeferred
+    try:
+        adapter_name, overrides, _ = review_mod.lane_for(layout, role)
+    except CapacityDeferred:
+        tasks_mod.log(layout, "plan_review_deferred", by, plan=plan_id, role=role, reason="capacity")
+        return doc                     # waits, token-free, for a later sweep -- never a reason to reach the owner
+    from .adapters import REGISTRY
+    if adapter_name not in REGISTRY:
+        return _open_owner_choice(layout, plan_id, doc, reason=f"no adapter is registered for the {role!r} role")
+    try:
+        prompt = _plan_review_brief(layout, doc, role)
+    except policy_mod.PolicyViolation as exc:
+        from . import escalation as escalation_mod
+        escalation_mod.refuse_packet(supervisor, tasks_mod.load(layout, subject_id), "plan_review packet", exc)
+        return doc
+    # allocate_job's own write (inside supervisor.dispatch, below) bumps the subject's rev (its job counter
+    # lives there) — a mutation this function makes, not one the store owner made, so it must never read back
+    # as RF-19 staleness when the review's own APPROVE later promotes this plan. `rebind_plan_review_job`
+    # absorbs it (and stamps the job id), the same way for a continuation or a reroute of this exact dispatch
+    # (`loop.requeue`/`loop.reroute`) later — never a second, drifting copy of this bookkeeping.
     pre_rev = tasks_mod.load(layout, subject_id).rev
-    job_id = tasks_mod.allocate_job(layout, subject_id, "plan_review", attempt=subject.get("attempt"),
-                                    note=f"plan_review of {plan_id}").id
-    # allocate_job's own write bumps the subject's rev (its job counter lives there) — a mutation this function
-    # makes, not one the store owner made, so it must never read back as RF-19 staleness when the review's own
-    # APPROVE later promotes this plan. Absorb only that own delta: refresh expected_rev to the post-allocation
-    # rev only when the plan's own recorded value still equals the rev read just before the allocation. If it
-    # does not, something else moved the subject in this same window, and expected_rev is left exactly as stale
-    # as it truthfully is, so apply()'s own re-validation refuses with RF-19 rather than being silenced here.
-    new_rev = tasks_mod.load(layout, subject_id).rev
-
-    def fn(d):
-        d["plan_review"] = {"job": job_id, "role": role}
-        expected = dict(d.get("expected_rev") or {})
-        if expected.get(subject_id) == pre_rev:
-            expected[subject_id] = new_rev
-        d["expected_rev"] = expected
-        return d
-    doc = store.update(path_for(layout, plan_id), fn)
+    view = _plan_review_task_view(layout, subject_id, role, adapter_name, prompt, overrides)
+    rec = supervisor.dispatch(view, adapter_name, note=f"plan_review:{role}", kind="plan_review",
+                              extra={"plan_review_plan": plan_id, "plan_review_role": role},
+                              cause="plan_review", attempt=subject.get("attempt"), parent=subject.get("job"))
+    job_id = rec["attempt_id"]
+    rebind_plan_review_job(layout, plan_id, subject_id, pre_rev, job_id, role)
     tasks_mod.log(layout, "plan_review_opened", by, plan=plan_id, job=job_id, role=role)
-    return doc
+    return load_plan(layout, plan_id)
 
 
 def apply_plan_review(layout: Layout, plan_id: str, verdict: str, role: str, *,
                       findings: list[dict] | None = None, question: str | None = None,
                       by: str | None = None) -> dict:
-    """The `plan_review` job's typed result, applied: `APPROVE` runs the same applier an owner's
-    `apply_plan` choice uses; `REVISE` records refusal-shaped `findings` and returns the plan to `refused`,
-    exactly as a validator's own refusal would; `OWNER` opens one free-text item carrying the approver's
-    `question` (`_open_owner_question`), never an effect. Refuses (RF-23) a verdict from any role but the one
-    `open_plan_review` actually sent this plan to — self-approval under a borrowed role name is the same refusal
-    as self-approval under the proposer's own."""
+    """The `plan_review` job's typed result, applied: `APPROVE` stamps the verdict on the plan document, then
+    runs the same applier an owner's `apply_plan` choice uses — once the plan actually reaches `applied`
+    (`_finish_applied`), the owner's own record is written from that stamp: a note on the subject task naming
+    the plan, the approving role and what it created, beside the `plan_review_approved` log event and the
+    `plan_review.role` already on the document, so the owner reads this instead of answering an item. `REVISE`
+    records refusal-shaped `findings` and returns the plan to `refused`, exactly as a validator's own refusal
+    would — the subject task itself is left untouched, in whatever state it can leave by itself. `OWNER` opens
+    one free-text item carrying the approver's `question` (`_open_owner_question`), never an effect. Refuses
+    (RF-23) a verdict from any role but the one `open_plan_review` actually sent this plan to — self-approval
+    under a borrowed role name is the same refusal as self-approval under the proposer's own."""
     doc = load_plan(layout, plan_id)
     if doc is None:
         raise PlanError(f"no such plan {plan_id!r}")
@@ -2310,6 +2473,15 @@ def apply_plan_review(layout: Layout, plan_id: str, verdict: str, role: str, *,
         raise PlanError(refusal["message"])
     by = by or f"plan_review:{role}"
     if verdict == "APPROVE":
+        if review.get("verdict") != "APPROVE":
+            # Stamped once, before apply() so _finish_applied can read it whichever call (this one or a later
+            # resume_plans sweep) is the one that actually finishes the plan — idempotent on purpose: a repeat
+            # APPROVE on an already-stamped plan writes nothing, so replaying this call on an already-applied
+            # plan changes nothing either, the same guarantee apply() itself already makes.
+            def fn(d):
+                d["plan_review"] = {**review, "verdict": "APPROVE"}
+                return d
+            store.update(path_for(layout, plan_id), fn)
         tasks_mod.log(layout, "plan_review_approved", by, plan=plan_id, role=role)
         return apply(layout, plan_id)
     if verdict == "REVISE":
@@ -2327,6 +2499,43 @@ def apply_plan_review(layout: Layout, plan_id: str, verdict: str, role: str, *,
     if verdict == "OWNER":
         return _open_owner_question(layout, plan_id, doc, role, question or "")
     raise PlanError(f"plan_review verdict {verdict!r} is not APPROVE, REVISE or OWNER")
+
+
+def ingest_plan_review(supervisor, rec: dict, result) -> None:
+    """The `plan_review` job's result, read back and handed to `apply_plan_review` — the loop's own ingest
+    hook for this kind, built the same way `review.ingest`/`diagnosis.ingest` are: find the plan this job
+    answers for (its own `plan_review_plan` extra), read the typed `decision`, and let `apply_plan_review`
+    decide what it means. A plan no longer naming this exact job (a stale or replayed record) is discarded, the
+    same drift guard `review.ingest` runs against a moved digest. A crashed, timed out or malformed decision
+    never loops silently `awaiting_approval` forever: it escalates straight to the owner, the same fallback
+    `diagnosis.ingest` takes for its own unusable result.
+
+    RF-20 refuses a subject with any open job, and this `plan_review` job is itself the open one until it
+    closes — closed here, before `apply_plan_review`'s own `APPROVE` path ever calls `apply()`, exactly as
+    `diagnosis.ingest` closes its own record before `plans.propose`/`revise` run for the same reason."""
+    layout = supervisor.layout
+    plan_id = rec.get("plan_review_plan")
+    role = rec.get("plan_review_role")
+    task_id = rec["task_id"]
+    doc = load_plan(layout, plan_id) if plan_id else None
+    if doc is None or (doc.get("plan_review") or {}).get("job") != rec["attempt_id"]:
+        tasks_mod.log(layout, "plan_review_invalidated", "loop", task=task_id, plan=plan_id)
+        return
+    jobs_mod.set_phase(layout, rec["attempt_id"], "DONE", result=result.status, finished=store.now_iso())
+    obj = (result.raw or {}) if isinstance(result.raw, dict) else {}
+    decision = str(obj.get("decision") or "").upper()
+    if result.status == "FAILED" or decision not in ("APPROVE", "REVISE", "OWNER"):
+        why = result.error or (f"decision {decision!r} is not APPROVE, REVISE or OWNER" if decision else
+                               "no structured plan_review decision")
+        tasks_mod.log(layout, "plan_review_failed", "loop", task=task_id, plan=plan_id, role=role,
+                      error=str(why)[:300])
+        _open_owner_choice(layout, plan_id, doc, reason=f"the {role} review did not produce a usable decision "
+                                                        f"({why})")
+        return
+    findings = [f for f in obj.get("findings") or [] if isinstance(f, dict)]
+    question = str(obj.get("question") or "")
+    apply_plan_review(layout, plan_id, decision, role, findings=findings or None, question=question or None,
+                      by=f"plan_review:{role}")
 
 
 def _refuse_held_subject(layout: Layout, plan_id: str, subject_id: str) -> dict:
@@ -2347,31 +2556,35 @@ def _refuse_held_subject(layout: Layout, plan_id: str, subject_id: str) -> dict:
 
 
 def _plan_review_job_live(layout: Layout, doc: dict) -> bool:
-    """Whether the job id a plan's own `plan_review` names actually has a record behind it
-    (`jobs.prepare` was called for it — an adapter dispatch happened or is about to). `open_plan_review` only
-    ever mints the id: nothing in this tree submits it, so this is `False` for every `plan_review` this
-    release's own routing writes. It exists for the shape the id-minting still has to answer honestly — a plan
-    document carrying `plan_review` with no job behind it at all, whether from a store an earlier version wrote
-    or from a job lost after it was prepared — so `resume_plans` can notice and escalate rather than leaving the
-    plan `awaiting_approval` forever with nothing watching it."""
-    from . import jobs as jobs_mod
+    """Whether the job id a plan's own `plan_review` names is still open (`jobs.OPEN_PHASES`: `jobs.prepare` was
+    called for it — `open_plan_review`'s own dispatch, a continuation or a reroute still in flight, or a job
+    about to be launched — and nothing has closed it yet). `False` for a plan document carrying `plan_review`
+    with no job behind it at all (a store an earlier version wrote before this dispatch existed, or a job lost
+    after it was prepared) and equally `False` once that job's own record is `DONE` — a crash, a usage-limit
+    requeue, a login-failure reroute or a malformed result each close the record one way or another
+    (`ingest_plan_review`, `loop.requeue`, `loop.reroute`), and every one of them either dispatches a fresh job
+    under the SAME id this field still names (never DONE while that successor is in flight) or ends the attempt
+    for good — so a `DONE` record here means the session genuinely finished with nothing left to continue it,
+    not merely that a record for this id exists somewhere, open or archived. `jobs.for_task` reads the archive
+    too (a terminal subject's own history), which existence alone could never tell apart from a live one — this
+    is what lets `resume_plans` notice and escalate rather than leaving the plan `awaiting_approval` forever with
+    nothing watching it."""
     review = doc.get("plan_review") or {}
     job_id = review.get("job")
     subject_id = (doc.get("subject") or {}).get("task")
     if not job_id or not subject_id:
         return False
-    return any(r.get("attempt_id") == job_id for r in jobs_mod.for_task(layout, subject_id))
+    return any(r.get("attempt_id") == job_id and r.get("phase") in jobs_mod.OPEN_PHASES
+              for r in jobs_mod.for_task(layout, subject_id))
 
 
-def resume_plans(layout: Layout) -> list[str]:
+def resume_plans(supervisor) -> list[str]:
     """The loop's own turn: route every plan still `awaiting_approval` and
     not yet routed, then continue every plan still `applying` from its own journal. Class A applies on the spot.
-    Class B and the owner class each reach the owner's one typed `apply_plan` choice (`_open_owner_choice`) — the
-    `plan_review` dispatch class B is designed for (`open_plan_review`/`apply_plan_review`) does not exist yet
-, so routing a class B plan there and stopping would leave it `awaiting_approval` with no job behind it
-    and nothing in the inbox; routing it to the owner
-    instead gives every validated plan a human-actionable end, exactly as the owner class always has. A plan
-    already found `awaiting_approval` with a `plan_review` naming a job that turns out not to be live —
+    The owner class reaches the owner's one typed `apply_plan` choice (`_open_owner_choice`). Class B reaches its
+    one approval session instead (`open_plan_review`) — `supervisor`, not only a `layout`, is what this needs: an
+    agent job is actually dispatched here, the same way a delivery, a review or a diagnosis is. A plan already
+    found `awaiting_approval` with a `plan_review` naming a job that turns out not to be live —
     `_plan_review_job_live` above — is noticed here too and escalated to the owner the same way, exactly once,
     however many sweeps run (the `owner_item` field it writes is the same idempotence guard every other entry
     point here already uses). A `stuck` plan's operations are left alone — only the owner's
@@ -2380,6 +2593,7 @@ def resume_plans(layout: Layout) -> list[str]:
     the inbox was full when it first tried) gets one more attempt to open it, independent of and never re-running
     any operation. One plan's own exception (a lock timeout `apply()` itself did not already contain) is logged
     and never stops the sweep through the rest."""
+    layout = supervisor.layout
     acted = []
     tasks_now = None
     for doc in all_plans(layout):
@@ -2403,8 +2617,7 @@ def resume_plans(layout: Layout) -> list[str]:
                 if cls == CLASS_A:
                     apply(layout, plan_id)
                 elif cls == CLASS_B:
-                    _open_owner_choice(layout, plan_id, doc,
-                                      reason="class B: the plan_review dispatch is not built yet")
+                    open_plan_review(supervisor, plan_id)
                 else:
                     _open_owner_choice(layout, plan_id, doc)
                 acted.append(plan_id)

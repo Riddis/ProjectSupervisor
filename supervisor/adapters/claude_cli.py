@@ -49,6 +49,28 @@ FALLBACK_LIMIT_S = 3600
 FOLLOW_UP_TIMEOUT_S = 120    # synchronous inside settle(); keep short (known limitation, see runbook)          # synthetic window when the CLI reports a limit but no measurement is available
 
 
+def last_structured_result(evs: list[dict], result_kind: str) -> Optional[dict]:
+    """The session's own last result event, unless an earlier one already carries a complete structured result
+    and every one after it does not: a reply to a stale background notification, with none, must not discard a
+    delivery an earlier turn in the same session already gave in full. An `is_error` event is never a candidate
+    (its text is a CLI error message, not a worker's answer) but is never skipped over silently either -- when
+    nothing later qualifies, the session's actual last result event is returned exactly as before, so a limit or
+    an auth failure (matched against that event below) is unaffected, and a lone result with no structured
+    content still reaches the one follow-up it always did."""
+    results = [e for e in evs if e.get("type") == "result"]
+    if not results:
+        return None
+    for e in reversed(results):
+        if e.get("is_error"):
+            continue
+        try:
+            structured_result(e.get("result") or "", result_kind)
+        except ValueError:
+            continue
+        return e
+    return results[-1]
+
+
 def classify_status(obj: dict) -> str:
     """Map a result object's status/verdict onto the Result status enum (review verdicts never become COMPLETE unless ACCEPT)."""
     if "verdict" in obj:
@@ -70,7 +92,8 @@ def limit_result(layout: Layout, engine: str, message: str, raw=None) -> Result:
                   raw={**(raw or {}), "measured_window": measured}, reset_epoch=until)
 
 
-_NOTE_KINDS = (("review:", "review"), ("diagnosis:", "diagnosis"), ("verify delivery", "verify"))
+_NOTE_KINDS = (("review:", "review"), ("diagnosis:", "diagnosis"), ("verify delivery", "verify"),
+              ("plan_review:", "plan_review"))
 
 
 def _kind_from_note(note: str) -> str:
@@ -255,25 +278,31 @@ def _commit_rules_for(path: Path) -> list[str]:
 
 
 def _commit_deny_rules_for(path: Path) -> list[str]:
-    """The exact-path rules plus every other spelling that still names the same checkout: a wildcard-suffixed
-    path catches a subdirectory and a trailing separator in one pattern (a prefix match, so it also repeats
-    the exact path -- kept anyway, since that is the spelling a worker is most likely to type and a reviewer
-    most likely to check for); a fixed `git -C .*` entry, since a dispatched session's own cwd already is the
-    project root; both `--git-dir` spellings, denied for `commit` outright regardless of what repository
-    they would name, since `-C` is the only route a worker is ever told to use; both `--work-tree` spellings,
-    denied the same blanket way and for the same reason; a global `-c` option before the verb and `--no-pager`,
-    each denied outright since a worker is never told to use either; and the lower-case-drive and
-    `/<drive>/<rest>` Git Bash spellings of this same path, exact and wildcard-suffixed like the first two.
-    A relative subdirectory name with no leading dot and a `..` traversal from an allowed root cannot be
-    named here: neither is literal text, so no prefix rule can enumerate them."""
+    """The exact-path rules plus every other spelling that still names the same checkout: a wildcard rule
+    ends at a path separator, so it catches a subdirectory and a trailing separator without also matching an
+    unrelated repository whose path merely begins with this one, such as a release worktree named after the
+    project it releases, sitting beside it; a fixed `git -C .*` entry, since a dispatched session's own cwd
+    already is the project root; both `--git-dir` spellings, denied for `commit` outright regardless of what
+    repository they would name, since `-C` is the only route a worker is ever told to use; both `--work-tree`
+    spellings, denied the same blanket way and for the same reason; a global `-c` option before the verb and
+    `--no-pager`, each denied outright since a worker is never told to use either; and, for a path that really
+    begins with a drive letter and a colon, the lower-case-drive and `/<drive>/<rest>` Git Bash spellings of
+    this same path, exact and boundary-wildcarded like the first two -- the Git Bash form has no meaning for a
+    path that never had a drive letter to remap, so it is not invented for one. A relative subdirectory name
+    with no leading dot and a `..` traversal from an allowed root cannot be named here: neither is literal
+    text, so no prefix rule can enumerate them. This is a guard against an accidental commit landing in this
+    project's own checkout, not a claim that every spelling of its path is caught."""
     spellings = [path.as_posix()] + ([str(path)] if str(path) != path.as_posix() else [])
     posix = path.as_posix()
-    other_spellings = [posix.lower(), "/" + posix[0].lower() + posix[2:]]
+    other_spellings = [posix.lower()]
+    if len(posix) > 1 and posix[1] == ":" and posix[0].isalpha():
+        other_spellings.append("/" + posix[0].lower() + posix[2:])
     other_spellings = [s for s in other_spellings if s not in spellings]
+    sep = lambda spelling: "\\" if "\\" in spelling else "/"
     rules = [f"Bash(git -C {spelling} commit *)" for spelling in spellings]
-    rules += [f"Bash(git -C {spelling}* commit *)" for spelling in spellings]
+    rules += [f"Bash(git -C {spelling}{sep(spelling)}* commit *)" for spelling in spellings]
     rules += [f"Bash(git -C {spelling} commit *)" for spelling in other_spellings]
-    rules += [f"Bash(git -C {spelling}* commit *)" for spelling in other_spellings]
+    rules += [f"Bash(git -C {spelling}{sep(spelling)}* commit *)" for spelling in other_spellings]
     rules += ["Bash(git -C .* commit *)", "Bash(git --git-dir=* commit *)", "Bash(git --git-dir * commit *)"]
     rules += ["Bash(git --work-tree=* commit *)", "Bash(git --work-tree * commit *)"]
     rules += ["Bash(git -c * commit *)", "Bash(git --no-pager commit *)"]
@@ -548,7 +577,7 @@ class ClaudeCliAdapter(ProcessAdapter):
         layout = Layout(spec["root"])
         self.ingest_live(spec)
         evs = self.events(run_dir)
-        final = next((e for e in reversed(evs) if e.get("type") == "result"), None)
+        final = last_structured_result(evs, spec.get("result_kind", "delivery"))
         stderr = (run_dir / "stderr.txt").read_text(encoding="utf-8", errors="replace") if (run_dir / "stderr.txt").exists() else ""
         # Diagnostics are matched ONLY against stderr, system/error events and an is_error result — never against the
         # model's ordinary answer (a runbook that mentions "/login" must not fail the task).  Review #5.

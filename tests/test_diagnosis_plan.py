@@ -70,7 +70,7 @@ def test_a_normalised_proposal_applies_with_no_owner_item(layout):
     assert doc is not None and doc["status"] == "awaiting_approval"
     assert [n["code"] for n in doc["report"]["normalised"]] == ["checks_to_tests"]
     assert doc["refusals"] == [] and doc.get("revisions") == []
-    plans.resume_plans(layout)                      # the loop's own next turn
+    plans.resume_plans(Supervisor(layout, sleep_s=0))                      # the loop's own next turn
     doc = plans.load_plan(layout, plan_id)
     assert doc["status"] == "applied"
     assert inbox.open_items(layout, "owner") == []
@@ -128,7 +128,7 @@ def test_a_corrected_plan_validates_and_proceeds(layout):
     doc = plans.load_plan(layout, "T.a9")
     assert doc["status"] == "awaiting_approval" and doc["refusals"] == []
     assert len(doc["revisions"]) == 1 and doc["revisions"][0]["refusals"]
-    plans.resume_plans(layout)
+    plans.resume_plans(Supervisor(layout, sleep_s=0))
     assert plans.load_plan(layout, "T.a9")["status"] == "applied"
     assert tasks.load(layout, "T").status == TaskStatus.READY
     assert len(diag_records(layout)) == 2, "a second correction is never attempted"
@@ -228,7 +228,8 @@ def test_route_plan_to_owner_is_idempotent_like_plans_own_owner_routes(layout):
 
 def test_cause_vocabulary_is_unchanged():
     """The correction turn reuses `cause: continuation`; no new `cause` value is added anywhere
-    in the tree. Pinned against every literal `cause=` this release's own source carries."""
+    in the tree beyond this release's own `plan_review`, the one its own approval-session dispatch adds. Pinned
+    against every literal `cause=` this release's own source carries."""
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "supervisor"
@@ -236,7 +237,8 @@ def test_cause_vocabulary_is_unchanged():
     for p in root.rglob("*.py"):
         text = p.read_text(encoding="utf-8")
         found |= set(re.findall(r"""cause=["']([a-z_]+)["']""", text))
-    assert found == {"diagnose", "revision", "scheduled", "continuation", "reroute", "reverify", "rereview"}
+    assert found == {"diagnose", "revision", "scheduled", "continuation", "reroute", "reverify", "rereview",
+                     "plan_review"}
 
 
 def test_release_plan_and_new_task_fields_have_no_reader_left():

@@ -233,17 +233,32 @@ refused unless its own key matches one of those same globs. Either way, a refuse
 attempt's own run directory and restored from the project's git history once the delivery is rejected, never
 silently deleted. The refusal's own report keys are `command_write_refused_additions` (an addition the scope and the
 glob list both missed) and `residue` (every refused path, before and after); a kept addition is only ever listed
-under `command_write_additions`, which nothing refuses.
+under `command_write_additions`, which nothing refuses. Two stated limits, not fixed: a declared `test_roots` entry
+that resolves outside the project is not scanned by this check at all, in either snapshot — work there is protected
+by its own commits, review and CI, never by verification. And an addition this check keeps, inside the task's own
+scope, is kept without becoming part of the reviewed delivery itself; the owner is told once, on both a clean and a
+refused outcome, whether it was kept or refused.
 
 **Dispatch-time conditions (2.12.0).** The allow-listed test commands, the three re-run limits above, the
 environment base names, the declared-environment triple and the post-command scan's own permitted-write globs are
 resolved once, at dispatch, beside the attempt's own baseline manifest; both the inline path and the tracked verify
 job judge the delivery, and what its declared commands were permitted to overwrite, from that stored record, never
 from the live `config/routing.yaml` — so a delivery that widens its own allow-list after dispatch is judged by what
-it was promised, not by what the configuration later becomes. A missing or unreadable record, or one written before
-this release, falls back to the live configuration and says so in the outcome's own detail rather than passing
-silently; the record's own digest is carried on the verification record, so a reader can see which conditions a
-round was actually judged by.
+it was promised, not by what the configuration later becomes. A conditions record never written for this attempt —
+dispatched before this release, or unreadable — falls back to the live configuration and says so in the outcome's
+own detail rather than passing silently. One of the three dispatch-time records that WAS written and is later found
+missing or changed before verification reads it refuses the delivery instead, naming which record and what is wrong
+with it; the digest each one gets the moment it is written, carried on the job's own record rather than beside the
+files themselves, is what makes that comparison possible regardless of when the job was dispatched.
+
+**Record digests (2.12.1).** Each of the three dispatch-time run-directory records (`before_manifest.json`,
+`authority_before.json`, `conditions.json`) gets a sha256 digest the moment it is written, carried on the job's own
+record as `record_digests` — written on every dispatch, empty when none of the three was owed. Verification checks
+each record's current bytes against its own dispatch-time digest before trusting anything the record holds, never
+only comparing them to each other: one that no longer matches — deleted, or rewritten — refuses the delivery instead
+of reading the record as it now stands or silently falling back. A job record with no `record_digests` block at all
+is read exactly as verification has always read one, whatever its own dispatch date — a job kind that never owed one,
+or a version that never wrote one; absence alone is never, by itself, a reason to refuse.
 
 **Protected paths (2.12.0).** A contract's `owned_paths` may not name the project's own `secrets/`, `.git` or
 `state/` folder — `state/` except a decision record (`state/decisions/`) and the seed file at the store root —

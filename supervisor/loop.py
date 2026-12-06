@@ -39,11 +39,11 @@ MAX_INGEST_ERRORS = 3    # a record whose own ingest() call raises the same exce
 
 # The release that made every dispatch write a `record_digests` block on the job's own record (even empty, when
 # nothing was owed). The job record form at this head carries no framework-version field, so a record with no
-# block at all is bound by the one dating field every record already carries instead: `jobs.prepare`'s own
-# `created` dispatch timestamp (jobs.py, `now_iso()`). One dispatched before this date predates the field and
-# is read exactly as it always was, with a note, no migration owed; one dispatched at or after it with no block
-# is the shape a bypass would produce, and is refused — absence alone is never read as "this job predates it".
-RECORD_DIGESTS_SINCE = "2026-12-02T00:00:00+00:00"
+# block at all cannot be told apart, by its shape, from one a bypass stripped on purpose — a calendar cutoff
+# tried that once (refused once, for a delivery an upgrade's own clock happened to land on the wrong side of)
+# and is gone: absence of the block is read exactly as it always was, no date involved and no migration owed.
+# What a bypass cannot also forge is a digest already taken: a record the block DOES name, found missing or
+# changed, is refused regardless of when the job was dispatched (`_record_digest_problem`, `record_digest_mismatches`).
 
 GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
                                 # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
@@ -408,8 +408,7 @@ class Supervisor:
         # Present on every dispatch from here on, even empty, never omitted: a job that writes nothing (a
         # review, a diagnosis, a conversation) or that fails before `gate.owned_for` is even asked has nothing
         # to digest, but still carries the key, so a reader can tell "nothing was owed" from "this predates the
-        # field" (jobs.prepare's own `created` timestamp is what tells those two apart later, in verify_mod's
-        # own check, never the key's absence alone).
+        # field" by the key's own presence or absence alone, never a date.
         job_extra["record_digests"] = {}
         # prior_round/digest_diff are this dispatch's own audit output, written beside
         # the run below; review_text_snapshot is the one of the three a LATER round still needs, so it alone stays
@@ -569,6 +568,10 @@ class Supervisor:
         # earlier, unrelated grant left behind.
         grant = escalation_mod.current_grant(self.layout, task_id)
         kind = (rec.get("spec") or {}).get("kind", "delivery")
+        plan_review_rebind = None    # (plan_id, task_id, pre_rev, new_job, role), set below; applied once
+                                      # this whole call's bookkeeping is done (the closing add_note included),
+                                      # never mid-way -- rebind_plan_review_job's own CAS reads the subject's
+                                      # rev fresh at that point, covering every bump this call makes
         if kind == "review":
             task = self._rebuild_or_refuse(review_mod.rebuild, rec, "review packet")
             if task is None:                                  # inputs moved on; pending() queues a fresh review instead
@@ -588,6 +591,17 @@ class Supervisor:
             extra["continuation_grant"] = grant
             self.dispatch(task, rec["adapter"], deferred_until=until, note=f"continuation after {reason}", kind=diagnosis_mod.KIND, extra=extra,
                          cause="continuation", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        elif kind == "plan_review":
+            task = self._rebuild_or_refuse(plans_mod.rebuild_plan_review, rec, "plan_review packet")
+            if task is None:
+                jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result=result.status, finished=now_iso(), error=result.error)
+                return
+            extra = {k: rec[k] for k in ("plan_review_plan", "plan_review_role") if k in rec}
+            extra["continuation_grant"] = grant
+            pre_rev = tasks_mod.load(self.layout, task_id).rev   # before dispatch(); nothing in this branch writes earlier
+            new_rec = self.dispatch(task, rec["adapter"], deferred_until=until, note=f"continuation after {reason}", kind="plan_review",
+                                    extra=extra, cause="continuation", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+            plan_review_rebind = (extra["plan_review_plan"], task_id, pre_rev, new_rec["attempt_id"], extra["plan_review_role"])
         else:
             task = tasks_mod.load(self.layout, task_id)
             overrides = review_mod.fallback_overrides(rec)
@@ -616,6 +630,11 @@ class Supervisor:
             held_detail = f" ({held['note']})" if held.get("note") else ""
             held_note = f" — held by the owner{held_detail}; it will launch once they release the Hold"
         tasks_mod.add_note(self.layout, task_id, f"{rec['attempt_id']}: {reason}; continuation {n + 1} queued{held_note}", actor="loop")
+        if plan_review_rebind is not None:
+            # Applied last, once every write this call makes to the subject (this `add_note` included) is
+            # already done: `rebind_plan_review_job`'s own refresh reads the subject's rev as it stands THEN,
+            # covering every bump this whole continuation makes, not only the one inside `dispatch()`.
+            plans_mod.rebind_plan_review_job(self.layout, *plan_review_rebind)
 
     def _rebuild_or_refuse(self, rebuild, rec: dict, where: str) -> Task | None:
         """`rebuild(layout, rec)` for a continuation or a reroute, or None when its own brief refused.
@@ -670,6 +689,10 @@ class Supervisor:
         record simply closes with no successor, exactly as `requeue()`'s diagnosis branch does. The per-kind
         rebuild itself (`_reroute_rebuild`) is shared with `_repair_reroutes()`, so a crash between this
         record's own close and its successor's write recovers exactly the same way."""
+        # Read before ANY write this call makes to the subject (the note just below included): a plan_review's
+        # CAS (`rebind_plan_review_job`) must see the rev as it stood before this whole reroute started, or its
+        # own earlier note would already read as drift nothing else made and the CAS would refuse to absorb it.
+        pre_rev = tasks_mod.load(self.layout, rec["task_id"]).rev if kind == "plan_review" else None
         rec = jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", result="REROUTED", finished=now_iso(),
                                  error=reason, rerouted_to=lane, rerouted_job=job_overrides or None,
                                  rerouted_extra=extra or None)
@@ -684,10 +707,13 @@ class Supervisor:
         if task is None:
             jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", continued=True)
             return jobs_mod.read(self.layout, rec["attempt_id"])
-        self.dispatch(task, lane, note=f"rerouted from {rec['adapter']}", kind=kind,
-                      extra={"rerouted_from": rec["attempt_id"], **kind_extra},
-                      reason=f"fallback: {rec['adapter']} unavailable ({reason}); rerouted to {lane}",
-                      cause="reroute", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        new_rec = self.dispatch(task, lane, note=f"rerouted from {rec['adapter']}", kind=kind,
+                                extra={"rerouted_from": rec["attempt_id"], **kind_extra},
+                                reason=f"fallback: {rec['adapter']} unavailable ({reason}); rerouted to {lane}",
+                                cause="reroute", attempt=rec.get("attempt"), parent=rec["attempt_id"])
+        if kind == "plan_review" and kind_extra.get("plan_review_plan"):
+            plans_mod.rebind_plan_review_job(self.layout, kind_extra["plan_review_plan"], rec["task_id"], pre_rev,
+                                             new_rec["attempt_id"], kind_extra["plan_review_role"])
         jobs_mod.set_phase(self.layout, rec["attempt_id"], "DONE", continued=True)
         return jobs_mod.read(self.layout, rec["attempt_id"])
 
@@ -695,7 +721,9 @@ class Supervisor:
         """The task and extras a reroute's successor dispatches with, by `kind` - diagnosis rebuilds via
         `diagnosis_mod.rebuild` (it tolerates a BLOCKED task on purpose, the common status for one, and returns
         None only once the task has moved past it: COMPLETE or CANCELLED, or when its own brief refused —
-        `_rebuild_or_refuse`) and carries its `diag_*` extras;
+        `_rebuild_or_refuse`) and carries its `diag_*` extras; `plan_review` rebuilds via
+        `plans_mod.rebuild_plan_review` the same way and carries its `plan_review_plan`/`plan_review_role`
+        extras - `reroute()` itself rebinds the plan's own stamped job id to the successor once this returns;
         every other kind just reloads the task, with the fallback's own model/effort (`rerouted_job`) merged
         into its job block. Both shapes carry the dispatch extras the reroute resolved (`rerouted_extra`:
         the same-vendor flag). All of it is read back from the refused record, where `reroute()` wrote
@@ -703,14 +731,19 @@ class Supervisor:
         (torn-write recovery) can never drift about what a reroute's successor carries - not its kind, not its
         extras and not its job. A review never reaches either (reroute() is never called for one).
 
-        `rerouted_job` is not applied to a diagnosis, matching `requeue()`'s own diagnosis branch (its prompt
-        and lane keys come from the diagnosis itself, not the task's job block)."""
+        `rerouted_job` is not applied to a diagnosis or a plan_review, matching `requeue()`'s own branches for
+        each (their prompt and lane keys come from the diagnosis or the plan itself, not the task's job block)."""
         extra = dict(rec.get("rerouted_extra") or {})
         if kind == diagnosis_mod.KIND:
             task = self._rebuild_or_refuse(diagnosis_mod.rebuild, rec, "diagnosis packet")
             if task is None:
                 return None, {}
             return task, {**{k: rec[k] for k in rec if k.startswith("diag_")}, **extra}
+        if kind == "plan_review":
+            task = self._rebuild_or_refuse(plans_mod.rebuild_plan_review, rec, "plan_review packet")
+            if task is None:
+                return None, {}
+            return task, {**{k: rec[k] for k in ("plan_review_plan", "plan_review_role") if k in rec}, **extra}
         task = tasks_mod.load(self.layout, rec["task_id"])
         overrides = rec.get("rerouted_job") or {}
         if overrides:
@@ -740,6 +773,8 @@ class Supervisor:
             return rec.get("review_role")
         if kind == diagnosis_mod.KIND:
             return rec.get("diag_role")
+        if kind == "plan_review":
+            return rec.get("plan_review_role")
         return None
 
     def launch(self, rec: dict) -> dict:
@@ -820,7 +855,7 @@ class Supervisor:
             if prior_held != reason:
                 tasks_mod.log(self.layout, "launch_held", "loop", task=rec["task_id"], attempt=rec["attempt_id"], reason=reason)
             return jobs_mod.set_phase(self.layout, rec["attempt_id"], "PREPARED", held=reason)
-        if not conversation and job_kind != diagnosis_mod.KIND:   # a diagnosis judges a BLOCKED task
+        if not conversation and job_kind not in (diagnosis_mod.KIND, "plan_review"):   # a diagnosis or a plan_review judges a BLOCKED task
             try:
                 self._ensure_in_progress(rec["task_id"], f"launch {rec['attempt_id']} via {rec['adapter']}", kind=job_kind)
             except tasks_mod.TaskError as exc:
@@ -911,26 +946,21 @@ class Supervisor:
 
     def _record_digest_problem(self, rec: dict) -> str | None:
         """None when this attempt's three dispatch-time run-directory records still match the digest
-        `record_digests` took of them at dispatch, or when this record is bound to carry none. Otherwise the
-        one mismatch found, naming the record and what is wrong with it, for the caller to fold into a refusal
-        before `verify_mod.verify` ever reads the (possibly forged) record itself.
+        `record_digests` took of them at dispatch, or when this record carries no `record_digests` block at
+        all. Otherwise the one mismatch found, naming the record and what is wrong with it, for the caller to
+        fold into a refusal before `verify_mod.verify` ever reads the (possibly forged) record itself.
 
-        `record_digests` missing from the job record entirely (not merely empty) is read as "nothing was owed"
-        only when none of `RECORD_DIGEST_FILES` exists under this run directory either — a job kind that never
-        wrote any of them (review, diagnosis, a pre-attempt-model record), never the live risk this check
-        exists for. One that DOES hold at least one of the three, with no digest block to check it against, is
-        bound by `jobs.prepare`'s own `created` dispatch timestamp (the job record form at this head carries no
-        framework-version field): before `RECORD_DIGESTS_SINCE` it predates the field and is read exactly as it
-        always was, no migration owed before the loop may start; at or after it, the absence is itself the
-        shape a bypass would produce, and is refused."""
+        A missing block is never refused by itself: a job kind that never wrote any of the three (review,
+        diagnosis, a pre-attempt-model record) never owed one, and a job dispatched before this release wrote
+        none either — the two read alike, with no date in it, because the job record form at this head carries
+        no framework-version field to tell them apart, and a calendar cutoff that tried to stand in for one
+        refused a delivery its own clock landed on the wrong side of. What a bypass cannot also forge is a
+        digest already taken: a record the block DOES name, found missing or changed since dispatch, is
+        refused regardless of when the job was dispatched."""
         run_dir = (rec.get("spec") or {}).get("run_dir")
         digests = rec.get("record_digests")
         if digests is None:
-            has_records = run_dir and any((Path(run_dir) / name).exists() for name in verify_mod.RECORD_DIGEST_FILES)
-            if not has_records or _epoch(rec.get("created") or "") < _epoch(RECORD_DIGESTS_SINCE):
-                return None
-            return ("this attempt's own job record carries no record_digests block for the run-directory "
-                    "records it does hold, and was created at or after the release that always writes one")
+            return None
         mismatches = verify_mod.record_digest_mismatches(run_dir, digests)
         return mismatches[0] if mismatches else None
 
@@ -1280,7 +1310,7 @@ class Supervisor:
             tasks_mod.log(self.layout, "job_command_failed", "loop", task=task_id, attempt=rec["attempt_id"],
                           command=job_outcome.get("kind"), error=job_outcome.get("error"))
             result = Result(status="FAILED", error=f"{job_outcome.get('kind')} failed: {job_outcome.get('error')}")
-        if kind != diagnosis_mod.KIND:
+        if kind not in (diagnosis_mod.KIND, "plan_review"):
             try:
                 self._ensure_in_progress(task_id, f"ingest {rec['attempt_id']}", kind=kind)
             except tasks_mod.TaskError:
@@ -1307,13 +1337,18 @@ class Supervisor:
             # 1.7.0: a session stopped by its time limit (supervisor.timeouts) was busy or stalled, not wrong — a
             # fresh session continues from its HANDOFF.md instead of spending a revision.
             return self.requeue(rec, result, "time limit (hard cap)" if timed_out == "cap" else "time limit (idle)")
-        if result.status in ("PARTIAL", "BLOCKED") and run_dir and handoff.incomplete(Path(run_dir)):
+        # A BLOCKED result is never a handoff, whatever HANDOFF.md's first line says: the worker said it cannot
+        # proceed, not that it ran out of room, and re-sending the same brief into the same environment reproduces
+        # the same block -- it is routed as any other BLOCKED result is, below.
+        if result.status == "PARTIAL" and run_dir and handoff.incomplete(Path(run_dir)):
             return self.requeue(rec, result, "time limit handoff" if _handoff_reason(run_dir) == "time limit" else "capacity handoff")
         if kind == "review":
             review_mod.ingest(self, rec, result)
         elif kind == diagnosis_mod.KIND:
             if diagnosis_mod.ingest(self, rec, result) is None:
                 return      # diagnosis.ingest() already closed the record itself (task file unreadable)
+        elif kind == "plan_review":
+            plans_mod.ingest_plan_review(self, rec, result)
         elif kind == self.VERIFY_KIND:
             self.ingest_verify(rec, result)
         else:
@@ -1730,7 +1765,9 @@ class Supervisor:
                 self._repair_capped_escalation(task_id, last, recs)
                 continue
             run_dir = (last.get("spec") or {}).get("run_dir")
-            needs = last.get("result") == "DEFERRED" or (last.get("result") in ("PARTIAL", "BLOCKED") and run_dir
+            # A BLOCKED record is never a handoff to recover here either -- same rule as ingest()'s own check,
+            # whatever HANDOFF.md's first line says.
+            needs = last.get("result") == "DEFERRED" or (last.get("result") == "PARTIAL" and run_dir
                                                            and handoff.incomplete(Path(run_dir)))
             if last["phase"] == "DONE" and needs and not last.get("continued") and last["adapter"] in REGISTRY:
                 try:
@@ -1804,15 +1841,18 @@ class Supervisor:
     def _repair_reroutes(self, task_id: str, recs: list[dict]) -> bool:
         """repair_continuations() for REROUTED records; True when the task's newest record was one (handled here).
 
-        A diagnosis reroute's successor is rebuilt the same way `reroute()`'s own live path does
-        (`_reroute_rebuild`, sharing one mechanism between the two callers): it is never gated on IN_PROGRESS
-        (diagnosis.rebuild tolerates a BLOCKED task on purpose, the common status for one) and it is always
-        marked `continued` once rebuilt — the diagnosis-shaped bug this guards against had two faces: a task
-        that WAS IN_PROGRESS got redispatched through the plain delivery branch below (losing the diagnosis's
-        own kind and every `diag_*` extra), and a task that was BLOCKED, as a diagnosis more commonly leaves it,
-        hit the delivery branch's `continue` before ever reaching the `continued` write and was revisited,
-        unrepaired, on every later tick. A delivery reroute keeps its own, narrower rule unchanged: it is only
-        ever redispatched while the task is still IN_PROGRESS.
+        A diagnosis or a plan_review reroute's successor is rebuilt the same way `reroute()`'s own live path
+        does (`_reroute_rebuild`, sharing one mechanism between the two callers): neither is ever gated on
+        IN_PROGRESS (`diagnosis.rebuild` tolerates a BLOCKED task on purpose, the common status for one, and a
+        plan's own subject is routinely BLOCKED or FAILED too — the state a recovery plan exists to repair) and
+        both are always marked `continued` once rebuilt — the diagnosis-shaped bug this guards against had two
+        faces: a task that WAS IN_PROGRESS got redispatched through the plain delivery branch below (losing the
+        diagnosis's own kind and every `diag_*` extra), and a task that was BLOCKED, as a diagnosis or a
+        plan_review subject more commonly is, hit the delivery branch's `continue` before ever reaching the
+        `continued` write and was revisited, unrepaired, on every later tick. A plan_review's own job id is
+        rebound on the plan the same way the live path does, once its successor is actually dispatched. A
+        delivery reroute keeps its own, narrower rule unchanged: it is only ever redispatched while the task is
+        still IN_PROGRESS.
 
         Either shape dispatches the payload the refused record itself carries - the fallback's own model and
         effort (`rerouted_job`) and the same-vendor flag (`rerouted_extra`) - not a plain attempt on the
@@ -1828,7 +1868,7 @@ class Supervisor:
                 if lane not in REGISTRY:
                     continue
                 kind = (r.get("spec") or {}).get("kind", "delivery")
-                if kind != diagnosis_mod.KIND:
+                if kind not in (diagnosis_mod.KIND, "plan_review"):
                     try:
                         status = tasks_mod.load(self.layout, task_id).status
                     except Exception:
@@ -1837,10 +1877,15 @@ class Supervisor:
                         continue
                 task, kind_extra = self._reroute_rebuild(r, kind)
                 if task is not None:
-                    self.dispatch(task, lane, note=f"rerouted from {r['adapter']}", kind=kind,
-                                  extra={"rerouted_from": r["attempt_id"], **kind_extra},
-                                  reason=f"fallback: {r['adapter']} unavailable ({r.get('error')}); rerouted to {lane}",
-                                  cause="reroute", attempt=r.get("attempt"), parent=r["attempt_id"])
+                    new_rec = self.dispatch(task, lane, note=f"rerouted from {r['adapter']}", kind=kind,
+                                            extra={"rerouted_from": r["attempt_id"], **kind_extra},
+                                            reason=f"fallback: {r['adapter']} unavailable ({r.get('error')}); rerouted to {lane}",
+                                            cause="reroute", attempt=r.get("attempt"), parent=r["attempt_id"])
+                    if kind == "plan_review" and kind_extra.get("plan_review_plan"):
+                        # No CAS here (`pre_rev=None`): the crashed call's own pre_rev was only ever a local
+                        # variable, lost with the process that held it, never durable anywhere to read back.
+                        plans_mod.rebind_plan_review_job(self.layout, kind_extra["plan_review_plan"], r["task_id"],
+                                                         None, new_rec["attempt_id"], kind_extra["plan_review_role"])
             jobs_mod.set_phase(self.layout, r["attempt_id"], "DONE", continued=True)
         return last.get("result") == "REROUTED"
 
@@ -1892,8 +1937,10 @@ class Supervisor:
     def resume_plans(self) -> list[str]:
         """Every plan still `applying` (a crash, or an operation that stalled and
         has not yet exhausted `plan.max_resumes`) is continued from its own journal. A `stuck` plan is left alone
-        here — only the owner's apply_plan/cancel_plan choice decides what happens to it next."""
-        return plans_mod.resume_plans(self.layout)
+        here — only the owner's apply_plan/cancel_plan choice decides what happens to it next. A class B plan
+        still `awaiting_approval` is routed to its one approval session (`plans.open_plan_review`), which needs
+        this supervisor instance to actually dispatch the job, not only the layout."""
+        return plans_mod.resume_plans(self)
 
     def preflight_backfill(self) -> list[str]:
         """The preflight's own one-time sweep: the first turns after an
@@ -1941,7 +1988,9 @@ class Supervisor:
     def sweep_stalled(self, now: float | None = None) -> list[str]:
         """Safety net under escalation: a task FAILED or BLOCKED with nothing in flight for it and nothing waiting on
         the owner is a silent stall, whatever left it there (an adapter that vanished, a launch that never got a
-        handle, a diagnosis deferred for capacity, a record from before this sweep existed). After a grace period:
+        handle, a diagnosis deferred for capacity, a record from before this sweep existed). After a grace period
+        - except a deterministic lane's own FAILED result, already classified the moment it happened and routed
+        here at once, exactly as a failed model-lane job already is elsewhere:
 
           1. no escalation since it stopped → escalation.record_failure("stalled"), keyed by the stop, so it is
              decided once: a FAILED task gets a retry within the budget, a BLOCKED one goes to diagnosis;
@@ -1972,7 +2021,20 @@ class Supervisor:
                 continue
             stop = next((h for h in reversed(task.history or []) if h.get("to") == task.status.value), None)
             at = str((stop or {}).get("at") or task.updated or "")
-            if not at or now - _epoch(at) < grace:
+            if not at:
+                continue
+            records = jobs_mod.for_task(self.layout, task.id)
+            deliveries = [r for r in records if jobs_mod.kind_of(r) == "delivery"]
+            # the newest attempt's newest session: jobs_mod.sort_key (attempt, kind, seq fields only, no
+            # id-suffix fallback) is already oldest-first, so the max is the newest.
+            latest_delivery = max(deliveries, key=jobs_mod.sort_key) if deliveries else None
+            state = escalation_mod._load(self.layout, task.id)
+            # A deterministic lane's FAILED result is classified the moment it happens (loop.record_outcome's
+            # own note_process_outcome) - a known exit code, same as a failed model job already routed on the
+            # spot. The grace below is the back-off for a SILENT stall nothing has looked at yet; a failure
+            # this sweep can already name needs none of it.
+            classified = bool(latest_delivery) and latest_delivery["attempt_id"] in state.get("process_outcomes", {})
+            if now - _epoch(at) < grace and not classified:
                 continue
             if task.held:
                 continue                                          # a deliberate hold, durable on the task itself, by
@@ -1985,15 +2047,9 @@ class Supervisor:
             if any(max(str((i.get("applied") or {}).get("at") or ""), str(i.get("answered_at") or "")) >= at
                    and (i.get("applied") or {}).get("skipped") != "deferred" for i in mine):
                 continue          # a REQUEUE/CANCEL answered this stop; a DEFER/free-text one is a comment, not one
-            records = jobs_mod.for_task(self.layout, task.id)
-            deliveries = [r for r in records if jobs_mod.kind_of(r) == "delivery"]
-            # the newest attempt's newest session: jobs_mod.sort_key (attempt, kind, seq fields only, no
-            # id-suffix fallback) is already oldest-first, so the max is the newest.
-            latest_delivery = max(deliveries, key=jobs_mod.sort_key) if deliveries else None
             if latest_delivery and latest_delivery.get("adapter") == "human":
                 continue                                          # the owner's own answer (REJECT/MORE_LIKE) failed it
             key = f"stall:{at}"
-            state = escalation_mod._load(self.layout, task.id)
             last_note = str((stop or {}).get("note") or "")
             run_dir = next((a.run_dir for a in reversed(task.attempts) if a.run_dir), None)
             report = worker_report(Result(status=task.status.value), run_dir,

@@ -16,6 +16,7 @@ import yaml
 
 from supervisor import commands, inbox as inbox_mod, plans as plans_mod, tasks as tasks_mod
 from supervisor.cli import app
+from supervisor.loop import Supervisor
 from tests.conftest import make_task
 
 DIGEST = "a" * 64
@@ -39,7 +40,7 @@ def _owner_class_plan(layout):
                                                          "owned_paths": ["x"]}},
                          {"op": "resume", "task": "T1", "as": "ready"}]}
     plans_mod.propose(layout, doc, by="senior_pm", proposer_role="senior_pm")
-    plans_mod.resume_plans(layout)
+    plans_mod.resume_plans(Supervisor(layout, sleep_s=0))
     p = plans_mod.load_plan(layout, doc["id"])
     assert p["status"] == "awaiting_approval" and p["owner_item"]
     return doc["id"], inbox_mod.load(layout, p["owner_item"])

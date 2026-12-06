@@ -105,12 +105,8 @@ def _test_roots_note(layout: Layout, task: Task) -> str:
                       "by its absolute path."
                       "\n\nCommit inside one of the roots above with one plain command of the form "
                       "`git -C <root> commit -F <message file>`; a bare `git commit` is refused outright, and "
-                      "a commit aimed at this project's own checkout is refused in each of the spellings the "
-                      "deny rules name -- the exact path, that path with a wildcard suffix, a `-C` path "
-                      "beginning with a dot, both `--git-dir` forms, and a `-c`, `--no-pager` or `--work-tree` "
-                      "spelling and the lower-case drive and `/<drive>/` spellings of the path -- and a "
-                      "spelling no prefix rule can enumerate, such as a relative subdirectory name or a "
-                      "traversal from an allowed root, is not claimed to be refused.")
+                      "a commit aimed at this project's own checkout is refused as a guard against an "
+                      "accidental commit there, not a claim that every spelling of that path is caught.")
         return note
     return (f"\n\nVerification re-runs each command from `{layout.root}` with the supervisor's own interpreter. "
             f"{pinned}")
@@ -176,7 +172,7 @@ def with_guidance(task: Task, prompt: str) -> str:
     return prompt if not block or GUIDANCE_HEADING in prompt else prompt + block
 
 
-NON_DELIVERY_KINDS = ("review", "diagnosis", "conversation")     # packets that never carry delivery guidance
+NON_DELIVERY_KINDS = ("review", "diagnosis", "conversation", "plan_review")  # packets that never carry delivery guidance
 
 
 def worker_prompt(task: Task, job: dict, prompt: str) -> str:

@@ -608,6 +608,23 @@ ALLOWED_INBOX_ISSUE_IDS = {"H-001", "H-002", "I-001", "I-002", "H-999", "H-777",
 # (`D-001-project-setup.md`, named that way in the setup skill and the interview doc for any project adopting
 # the framework) -- never a citation of this repository's own D-001.
 ALLOWED_DECISION_IDS = {"D-001", "D-900", "D-901"}
+# Three algorithm names and a paper size fit `FINDING_ID`'s two-letter-hyphen-digits and single-letter-digit-
+# hyphen-digits shapes by accident -- this repository's own ordinary vocabulary, never a citation. Freed by the
+# literal, not by widening either shape: the shape still holds every other member of its own family (the nine
+# invented controls `tests/test_commit_message_check.py` holds for exactly this reason).
+ALLOWED_FINDING_ID_LITERALS = {"HS-256", "RS-256", "ES-256", "A4-10"}
+# A pull-request reference: any digit run after `PR-` is this repository's own ordinary vocabulary regardless of
+# its value, so the next pull request is never caught by surprise. A prefix check, not a widened shape -- `PR-`
+# is excluded from `FINDING_ID`'s two-letter family the same way `RF-`/`OT-` already are, just checked here
+# instead of inside the pattern, since it is this project-commissioning repository's own release process that
+# writes "PR-<n>", not a shape every two-letter prefix shares.
+FINDING_ID_SAFE_PREFIXES = ("PR-",)
+
+
+def _is_allowed_finding_id(token: str) -> bool:
+    return token in ALLOWED_FINDING_ID_LITERALS or token.startswith(FINDING_ID_SAFE_PREFIXES)
+
+
 # `docs/plan/` documents a *new* project creates for itself, or a test's own invented artifact path: the
 # documented plan path (the setup skill, the interview doc and the template all name it) and one fixture's
 # stand-in document name, written and read inside that test alone.
@@ -878,6 +895,13 @@ FINDING_ID_IN_FILENAME = re.compile(
 TASK_ID_IN_FILENAME = re.compile(r"\bT\d{1,2}-\d{1,3}\b")
 DECISION_ID_IN_FILENAME = re.compile(r"\bD-\d{3,}\b")
 INBOX_ISSUE_ID_IN_FILENAME = re.compile(r"\bH-\d{3,}\b|\bOT-\d{3,}\b|\bI-\d{3,}\b")
+# A Python version marker and a processor architecture, read back through the same underscore-to-hyphen
+# translation as a real id, fit `FINDING_ID_IN_FILENAME`'s letter-digit-hyphen-digit shape by accident -- not an
+# id at all, so freed here by the literal rather than by widening the shape every other filename of that shape
+# is still held by. Built by concatenation, like the content-shape samples elsewhere in this file, so the
+# content-scanning `FINDING_ID` shape below does not also read this literal, uppercased exceptions list as a
+# citation in its own right.
+ALLOWED_FINDING_ID_FILENAME_LITERALS = {"PY" + "3-11", "X86" + "-64"}
 
 TEMPLATE_SAMPLES_REL = "supervisor/template/agents/schemas/"
 
@@ -906,6 +930,8 @@ def _scan_filenames(hits: list) -> None:
                 if rx is DECISION_ID_IN_FILENAME and token in ALLOWED_DECISION_IDS:
                     continue
                 if rx is INBOX_ISSUE_ID_IN_FILENAME and token in ALLOWED_INBOX_ISSUE_IDS:
+                    continue
+                if rx is FINDING_ID_IN_FILENAME and token in ALLOWED_FINDING_ID_FILENAME_LITERALS:
                     continue
                 _add(hits, rel, 0, token, f"{rel}: {label} in the file name, {token!r}")
 
@@ -956,6 +982,8 @@ def _scan() -> list[tuple[tuple[str, int, str], str]]:
             shipped_changelog_history = is_changelog and no >= changelog_cutoff
             if not shipped_changelog_history:
                 for m in FINDING_ID.finditer(line):
+                    if _is_allowed_finding_id(m.group(0)):
+                        continue
                     _add(hits, rel, no, m.group(0), f"{rel}:{no}: review-finding id {m.group(0)!r}: {line.strip()!r}")
                 for m in BARE_FINDING_CODE.finditer(line):
                     if (rel, no, m.group(0)) in PACKAGE_AREA_FINDING_CODE_EXCEPTIONS:
@@ -1077,8 +1105,8 @@ def test_the_framework_repository_cites_no_other_project_history():
 # already uses for its own sample ids.
 TWENTY_TWO_SAMPLES = [
     ("hyphen finding, two letters", "closes a gap in the pipeline (" + "VX" + "-06)", True),
-    ("hyphen finding, FL family", "ZQ" + "-05" + "'s second hole: a flaky retry", True),
-    ("hyphen finding, PI family", "the ledger (" + "QK" + "-06) is held equal", True),
+    ("hyphen finding, two letters B", "ZQ" + "-05" + "'s second hole: a flaky retry", True),
+    ("hyphen finding, two letters C", "the ledger (" + "QK" + "-06) is held equal", True),
     ("round-number finding", "the queue drains strictly in order (" + "Q3" + "-2)", True),
     ("round-number finding F", "the pin (" + "S9" + "-4) is recorded", True),
     ("two-digit round finding", "must mean not checked (" + "V26" + "-01)", True),
@@ -1089,7 +1117,7 @@ TWENTY_TWO_SAMPLES = [
     ("task id one digit", "see " + "T21" + "-4 for the contract", True),
     ("inbox id above 099", "answered in " + "H-13" + "5", True),
     ("decision id above 099", "decided in " + "D-13" + "1", True),
-    ("doc name, no suffix", "listed in " + "AFTER" + "_PHASE9 sec" + "tion 5", True),
+    ("doc name, no suffix", "listed in " + "ORBIT" + "_STAGE4 sec" + "tion 5", True),
     ("doc name, no suffix 2", "per the " + "LEDGER" + "_NOTES document", True),
     ("workstation path", "cloned to " + r"E:\Work\Framework", True),
     ("personal e-mail", "ask " + "jordan@coldmail.test", True),
@@ -1112,6 +1140,8 @@ def _is_held(text: str) -> bool:
             if rx is DECISION_ID and m.group(0) in ALLOWED_DECISION_IDS:
                 continue
             if rx is INBOX_ISSUE_ID and m.group(0) in ALLOWED_INBOX_ISSUE_IDS:
+                continue
+            if rx is FINDING_ID and _is_allowed_finding_id(m.group(0)):
                 continue
             return True
     for m in DOC_NAME_BARE.finditer(text):
@@ -1262,6 +1292,30 @@ def test_a_version_token_in_a_file_name_is_not_mistaken_for_a_finding_id(monkeyp
     for rel, expected_token in still_held.items():
         assert rel in held_rels, rel
         assert expected_token in tokens, expected_token
+
+
+def test_a_python_version_marker_and_an_architecture_in_a_file_name_pass(monkeypatch, tmp_path):
+    """Two filename rows a required check once refused by accident: a Python version marker (`py3_11`) and a
+    processor architecture (`x86_64`) are not ids, but the underscore each one carries reads back as a hyphen
+    the same way a real id's would,
+    landing on `FINDING_ID_IN_FILENAME`'s letter-digit-hyphen-digit shape by accident. Freed by the literal in
+    the file-name rule itself, with the shape left to hold every other filename of its own pattern -- proven
+    against the real scan the same way the honest-version-token regression above is."""
+    import tests.test_project_references as guard
+    fake_changelog = tmp_path / "CHANGELOG.md"
+    fake_changelog.write_text(f"# Changelog\n\n## {CHANGELOG_CUTOFF_VERSION} — 2026-11-29\n",
+                              encoding="utf-8")
+    freed = {
+        "tools/zz_py3_11_shim.py",
+        "tools/zz_x86_64_build.py",
+    }
+    monkeypatch.setattr(guard, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(guard, "CHANGELOG", fake_changelog.resolve())
+    monkeypatch.setattr(guard, "_repo_files", lambda: [fake_changelog])
+    monkeypatch.setattr(guard, "_tracked_paths", lambda: {"CHANGELOG.md"} | freed)
+    hits = guard._scan()
+    held_rels = {key[0] for key, _ in hits}
+    assert held_rels.isdisjoint(freed), held_rels & freed
 
 
 def test_gate_names_are_the_table_this_repository_really_defines():

@@ -3,6 +3,7 @@ an in-process fake lane, a loop driver, a Control Center test client and the imp
 this suite's own fixtures, which now use them too."""
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import yaml
 from supervisor import plugins, jobs, tasks, testing
 from supervisor.plugin import InboxError, job_spec, submit_command
 from supervisor.models.task import TaskStatus
+from tests.test_exception_route_and_checkpoints import fake_claude  # noqa: F401  (fixture)
 
 EXT = '''
 from supervisor.plugin import Check
@@ -59,7 +61,13 @@ def test_a_fake_lane_completes_a_task_through_the_loop(tmp_path):
     assert "fake_done" not in REGISTRY                         # the lane is gone after the block
 
 
+@pytest.mark.usefixtures("fake_claude")
 def test_a_fake_lane_can_defer_and_fail(tmp_path):
+    """2.13.0: a classified deterministic failure is routed the moment it happens, not held for the stall grace,
+    so "F"'s own three iterations now reach the exception route's diagnosis dispatch within this call, not only
+    the grace period a slower release left untested here - `fake_claude` keeps that off the real model client
+    the suite refuses to launch, exactly as every other test that reaches a diagnosis already does."""
+    os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
     lay = testing.project(tmp_path / "p")
     with testing.lane(testing.FakeLane("fake_defer", defer=2)) as fake:
         testing.make_task(lay, "D", job={"adapter": "fake_defer"}, artifacts=["d.txt"])

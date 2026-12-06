@@ -172,7 +172,8 @@ def test_an_architect_may_not_escalate_to_the_architect_again(layout, fake_claud
 
 def test_diagnosis_budget_sends_the_third_requeue_to_the_owner(layout, fake_claude):
     make_task(layout, "T")
-    tasks.set_status(layout, "T", "BLOCKED")
+    # actor="loop" matches the loop's own write (loop.py:387,1648), not the owner's unforced BLOCKED
+    tasks.set_status(layout, "T", "BLOCKED", actor="loop")
     sup = Supervisor(layout, sleep_s=0)
     for n in range(1, 4):
         rec = jobs.write(layout, {"attempt_id": f"T.a{n}", "task_id": "T", "adapter": "claude_cli", "phase": "RUNNING",
@@ -180,7 +181,8 @@ def test_diagnosis_budget_sends_the_third_requeue_to_the_owner(layout, fake_clau
                                   "diag_signature": f"s{n}", "diag_issue": None})
         out = diagnosis.ingest(sup, rec, Result(status="COMPLETE", raw={"kind": "diagnosis", "action": "requeue", "summary": "again",
                                                                           "guidance": "try harder"}))
-        tasks.set_status(layout, "T", "BLOCKED") if n < 3 else None
+        # actor="loop" matches the loop's own write (loop.py:387,1648), not the owner's unforced BLOCKED
+        tasks.set_status(layout, "T", "BLOCKED", actor="loop") if n < 3 else None
         if n <= diagnosis.DIAGNOSIS_BUDGET:
             assert out["action"] == "requeue"
         else:
