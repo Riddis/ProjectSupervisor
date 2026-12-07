@@ -3,7 +3,7 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
-## 2.13.0 — 2026-12-05
+## 2.13.0 — 2026-12-06
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
 is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
@@ -18,16 +18,22 @@ nothing extra.
   recorded approval at apply time stops and reopens the owner's item instead of applying silently. A capacity
   deferral, a hard time limit, an incomplete handoff and a login reroute each now carry the same approval
   forward to its own successor rather than falling through to an ordinary write attempt on the subject task; a
-  closed job that never recorded a verdict is noticed by the stall sweep rather than read as still open. The
-  owner is told afterward by three records they can read — the plan document, one log event, and a note on the
-  subject task naming the plan, the approving role and what it created — never by an item they must answer.
+  closed job that never recorded a verdict is noticed by the plan sweep, which runs every loop turn, and that
+  sweep opens an owner item for it rather than reading the plan as still open. The owner is told afterward by
+  three records they can read — the plan document, one log event, and a note on the subject task naming the
+  plan, the approving role and what it created — never by an item they must answer. A project whose
+  `config/routing.yaml` already carries a `plan.approver` line has had this route live since this release, the
+  template's own default list included: nothing about that project's own configuration changed for that to be
+  true.
 
-- **Fixed: an owner's BLOCKED against a task with an open job did not durably hold, and a deterministic job's
-  own first failure waited out a long stall grace instead of being routed at once.** Forcing BLOCKED on a task
-  whose job was still running looked like it worked, then silently stopped the moment that job finished and the
-  task kept going; an ordinary, unforced BLOCKED on a running task never held at all. Both forms now hold: the
-  task stays exactly where the owner put it, held, until they release it themselves, whether or not the command
-  carried a force flag. Separately, a deterministic job that fails outright, or one whose failure already
+- **Fixed: a BLOCKED set by any actor but the loop's own automatic writers, against a task with an open job,
+  did not durably hold, and a deterministic job's own first failure waited out a long stall grace instead of
+  being routed at once.** Forcing BLOCKED on a task whose job was still running looked like it worked, then
+  silently stopped the moment that job finished and the task kept going; an ordinary, unforced BLOCKED on a
+  running task never held at all either, whichever actor set it — the command line's own default actor
+  qualifies the same as a named one. Both forms now hold: the task stays exactly where it was put, held, until
+  released by an actor outside the loop's own automatic writers, whether or not the command carried a force
+  flag. Separately, a deterministic job that fails outright, or one whose failure already
   carries a classified outcome, is now retried or diagnosed within the same turn instead of sitting failed for
   up to ten minutes with nothing visibly happening. That same-turn routing made a retry's own failure land
   inside the same wall-clock second as the failure that caused it a common case rather than a rare one, and a
@@ -44,15 +50,18 @@ nothing extra.
 - **Fixed: the commit-permission rule's wildcard deny for this project's own checkout had no path-separator
   boundary, so a repository whose path merely began with this project's own could never receive a commit
   either.** A session dispatched to a task naming an external root among its own declared test roots may now
-  commit there with the plain `git -C <root> commit -F <message file>` form even when that root's own path
-  happens to begin with this project's; a commit aimed at this project's own checkout is still refused, now
-  described as a guard against an accidental commit there rather than a claim that every spelling of that path
-  is caught. No spelling was added to or dropped from the deny list, and no configuration key was added.
+  commit there with any `git -C <root> commit ...` invocation, not only the `-F <message file>` form, even when
+  that root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
+  still refused, now described as a guard against an accidental commit there rather than a claim that every
+  spelling of that path is caught. No spelling was added to or dropped from the deny list by this release;
+  separately, two of that list's spellings — the lower-case-drive and `/<drive>/` forms — are still only
+  generated for a path that begins with a drive letter, so a path that never had one carries two fewer deny
+  spellings than one that does, same as before this release. No configuration key was added.
 
 - **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
   pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
   review-finding id.** Three algorithm names and one paper size are now freed by a named literal, and a
-  pull-request reference by a safe prefix with any digits after it; two file names carrying a toolchain tag are
+  pull-request reference by a safe prefix that frees whatever follows it, not only digits; two file names carrying a toolchain tag are
   freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
   other member of the same shape family still refuses exactly as before. A split document name, a
   commit-message test's own pointer into this repository's history, and two shorthand comments in the task
@@ -68,14 +77,15 @@ nothing extra.
 
 ## 2.12.1 — 2026-12-03
 
-- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a repository
-  whose path merely began with this project's own -- a release worktree named after the project it releases,
-  sitting beside it -- could never receive a commit either, because a wildcard deny rule matched it and a deny
-  beats the task's own allow.** A session dispatched to a task naming an external root among its own declared
-  test roots may now commit there with any `git -C <root> commit ...` invocation, not only `-F <message file>`,
-  whether or not that root's own path happens to begin with this project's; a commit aimed at this project's own
-  checkout is refused as a guard against an accidental commit there, not a claim that every spelling of that path
-  is caught. No spelling was added or dropped from the deny list, and no configuration key added.
+- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a disguised
+  spelling of this project's own checkout could still receive one.** A session dispatched to a task naming an
+  external root among its own declared test roots may now commit there with exactly `git -C <root> commit -F
+  <message file>`; a commit aimed at this project's own checkout is refused in each of the spellings the deny
+  rules name -- the exact path, that path with a wildcard suffix, a `-C` path beginning with a dot, both
+  `--git-dir` forms, and a `-c`, `--no-pager` or `--work-tree` spelling and the lower-case drive and
+  `/<drive>/` spellings of the path -- and a spelling no prefix rule can enumerate, such as a relative
+  subdirectory name or a traversal from an allowed root, is not claimed to be refused. No configuration key
+  added.
 
 - **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
   interpreter could not be run by its absolute path, and a later review round never got its own instruction.**
