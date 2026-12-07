@@ -61,8 +61,8 @@ nothing extra.
 - **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
   pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
   review-finding id.** Three algorithm names and one paper size are now freed by a named literal, and a
-  pull-request reference by a safe prefix that frees whatever follows it, not only digits; two file names carrying a toolchain tag are
-  freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
+  pull-request reference by a safe prefix that frees whatever follows it, not only digits; two file names
+  carrying a toolchain tag are freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
   other member of the same shape family still refuses exactly as before. A split document name, a
   commit-message test's own pointer into this repository's history, and two shorthand comments in the task
   module are each restated as invented, neutral examples that still illustrate the same shape.
