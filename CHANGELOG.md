@@ -54,9 +54,10 @@ nothing extra.
   that root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
   still refused, now described as a guard against an accidental commit there rather than a claim that every
   spelling of that path is caught. No spelling was added to or dropped from the deny list by this release;
-  separately, two of that list's spellings — the lower-case-drive and `/<drive>/` forms — are still only
-  generated for a path that begins with a drive letter, so a path that never had one carries two fewer deny
-  spellings than one that does, same as before this release. No configuration key was added.
+  separately, of its two extra spellings, only the `/<drive>/` form needs a drive letter to be generated at
+  all — the lower-cased form is built for every path and is kept only when lower-casing it changes something,
+  so a driveless path carries two fewer deny spellings only when it is already all lower-case, one fewer
+  otherwise, same as before this release. No configuration key was added.
 
 - **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
   pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
