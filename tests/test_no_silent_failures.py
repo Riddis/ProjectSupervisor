@@ -151,8 +151,8 @@ def test_idle_alert_stays_quiet_while_work_is_eligible(layout):
 
 def test_a_failed_deterministic_run_is_classified_and_retried_at_once(layout):
     """A deterministic lane's own FAILED result is classified the moment it happens and the sweep inside the
-    very same turn already acts on it - no future `now`, no separate sweep call, the way an unclassified silent
-    stall still needs (`test_sweep_waits_for_the_grace_period`, untouched by this fix)."""
+    very same turn already acts on it - no future `now`, no separate sweep call, unlike an unclassified silent
+    stall, which still needs the grace period (`test_sweep_waits_for_the_grace_period`)."""
     job_task(layout, "T", "report_failed")
     sup = Supervisor(layout, sleep_s=0)
     sup.once()

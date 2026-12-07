@@ -37,13 +37,12 @@ EXIT_RELOAD = 3
 MAX_INGEST_ERRORS = 3    # a record whose own ingest() call raises the same exception this many times is failed
                          # outright (see Supervisor._ingest_failed) rather than replayed forever
 
-# The release that made every dispatch write a `record_digests` block on the job's own record (even empty, when
-# nothing was owed). The job record form at this head carries no framework-version field, so a record with no
-# block at all cannot be told apart, by its shape, from one a bypass stripped on purpose — a calendar cutoff
-# tried that once (refused once, for a delivery an upgrade's own clock happened to land on the wrong side of)
-# and is gone: absence of the block is read exactly as it always was, no date involved and no migration owed.
-# What a bypass cannot also forge is a digest already taken: a record the block DOES name, found missing or
-# changed, is refused regardless of when the job was dispatched (`_record_digest_problem`, `record_digest_mismatches`).
+# Every dispatch writes a `record_digests` block on the job's own record, even empty, when nothing was owed.
+# The job record form carries no framework-version field, so a record with no block at all cannot be told
+# apart, by its shape, from one a bypass stripped on purpose: absence of the block is read the same way either
+# way, with no date involved and no migration owed. What a bypass cannot also forge is a digest already taken:
+# a record the block DOES name, found missing or changed, is refused whenever the digest is present
+# (`_record_digest_problem`, `record_digest_mismatches`).
 
 GIT_UNAVAILABLE = object()      # `_git_blob_at_head_now`'s sentinel: git itself could not be asked (an OSError, a
                                 # SubprocessError, the timeout), distinct from the ordinary `None` that means git ran
@@ -951,12 +950,11 @@ class Supervisor:
         fold into a refusal before `verify_mod.verify` ever reads the (possibly forged) record itself.
 
         A missing block is never refused by itself: a job kind that never wrote any of the three (review,
-        diagnosis, a pre-attempt-model record) never owed one, and a job dispatched before this release wrote
-        none either — the two read alike, with no date in it, because the job record form at this head carries
-        no framework-version field to tell them apart, and a calendar cutoff that tried to stand in for one
-        refused a delivery its own clock landed on the wrong side of. What a bypass cannot also forge is a
-        digest already taken: a record the block DOES name, found missing or changed since dispatch, is
-        refused regardless of when the job was dispatched."""
+        diagnosis, a pre-attempt-model record) never owes one, and a record with no block at all cannot be told
+        apart, by its shape, from one a bypass stripped on purpose — the job record form carries no
+        framework-version field to tell them apart. What a bypass cannot also forge is a digest already taken:
+        a record the block DOES name, found missing or changed since dispatch, is compared whenever it is
+        present and refused on any mismatch."""
         run_dir = (rec.get("spec") or {}).get("run_dir")
         digests = rec.get("record_digests")
         if digests is None:

@@ -3,10 +3,9 @@ authority_before.json, conditions.json, all beside each other in the attempt's o
 attempt itself can write them. A digest of each, taken the moment it is written and carried on the job's own
 record under state/ (never beside the files themselves), is what lets verification refuse a delivery whose own
 record no longer reads as it did at dispatch - deleted, or rewritten - instead of silently falling back or
-trusting a forged manifest. A job record with no digest block at all is read exactly as before this release, with
-no migration owed and no date involved: a calendar cutoff stood in for the framework-version field this job
-record form does not carry, refused a delivery its own clock landed on the wrong side of, and is gone - absence
-of the block is never, by itself, a reason to refuse."""
+trusting a forged manifest. A job record with no digest block at all is read the same way regardless of when the
+job was dispatched, with no migration owed and no date involved: the job record form carries no
+framework-version field to stand in for one - absence of the block is never, by itself, a reason to refuse."""
 from __future__ import annotations
 
 import json
@@ -169,10 +168,9 @@ def test_a_record_with_no_digest_block_from_before_the_release_falls_back_with_a
 
 
 def test_a_record_with_no_digest_block_is_accepted_whatever_its_own_dispatch_date(layout):
-    """The one case a calendar cutoff once got wrong: a delivery an upgrade's own clock happened to land on
-    the wrong side of, refused for a date rather than for anything the record itself showed. A missing
-    `record_digests` block is read the same way regardless of when the job was dispatched - here, a date
-    later than every other fixture in this file uses, well after any release this corpus names."""
+    """A missing `record_digests` block is read the same way regardless of when the job was dispatched, never
+    refused for a date rather than for anything the record itself shows - here, a date later than every other
+    fixture in this file uses."""
     task = _owned_task(layout)
     run_dir = layout.runs / task.id / "T.a1"
     run_dir.mkdir(parents=True)

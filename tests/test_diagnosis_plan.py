@@ -228,8 +228,8 @@ def test_route_plan_to_owner_is_idempotent_like_plans_own_owner_routes(layout):
 
 def test_cause_vocabulary_is_unchanged():
     """The correction turn reuses `cause: continuation`; no new `cause` value is added anywhere
-    in the tree beyond this release's own `plan_review`, the one its own approval-session dispatch adds. Pinned
-    against every literal `cause=` this release's own source carries."""
+    in the tree beyond `plan_review`, the one the approval-session dispatch adds. Pinned
+    against every literal `cause=` the source carries."""
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "supervisor"

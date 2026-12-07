@@ -326,9 +326,9 @@ def test_a_stale_reply_with_no_json_does_not_discard_an_earlier_complete_result(
 
 
 def test_a_lone_result_with_no_json_still_fails_after_a_fruitless_followup(layout):
-    """The one-result-event case the fix must not touch: nothing earlier to fall back to, so the session still
+    """The one-result-event case: nothing earlier to fall back to, so the session still
     gets its one follow-up, and a follow-up that also comes back with no JSON (the `stale` fake mode: a reply to
-    a stale notification both times) still fails with the same message as before this fix."""
+    a stale notification both times) fails with the same message either way."""
     ctask(layout, mode="stale")
     run_until_done(layout, "C")
     run_dir = layout.runs / "C" / "C.a1.s1"

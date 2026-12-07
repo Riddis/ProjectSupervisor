@@ -210,9 +210,9 @@ def test_a_throwing_adapter_fails_its_attempt_and_the_loop_goes_on(layout, stage
     task = tasks.load(layout, "X")
     assert task.status == TaskStatus.FAILED
     assert f"{stage} exploded" in (task.delivery.verification.detail or "")
-    # this release routes the classified failure at once: the one retry (X.a2) is already dispatched and has
+    # the classified failure is routed at once: the one retry (X.a2) is already dispatched and has
     # itself failed the same way, and that repeat (normalize() strips the digits a timestamp differs by) takes
-    # the exception route at once instead of waiting out the old grace period - one manager diagnosis (X.a2.d1),
+    # the exception route at once rather than waiting for the stall grace - one manager diagnosis (X.a2.d1),
     # never a second blind retry
     assert sorted(r["attempt_id"] for r in jobs.for_task(layout, "X")) == ["X.a1.s1", "X.a2.d1", "X.a2.s1"]
     # the dispatch above is already done after the three ticks; only its ingestion may still be in flight on a

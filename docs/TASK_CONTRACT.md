@@ -246,7 +246,7 @@ resolved once, at dispatch, beside the attempt's own baseline manifest; both the
 job judge the delivery, and what its declared commands were permitted to overwrite, from that stored record, never
 from the live `config/routing.yaml` — so a delivery that widens its own allow-list after dispatch is judged by what
 it was promised, not by what the configuration later becomes. A conditions record never written for this attempt —
-dispatched before this release, or unreadable — falls back to the live configuration and says so in the outcome's
+never produced for this job's kind, or unreadable — falls back to the live configuration and says so in the outcome's
 own detail rather than passing silently. One of the three dispatch-time records that WAS written and is later found
 missing or changed before verification reads it refuses the delivery instead, naming which record and what is wrong
 with it; the digest each one gets the moment it is written, carried on the job's own record rather than beside the
