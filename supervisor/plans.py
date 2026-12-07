@@ -1700,8 +1700,11 @@ def revise(layout: Layout, plan_id: str, doc: dict, by: str) -> dict:
         # corrected) answers for the OLD operations, never these — cleared here so a corrected plan that
         # reaches `awaiting_approval` is routed by `resume_plans`'s own fresh-plan branch (a new class, a new
         # approval session if it is class B) rather than read by `_plan_review_job_live` as a parked approval
-        # with nothing left to continue it.
+        # with nothing left to continue it. Its `approval` digest answers for those same old operations and is
+        # cleared beside it — left in place, `rebind_plan_review_job`'s fresh dispatch would read it as already
+        # stamped and never bind the corrected operations at all, so the plan carried a stranger's approval.
         d.pop("plan_review", None)
+        d.pop("approval", None)
         if refusals:
             d["refusals"] = refusals
         else:
@@ -2447,13 +2450,17 @@ def rebind_plan_review_job(layout: Layout, plan_id: str, subject_id: str, pre_re
     no `approval` yet and stamps one — the digest and class `_open_owner_choice` would have stamped for the
     owner's own route, over the operations and `expected_rev` exactly as they stand at that moment, before the
     approver has read a word of them. A later call (a continuation or a reroute of the same session) finds that
-    stamp already there and leaves its digest alone, except for folding in the one mutation this call itself may
-    just have caused — the CAS absorption two lines above, the same rev bump `_append_done` already folds into
-    an approval mid-apply rather than letting it register as drift nobody asked about. Anything else that moved
-    the operations in between is still caught, unabsorbed, the next time this plan's own digest is compared."""
+    stamp already there and folds in only the one mutation this call itself may just have caused — the CAS
+    absorption two lines above — and only once it has proved that mutation is ALL that moved: the stored digest
+    must still match the operations as they stand now hashed against the expected_rev as it stood before this
+    call touched it, the same proof `_append_done` already demands before it folds a rev bump into an approval
+    mid-apply. A mismatch there means something besides the subject's rev moved since the last stamp, and the
+    digest is left exactly as it was — unabsorbed, so the next comparison (RF-35, when the verdict is read) still
+    catches it."""
     def fn(d):
         d["plan_review"] = {"job": new_job, "role": role}
         expected = dict(d.get("expected_rev") or {})
+        old_expected = dict(expected)
         moved = False
         if subject_id in expected and (pre_rev is None or expected.get(subject_id) == pre_rev):
             try:
@@ -2466,7 +2473,7 @@ def rebind_plan_review_job(layout: Layout, plan_id: str, subject_id: str, pre_re
         d["expected_rev"] = expected
         approval = d.get("approval")
         if approval and approval.get("operations_digest"):
-            if moved:
+            if moved and approval["operations_digest"] == operations_digest(d.get("operations") or [], old_expected):
                 approval["operations_digest"] = operations_digest(d.get("operations") or [], expected)
         elif not approval:
             cls = authority(d, tasks_mod.load_all(layout), layout)
