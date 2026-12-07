@@ -176,8 +176,9 @@ the plan and both refusal lists, as one inbox item offering `cancel_task`/`hold`
 reaches the owner here is refused whole either way. Whether a validated plan applies on its own or first needs one
 approval session follows its authority class (`routing.yaml`'s `plan.authority`/`plan.approver`): touching
 routing, authority or an existing task's own lane always reaches the owner, and creating a task is class A
-(applies on the spot) or class B (one approval session — the owner's own `apply_plan` choice today, until a
-`plan_review` dispatch to one other configured role exists) by its own lane's metering. A defer whose plan the
+(applies on the spot) or class B (one approval session against the role `plan.approver` resolves to, which
+approves, revises or raises the plan to the owner by its own verdict — the owner's own `apply_plan` choice only
+when no configured role is available) by its own lane's metering. A defer whose plan the
 supervisor refuses twice, or whose correction could never be dispatched, opens one owner decision item that says
 why instead of parking the task silently: prose in `blocked_on` alone is never acted on. Capacity limits never
 spend an attempt: the job is DEFERRED and continued (max 3 continuations) from its `HANDOFF.md`.
