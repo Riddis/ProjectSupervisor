@@ -76,7 +76,7 @@ holds this same table in code; a test holds the two equal.
 |---|---|
 | RF-01 | an operation's own `op` name, or a plan's `plan_schema`, is outside the closed vocabulary this release knows |
 | RF-02 | a plan, an operation or one of its fields does not match the document shape this step declares (the wrong type, a missing key, or a key the shape forbids) |
-| RF-03 | a field's own value carries a shell metacharacter, a control character, or a path separator outside a parameter declared as a path, or an operation not allowed to author executable content tries to |
+| RF-03 | a field's own value carries a shell metacharacter, a line break, a carriage return or a NUL character, or a path separator outside a parameter declared as a path, or an operation not allowed to author executable content tries to. Six prose fields of a created or patched task — `title`, `objective`, `acceptance`, `review_note` and every entry of `actions` and `tests` — are screened for the NUL character only |
 | RF-04 | `set_job`'s own operation document does not match its closed shape (exactly `op`, `task`, `template`, `params`, nothing else) |
 | RF-05 | `set_job` names a template id that is not declared in `config/job_templates.yaml` |
 | RF-06 | a templated parameter's value fails its slot's own declared type, range, pattern or allowed-values check |
@@ -108,7 +108,7 @@ holds this same table in code; a test holds the two equal.
 | RF-32 | an `agent.extend` command's result would push a job's total runtime past the lane's resolved ceiling |
 | RF-33 | a task and its job's template both declare `needs.resource`, and the two disagree |
 | RF-34 | two `create_task` operations in the same plan name the same task id |
-| RF-35 | a plan's current operations no longer match the digest recorded when the owner's approval was sought for it |
+| RF-35 | a plan's current operations no longer match the digest recorded when its approval was sought: the owner's, or the approval session's at its dispatch (the refusal's own text names the owner in both cases) |
 
 ### Typed choices (inbox)
 
@@ -177,8 +177,16 @@ reaches the owner here is refused whole either way. Whether a validated plan app
 approval session follows its authority class (`routing.yaml`'s `plan.authority`/`plan.approver`): touching
 routing, authority or an existing task's own lane always reaches the owner, and creating a task is class A
 (applies on the spot) or class B (one approval session against the role `plan.approver` resolves to, which
-approves, revises or raises the plan to the owner by its own verdict — the owner's own `apply_plan` choice only
-when no configured role is available) by its own lane's metering. A defer whose plan the
+approves the plan, sends it back or raises it to the owner by its own verdict) by its own lane's metering. A
+plan the approver sends back gets the same one correction from the diagnosis job that proposed it, with what
+that verdict found as its refusal list, and the corrected plan returns to the approver; a plan that already
+spent its correction on the validator's refusal, or is sent back a second time, reaches the owner as above. An
+approval is bound to the operations as they stood when the approval session was dispatched: a plan changed
+since is refused (RF-35) and not applied, and a plan refused at that point gets no correction and no owner
+item — the stall sweep picks its subject up after `escalation.stall_grace_s`. The owner's own `apply_plan`
+choice is reached instead of the approval session when no configured role is available, no adapter is
+registered for it, its session ends without a usable decision, or no job is live behind the plan's approval
+record. A defer whose plan the
 supervisor refuses twice, or whose correction could never be dispatched, opens one owner decision item that says
 why instead of parking the task silently: prose in `blocked_on` alone is never acted on. Capacity limits never
 spend an attempt: the job is DEFERRED and continued (max 3 continuations) from its `HANDOFF.md`.
