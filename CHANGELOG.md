@@ -18,6 +18,37 @@ ordinary update and runs nothing extra.
   taken: a record the block does name, found missing or changed since dispatch, is still compared and
   refused on any mismatch whenever it is present.
 
+- **Fixed: the plan checker's refusal scan stopped at its first finding, so a plan with more than one
+  defect was refused with only one of them named.** The checker now names every refusal it can find in
+  a single pass over a plan's operations instead of stopping at the first.
+
+- **Fixed: a plan's prose fields were refused for a shell metacharacter the field never runs as a
+  command.** The shell-metacharacter scan no longer reaches a plan's prose fields; the fields the scan
+  already kept are screened exactly as before, so this refuses less than before without widening what
+  still refuses anywhere else.
+
+- **Fixed: a fenced result block that failed to parse was reported only as a count of zero results
+  found, with nothing saying why.** A fenced block that is found but fails to parse is now reported
+  with the parser's own error message instead of a bare zero count.
+
+- **Changed: a revising verdict from the configured approver left the plan refused with nothing acting
+  on it next.** A revising verdict now dispatches a correction to the role that proposed the plan,
+  the same one-correction turn a checker's own refusal already gets, instead of leaving the plan
+  refused with the subject free to leave that state by itself.
+
+- **Fixed: an approving verdict from the configured approver did not bind to the exact operations the
+  approver was shown.** An approving verdict now binds to the operations and store state the approver
+  reviewed, so an operation changed after that verdict is refused when the plan is later applied.
+
+- **Fixed: the project-information guard's pull-request prefix exception let a prefix followed by
+  digits and a trailing letter pass as safe.** The exception is narrowed to a digit run only, so a
+  prefix followed by digits and one further letter is refused again.
+
+  The previous section's statements that a revising verdict leaves the plan refused with the subject
+  free to leave that state by itself, and that the safe prefix frees whatever follows it rather than a
+  digit run, no longer describe the current behaviour: a revising verdict now dispatches a correction
+  to the role that proposed the plan, and the prefix frees a digit run only.
+
 ## 2.13.0 — 2026-12-06
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
