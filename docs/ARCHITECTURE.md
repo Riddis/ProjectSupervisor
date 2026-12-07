@@ -118,12 +118,19 @@ are different outcomes, and routing/authority only ever gets the second.
 
 Class B is judged by a dedicated review dispatch, not routed straight to the owner: `plan.approver` names, in
 order, the role `open_plan_review`/`apply_plan_review` resolve to for a class B plan — a confined, read-only
-session that approves it outright, leaves it refused with its own findings for revision, or raises it to the
-owner when its verdict says so. Only when no name on that list resolves to an available role does a class B
-plan fall back to the owner's own `apply_plan` choice, the same one the owner class always reaches.
+session that approves it outright, sends it back with its own findings, or raises it to the owner when its
+verdict says so. An approval is bound to the plan's operations, and to the task revisions they were written
+against, as they stood when that session was dispatched: a plan changed since is refused (RF-35) and not
+applied. Four things make a class B plan fall back to the owner's own `apply_plan` choice, the same one the
+owner class always reaches, each with its reason named: no name on that list resolves to an available role, no
+adapter is registered for the resolved role, the session ends without a usable decision, or no job is live
+behind the plan's approval record.
 
-A plan the validator refuses gets exactly one corrective session of the same diagnosis job before it reaches the
-owner as a refused document with both refusal lists.
+A plan gets exactly one corrective session of the diagnosis job that proposed it, whether the validator refused
+it or the approver sent it back; a corrected plan the approver sent back returns to the approver. Refused a
+second time by either, it reaches the owner as a refused document with both refusal lists; a plan sent back
+that no diagnosis proposed stays refused. A plan the applier refuses after an approving verdict gets no
+correction and no owner item: the stall sweep picks its subject up after `escalation.stall_grace_s`.
 
 ## A resource claim
 

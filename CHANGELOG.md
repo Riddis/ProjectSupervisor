@@ -5,40 +5,58 @@ major = a change that needs `supervisor migrate` (and says so under **Migration*
 
 ## 2.13.1 — 2026-12-07
 
-**Patch: every row of this release brings the code to something 2.13.0 already claimed, and nothing
-exists that did not exist before it.** No stored document's shape moves in this release, so
-`supervisor migrate` is unchanged and this release adds no migration step: a project takes it by the
-ordinary update and runs nothing extra.
+**Patch: fixes to the plan checker, the plan-approval route and the result reader that 2.13.0
+shipped. One dispatch is new: the correction that follows an approver's revising verdict.** No stored
+document's shape moves in this release, so `supervisor migrate` is unchanged and this release adds no
+migration step: a project takes it by the ordinary update and runs nothing extra.
 
-- **Changed: absence of a digest block on a job record is read as owing nothing; this is a limit of
-  the threat model rather than a check.** No code changed for this: a session that deletes its own
-  `record_digests` block before a digest is ever taken deletes the marker with it, and the record
-  reads as one that never owed a block in the first place — refusing that would only catch a careless
-  bypass while making a limit read as closed. What a bypass cannot also forge is a digest already
-  taken: a record the block does name, found missing or changed since dispatch, is still compared and
-  refused on any mismatch whenever it is present.
+- **Stated, not changed: absence of a digest block on a job record is read as owing nothing; this is a
+  limit of the threat model rather than a check.** No code changed for this. The digests are taken at
+  dispatch and written in the block itself, so a session that deletes its own `record_digests` block
+  deletes the marker with it, and the record reads as one that never owed a block in the first place —
+  refusing that would only catch a careless bypass while making a limit read as closed. What a bypass
+  cannot also forge is a digest already taken: a record the block does name, found missing or changed
+  since dispatch, is still compared and refused on any mismatch whenever it is present.
 
-- **Fixed: the plan checker's refusal scan stopped at its first finding, so a plan with more than one
-  defect was refused with only one of them named.** The checker now names every refusal it can find in
-  a single pass over a plan's operations instead of stopping at the first.
+- **Fixed: the plan checker reported one layer of refusals per pass on a `create_task`.** An operation
+  the value scan refused was not checked further, and a forbidden or unknown field stopped the contract
+  checks behind it, so a plan with a defect in each layer needed one correction per layer and gets only
+  one. Those layers are now reported together in a single pass. Four combinations still take two
+  passes: a `patch_contract` that names an authority field and also drops an existing entry; a
+  `patch_contract` that drops an existing entry and also names an unconfigured reviewer; a
+  `create_task` whose id is already taken, whose contract checks are then not run; and a `set_job` on
+  a task outside the plan's scope that also names an unknown template. A refusal message or field path
+  built from a value the plan wrote now passes through the same redaction as the value scan's own.
 
-- **Fixed: a plan's prose fields were refused for a shell metacharacter the field never runs as a
-  command.** The shell-metacharacter scan no longer reaches a plan's prose fields; the fields the scan
-  already kept are screened exactly as before, so this refuses less than before without widening what
-  still refuses anywhere else.
+- **Fixed: six prose fields of a plan were refused for a shell metacharacter the field never runs as a
+  command.** The shell-metacharacter scan no longer reaches `title`, `objective`, `acceptance`,
+  `review_note` and the entries of `actions` and `tests` in a `create_task` or `patch_contract`
+  operation; a NUL character and a secret-shaped value are still refused there. Every other field,
+  `approval_note` among them, is screened exactly as before. A `checks` entry that is not an
+  allow-listed command is moved to `tests`, as before, and is read as prose there.
 
 - **Fixed: a fenced result block that failed to parse was reported only as a count of zero results
-  found, with nothing saying why.** A fenced block that is found but fails to parse is now reported
-  with the parser's own error message instead of a bare zero count.
+  found, with nothing saying why.** A fenced block whose text starts with a brace and fails to parse is
+  now reported with the parser's own error message. Still reported as zero found: a block whose text
+  starts with anything else, a fence that never closes around an incomplete object, a `~~~` fence, and
+  a broken object outside any fence. A brace-opened code fence in an answer that carries no result
+  block at all is reported as an unparsable result block.
 
 - **Changed: a revising verdict from the configured approver left the plan refused with nothing acting
-  on it next.** A revising verdict now dispatches a correction to the role that proposed the plan,
-  the same one-correction turn a checker's own refusal already gets, instead of leaving the plan
-  refused with the subject free to leave that state by itself.
+  on it next.** A revising verdict now dispatches a correction to the diagnosis job that proposed the
+  plan, the same one-correction turn a checker's own refusal already gets, with what that verdict found
+  as the refusal list; the corrected plan returns to the approver. A plan that already spent its
+  correction on a checker's refusal, or is sent back a second time, reaches the owner as a
+  twice-refused plan does, with `cancel_task`/`hold`; a plan that no diagnosis proposed stays refused.
+  A revised plan drops the approval recorded for its superseded operations, and the correction brief
+  prints a refusal that carries no operation index, field or rule by its code and message alone.
 
 - **Fixed: an approving verdict from the configured approver did not bind to the exact operations the
-  approver was shown.** An approving verdict now binds to the operations and store state the approver
-  reviewed, so an operation changed after that verdict is refused when the plan is later applied.
+  approver was shown.** The approval is now bound, when the approver's session is dispatched, to the
+  plan's operations and the task revisions they were written against; a plan changed after that
+  dispatch is refused (RF-35) when the verdict is read, and is not applied. The refusal's text names
+  the owner's approval on this route too. A plan refused at that point gets no correction and no owner
+  item: the stall sweep picks its subject up after the stall grace.
 
 - **Fixed: the project-information guard's pull-request prefix exception let a prefix followed by
   digits and a trailing letter pass as safe.** The exception is narrowed to a digit run only, so a
@@ -48,6 +66,15 @@ ordinary update and runs nothing extra.
   free to leave that state by itself, and that the safe prefix frees whatever follows it rather than a
   digit run, no longer describe the current behaviour: a revising verdict now dispatches a correction
   to the role that proposed the plan, and the prefix frees a digit run only.
+
+  This release also corrected text that had already shipped: in the 2.13.0 section its date and several
+  of its sentences; in the 2.12.1 section its first bullet, restored to what 2.12.1 shipped; and the
+  comment on the template's `plan.approver` line, together with the two documents that described the
+  approval dispatch as not built.
+
+  The wording of this section, two sentences of the 2.13.0 section and the documentation of the
+  approval route were corrected after the tag, on the main branch, with no code change and no new
+  release.
 
 ## 2.13.0 — 2026-12-06
 
@@ -64,8 +91,9 @@ nothing extra.
   recorded approval at apply time stops and reopens the owner's item instead of applying silently. A capacity
   deferral, a hard time limit, an incomplete handoff and a login reroute each now carry the same approval
   forward to its own successor rather than falling through to an ordinary write attempt on the subject task; a
-  closed job that never recorded a verdict is noticed by the plan sweep, which runs every loop turn, and that
-  sweep opens an owner item for it rather than reading the plan as still open. The owner is told afterward by
+  closed job that never recorded a verdict is noticed by the plan sweep, which runs every loop turn that is
+  neither paused nor draining, and that sweep opens an owner item for it rather than reading the plan as still
+  open. The owner is told afterward by
   three records they can read — the plan document, one log event, and a note on the subject task naming the
   plan, the approving role and what it created — never by an item they must answer. A project whose
   `config/routing.yaml` already carries a `plan.approver` line has had this route live since this release, the
@@ -99,11 +127,12 @@ nothing extra.
   commit there with any `git -C <root> commit ...` invocation, not only the `-F <message file>` form, even when
   that root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
   still refused, now described as a guard against an accidental commit there rather than a claim that every
-  spelling of that path is caught. No spelling was added to or dropped from the deny list by this release;
-  separately, of its two extra spellings, only the `/<drive>/` form needs a drive letter to be generated at
-  all — the lower-cased form is built for every path and is kept only when lower-casing it changes something,
-  so a driveless path carries two fewer deny spellings only when it is already all lower-case, one fewer
-  otherwise, same as before this release. No configuration key was added.
+  spelling of that path is caught. One spelling was dropped from the deny list by this release, and
+  none was added: the `/<drive>/` form was also built for a path without a drive letter, from that path's
+  own first characters, and is now built only for a path that has one. Such a path therefore carries one deny
+  spelling fewer than before this release: one when it is already all lower-case, two otherwise, because the
+  lower-cased form is built for every path and kept only when lower-casing it changes something. A path with
+  a drive letter carries the spellings it carried before. No configuration key was added.
 
 - **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
   pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
