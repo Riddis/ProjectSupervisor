@@ -1,7 +1,7 @@
-"""Regression for the approver's REVISE: today it leaves the plan `refused` and the subject stopped, with
-nobody correcting it until the stall grace opens an issue and starts a fresh diagnosis whose brief carries
-neither the refused plan nor the approver's findings (FL5-03). The fix reuses the one corrective session a
-validator's own refusal already dispatches (`diagnosis._dispatch_correction`), found by the plan's own id
+"""Regression for a REVISE verdict from the plan's own approver: today it leaves the plan `refused` and the
+subject stopped, with nobody correcting it until the stall grace opens an issue and starts a fresh diagnosis
+whose brief carries neither the refused plan nor why it was refused. The fix reuses the one corrective session
+a validator's own refusal already dispatches (`diagnosis._dispatch_correction`), found by the plan's own id
 (the proposing diagnosis job's own attempt id).
 
 Four cases, each its own test below, all against a throwaway project (`layout`, torn down by pytest) built
