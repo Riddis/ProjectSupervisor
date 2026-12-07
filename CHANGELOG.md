@@ -3,6 +3,21 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.13.1 — 2026-12-07
+
+**Patch: every row of this release brings the code to something 2.13.0 already claimed, and nothing
+exists that did not exist before it.** No stored document's shape moves in this release, so
+`supervisor migrate` is unchanged and this release adds no migration step: a project takes it by the
+ordinary update and runs nothing extra.
+
+- **Changed: absence of a digest block on a job record is read as owing nothing; this is a limit of
+  the threat model rather than a check.** No code changed for this: a session that deletes its own
+  `record_digests` block before a digest is ever taken deletes the marker with it, and the record
+  reads as one that never owed a block in the first place — refusing that would only catch a careless
+  bypass while making a limit read as closed. What a bypass cannot also forge is a digest already
+  taken: a record the block does name, found missing or changed since dispatch, is still compared and
+  refused on any mismatch whenever it is present.
+
 ## 2.13.0 — 2026-12-06
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
