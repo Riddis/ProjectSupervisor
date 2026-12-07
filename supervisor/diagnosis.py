@@ -130,9 +130,13 @@ def _correction_brief(layout: Layout, task: Task, role: str, source: str, detail
     own path is never cut."""
     from . import packets, policy
     refusals = plan.get("refusals") or []
-    refusal_lines = "\n".join(
-        f"- {r.get('code')} (operation {r.get('op_index')}, field {r.get('field')}): {r.get('message')} "
-        f"[{r.get('rule')}]" for r in refusals) or "- (no refusal detail recorded)"
+
+    def _refusal_line(r: dict) -> str:
+        op_index, field_, rule = r.get("op_index"), r.get("field"), r.get("rule")
+        if op_index is None and field_ is None and rule is None:
+            return f"- {r.get('code')}: {r.get('message')}"
+        return f"- {r.get('code')} (operation {op_index}, field {field_}): {r.get('message')} [{rule}]"
+    refusal_lines = "\n".join(_refusal_line(r) for r in refusals) or "- (no refusal detail recorded)"
     plan_yaml = yaml.safe_dump({"reason": plan.get("reason"), "operations": plan.get("operations")}, sort_keys=False)
     text = (
         f"# Correction turn for {task.id}: {task.title}\n\nRole: {role}. Repository: {layout.root}\n\n"
