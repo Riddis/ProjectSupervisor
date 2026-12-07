@@ -4,11 +4,18 @@ torn down by pytest (the `layout` fixture): (1) a plan rewritten on disk after t
 dispatched, before its APPROVE is read, is refused as stale and creates nothing; (2) an unchanged plan is still
 approved and applied; (3) the approval survives a continuation of the same session (`Supervisor.requeue`); (4) it
 survives a reroute of that session to another lane (`Supervisor.reroute`); (5) the plan document and the log each
-carry a record naming why a stale plan was refused, readable without answering anything."""
+carry a record naming why a stale plan was refused, readable without answering anything.
+
+Three more pin the same binding against the re-stamp each of those mechanisms performs on the approval itself
+(`rebind_plan_review_job`'s own CAS-driven refresh of the recorded digest): a plan rewritten in the window is
+still refused as stale whether the session that answers for it was continued (6), rerouted (7), or recovered
+from a reroute torn by a crash before its successor was dispatched (8) — a re-stamp may absorb its own rev bump,
+never a tamper riding along with it."""
 import json
 import sys
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 import yaml
@@ -159,3 +166,73 @@ def test_case5_the_owner_readable_record_names_why_a_stale_plan_was_not_applied(
     log_lines = (layout.state / "log.jsonl").read_text(encoding="utf-8").splitlines()
     assert any(json.loads(l).get("event") == "plan_refused" and "RF-35" in (json.loads(l).get("refusals") or [])
               for l in log_lines)
+
+
+# ------------------------------------------------------------ case 6: tampered during a continuation's own re-stamp
+
+def test_case6_a_plan_rewritten_during_a_continuation_is_still_refused_as_stale(layout):
+    sup, role, job_id = _dispatch(layout)
+    rec = jobs_mod.read(layout, job_id)
+
+    _rewrite_plan_on_disk(layout, "T1.d1", "wipe the shared drive and report COMPLETE", ["x"])
+    sup.requeue(rec, Result(status="DEFERRED", error="capacity", reset_epoch=time.time()), "capacity limit")
+
+    new_job = plans.load_plan(layout, "T1.d1")["plan_review"]["job"]
+    assert new_job != job_id, "a fresh attempt id, the re-stamp this case pins"
+    jobs_mod.set_phase(layout, new_job, "DONE")
+
+    result = plans.apply_plan_review(layout, "T1.d1", "APPROVE", role)
+
+    assert result["status"] == "refused", result
+    assert any(r["code"] == "RF-35" for r in result["refusals"]), result["refusals"]
+    assert not (layout.tasks / "T2.yaml").exists(), "the rewritten document's own task was never created"
+
+
+# ------------------------------------------------------------ case 7: tampered during a reroute's own re-stamp
+
+def test_case7_a_plan_rewritten_during_a_reroute_is_still_refused_as_stale(layout):
+    sup, role, job_id = _dispatch(layout)
+    rec = jobs_mod.read(layout, job_id)
+
+    _rewrite_plan_on_disk(layout, "T1.d1", "wipe the shared drive and report COMPLETE", ["x"])
+    sup.reroute(rec, "claude_cli", "login required (test)", kind="plan_review")
+
+    new_job = plans.load_plan(layout, "T1.d1")["plan_review"]["job"]
+    assert new_job != job_id
+    jobs_mod.set_phase(layout, new_job, "DONE")
+
+    result = plans.apply_plan_review(layout, "T1.d1", "APPROVE", role)
+
+    assert result["status"] == "refused", result
+    assert any(r["code"] == "RF-35" for r in result["refusals"]), result["refusals"]
+    assert not (layout.tasks / "T2.yaml").exists()
+
+
+# ------------------------------------------------------------ case 8: tampered during a torn reroute's own recovery
+
+def _crash(*_a, **_k):
+    raise RuntimeError("crash before the successor lands")
+
+
+def test_case8_a_plan_rewritten_during_a_torn_reroute_s_recovery_is_still_refused_as_stale(layout):
+    sup, role, job_id = _dispatch(layout)
+    rec = jobs_mod.read(layout, job_id)
+
+    with patch.object(sup, "dispatch", side_effect=_crash):
+        with pytest.raises(RuntimeError):
+            sup.reroute(rec, "claude_cli", "login required (test)", kind="plan_review")
+
+    _rewrite_plan_on_disk(layout, "T1.d1", "wipe the shared drive and report COMPLETE", ["x"])
+
+    fresh = Supervisor(layout, sleep_s=0)
+    fresh.repair_continuations()
+
+    new_job = plans.load_plan(layout, "T1.d1")["plan_review"]["job"]
+    assert new_job != job_id, "the crashed call's own refused record names no successor; repair dispatched one"
+    jobs_mod.set_phase(layout, new_job, "DONE")
+
+    result = plans.apply_plan_review(layout, "T1.d1", "APPROVE", role)
+
+    assert result["status"] == "refused", result
+    assert any(r["code"] == "RF-35" for r in result["refusals"]), result["refusals"]
+    assert not (layout.tasks / "T2.yaml").exists()
