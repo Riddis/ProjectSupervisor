@@ -10,7 +10,10 @@ Three more pin the same binding against the re-stamp each of those mechanisms pe
 (`rebind_plan_review_job`'s own CAS-driven refresh of the recorded digest): a plan rewritten in the window is
 still refused as stale whether the session that answers for it was continued (6), rerouted (7), or recovered
 from a reroute torn by a crash before its successor was dispatched (8) — a re-stamp may absorb its own rev bump,
-never a tamper riding along with it."""
+never a tamper riding along with it. A ninth pins the other side of the same binding: a plan the approver sent
+back for a correction answers, once corrected, for its OWN new operations — `revise()` drops the stale digest
+the refused document still carries, so the fresh approval session binds to what it actually dispatched rather
+than inheriting a stranger's."""
 import json
 import sys
 import time
@@ -236,3 +239,35 @@ def test_case8_a_plan_rewritten_during_a_torn_reroute_s_recovery_is_still_refuse
     assert result["status"] == "refused", result
     assert any(r["code"] == "RF-35" for r in result["refusals"]), result["refusals"]
     assert not (layout.tasks / "T2.yaml").exists()
+
+
+# ------------------------------------------------------------ case 9: a correction answers for its own operations
+
+def test_case9_a_corrected_plan_is_approved_on_its_own_new_operations_not_the_refused_ones(layout):
+    """REVISE leaves the refused document carrying the digest stamped for the FIRST session, over the operations
+    it just refused. revise() must drop that digest along with it -- left in place, the corrected plan's own
+    fresh approval session would find one already there and never bind to what it actually dispatched, so the
+    corrected operations would be compared against a digest that answers for operations nobody is applying."""
+    sup, role, job_id = _dispatch(layout)
+    jobs_mod.set_phase(layout, job_id, "DONE")
+
+    plans.apply_plan_review(layout, "T1.d1", "REVISE", role, findings=[{"code": "RF-16", "message": "no, redo it"}])
+    refused = plans.load_plan(layout, "T1.d1")
+    assert refused["status"] == "refused" and refused.get("approval"), "the stale digest is still there to drop"
+
+    rev = tasks_mod.load(layout, "T1").rev
+    corrected = base_plan(subject="T1", rev=rev, ops=[_create_op("T3")])
+    corrected["reason"] = "corrected: assemble the other parts bin instead"
+    revised = plans.revise(layout, "T1.d1", corrected, by="correction")
+    assert revised["status"] == "awaiting_approval"
+    assert not revised.get("approval"), "a superseded approval answers for the old operations, never these"
+
+    stored = plans.open_plan_review(sup, "T1.d1")
+    new_role, new_job = stored["plan_review"]["role"], stored["plan_review"]["job"]
+    jobs_mod.set_phase(layout, new_job, "DONE")
+
+    result = plans.apply_plan_review(layout, "T1.d1", "APPROVE", new_role)
+
+    assert result["status"] == "applied", result
+    assert (layout.tasks / "T3.yaml").exists(), "the corrected plan's own operation ran"
+    assert not (layout.tasks / "T2.yaml").exists(), "the refused plan's own operation never did"
