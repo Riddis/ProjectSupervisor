@@ -1090,9 +1090,9 @@ def test_the_framework_repository_cites_no_other_project_history():
 # forms -- or the path/address class, a workstation path or a personal e-mail, each an invented, neutral text
 # with nothing of this repository's own history in it. The remaining three (a project's own name used in prose,
 # an ordinal naming a review round, a round number's own possessive) are not one of the four named classes or
-# the identifier shape either, but the same probe counted them as the same kind of gap; closing them needed one
-# further shape (`PROJECT_NAME_PHRASE`) and two further forms of the already-existing `NAMED_REVIEW` shape, both
-# kept to the narrowest pattern that still holds every sample.
+# the identifier shape, but they are the same kind of gap, so closing them needed `PROJECT_NAME_PHRASE` and two
+# further forms of the already-existing `NAMED_REVIEW` shape, both kept to the narrowest pattern that still holds
+# every sample.
 # Each sample's matching token is built from two halves joined below (never written whole), so this file's own
 # source carries none of the shapes its regression proves hold -- the same technique `test_commit_message_check.py`
 # already uses for its own sample ids.
@@ -1124,7 +1124,7 @@ TWENTY_TWO_SAMPLES = [
 
 def _is_held(text: str) -> bool:
     """True when at least one of this module's own shapes matches `text`, applying the same allow-list checks
-    `_scan` does line-by-line -- the same question the blind-spot probe asks of each invented sample."""
+    `_scan` does line-by-line to each invented sample."""
     for rx, group in ((TASK_ID, 0), (DECISION_ID, 0), (INBOX_ISSUE_ID, 0), (FINDING_ID, 0),
                       (BARE_FINDING_CODE, 0), (WORKSTATION_PATH, 0), (PERSONAL_CONTACT, 0)):
         for m in rx.finditer(text):
@@ -1152,7 +1152,7 @@ def _is_held(text: str) -> bool:
     return False
 
 
-def test_the_widened_shapes_refuse_the_blind_spot_probes_invented_samples():
+def test_the_widened_shapes_hold_all_twenty_two_invented_samples():
     """Every one of `TWENTY_TWO_SAMPLES` is held by name, each by the specific shape responsible rather than by
     accident (`DESIGN_SECTION` incidentally matches the section number inside the "doc name" sample too, but
     that is not what holds it)."""
