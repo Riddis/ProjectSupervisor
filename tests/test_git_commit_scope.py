@@ -165,7 +165,7 @@ def test_the_deny_rules_spelling_list_is_unchanged():
     from pathlib import PurePosixPath, PureWindowsPath
     from supervisor.adapters.claude_cli import _commit_deny_rules_for
 
-    win = PureWindowsPath("D:/Repos/Widget-Lib")
+    win = PureWindowsPath("E:/code/widget-lib")
     posix, native = win.as_posix(), str(win)
     exact = _exact_rules(_commit_deny_rules_for(win))
     assert exact == [f"Bash(git -C {s} commit *)" for s in
