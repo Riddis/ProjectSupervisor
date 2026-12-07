@@ -116,10 +116,11 @@ among them) are refused outright by the validator before any class is asked, and
 none of the six operations can touch `config/routing.yaml` at all — "reaches the owner" and "refused outright"
 are different outcomes, and routing/authority only ever gets the second.
 
-Today class B and the owner class both resolve to the same one typed `apply_plan` owner choice: `plan.approver`
-names a role for a dedicated review dispatch between a class B plan and the owner, but
-that dispatch is not built yet, so a class B plan is, for now, routed to the owner exactly as the owner class
-always is.
+Class B is judged by a dedicated review dispatch, not routed straight to the owner: `plan.approver` names, in
+order, the role `open_plan_review`/`apply_plan_review` resolve to for a class B plan — a confined, read-only
+session that approves it outright, leaves it refused with its own findings for revision, or raises it to the
+owner when its verdict says so. Only when no name on that list resolves to an available role does a class B
+plan fall back to the owner's own `apply_plan` choice, the same one the owner class always reaches.
 
 A plan the validator refuses gets exactly one corrective session of the same diagnosis job before it reaches the
 owner as a refused document with both refusal lists.

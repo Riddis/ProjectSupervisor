@@ -130,7 +130,7 @@ def test_g1a_allowed_list_covers_every_declared_dependency():
 # ---------------------------------------------------------------- G1b
 
 @pytest.mark.parametrize("line,text", [
-    ('ROOT = "D:\\\\Repos\\\\Project"\n', "D:\\\\Repos\\\\Project"),
+    ('ROOT = "E:\\\\code\\\\widget-lib"\n', "E:\\\\code\\\\widget-lib"),
     ("path = 'C:/work/thing'\n", "C:/work/thing"),
     ("# see /home/alice/projects\n", "/home/alice"),
     ("cache = r'C:\\Users\\bob\\AppData'\n", "C:\\Users\\bob\\AppData"),
@@ -170,7 +170,7 @@ def test_g1b_a_file_that_cannot_be_decoded_is_a_violation_not_a_skip(tmp_path):
     contents, so a script saved as UTF-16 (PowerShell's own default) and carrying a real host and a drive
     path, both of which G1b refuses in an ordinary text file, passed the check unseen."""
     root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"})
-    payload = "RENDER = 'https://render.mycompany.io/api'\nSHARE = 'D:\\\\Repos\\\\Project'\n"
+    payload = "RENDER = 'https://render.mycompany.io/api'\nSHARE = 'E:\\\\code\\\\widget-lib'\n"
     (root / "supervisor" / "other.ps1").write_bytes(payload.encode("utf-16"))
     _, report = rules(root)
     assert any(f.rule == "G1b" and "decoded" in f.detail for f in report.violations), report.violations
@@ -183,7 +183,7 @@ def test_g1b_an_undecodable_file_is_allowed_the_same_explicit_way_as_any_other_h
     reports the text an entry has to name, so the exception is written the same way as all the others."""
     cfg = BASE_CONFIG + '\n[[literals.allowed]]\nfile = "supervisor/listed.bin.txt"\ntext = "<undecodable>"\n'
     root = framework(tmp_path, {"supervisor/mod.py": "x = 1\n"}, config=cfg)
-    payload = "SHARE = 'D:\\\\Repos\\\\Project'\n".encode("utf-16")
+    payload = "SHARE = 'E:\\\\code\\\\widget-lib'\n".encode("utf-16")
     (root / "supervisor" / "listed.bin.txt").write_bytes(payload)
     (root / "supervisor" / "unlisted.bin.txt").write_bytes(payload)
     _, report = rules(root)

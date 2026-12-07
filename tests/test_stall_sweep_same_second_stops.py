@@ -1,5 +1,5 @@
-"""`store.now_iso` carries one second of resolution, and this release routes a classified deterministic
-failure the moment it is classified rather than waiting out the stall sweep's grace period - so a retry's own
+"""`store.now_iso` carries six fractional digits of resolution, and a classified deterministic failure is
+routed the moment it is classified rather than after the stall sweep's grace period - so a retry's own
 failure now commonly lands in the same wall-clock second as the failure that caused it. The two stops then
 carry the identical ISO string, and the sweep's own event key (`stall:<that string>`) collapses onto the first
 stop's key, with `escalation.last_decision_at` comparing equal to it rather than strictly earlier - the second
@@ -45,8 +45,8 @@ def test_two_same_second_classified_failures_both_route(layout, tmp_path):
     """Drives the real production loop (real `time.time()`, real `store.now_iso()`, never a patched or future
     clock, never a timestamp written by hand) over enough fresh passes that - whatever the real clock's own
     resolution turns out to produce - the pass whose two classified stops land in the same wall-clock second,
-    the state this release's immediate routing makes common rather than rare, is exercised rather than guessed
-    at. Every single pass, collided or not, must end the same way: the second stop routed on its own - one
+    the state routing a classified failure immediately makes common rather than rare, is exercised rather than
+    guessed at. Every single pass, collided or not, must end the same way: the second stop routed on its own - one
     diagnosis dispatched, one issue opened - never swallowed as a replay of the first stop's own decision."""
     os.environ["FAKE_DIAGNOSIS_ACTION"] = "defer"
     overall_deadline = time.time() + 30
@@ -80,8 +80,8 @@ def test_two_same_second_classified_failures_both_route(layout, tmp_path):
 
 
 def test_a_second_resolution_stop_still_loads_orders_and_routes(layout):
-    """A document written before this fix carries no fractional part at all in its timestamps - `store.now_iso`
-    no longer produces one, so this is built by hand to stand in for one, not by any real call to a
+    """A document with no fractional part at all in its timestamps - `store.now_iso` never produces one, so
+    this is built by hand to stand in for one, not by any real call to a
     seconds-resolution clock. It must still load with the loader this suite always uses, still compare
     correctly, by plain string ordering, against a freshly written microsecond timestamp (including one in the
     very same whole second), and the stall sweep must still route it exactly as it always has."""

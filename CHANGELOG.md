@@ -3,7 +3,53 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
-## 2.13.0 — 2026-12-05
+## 2.13.1 — 2026-12-07
+
+**Patch: every row of this release brings the code to something 2.13.0 already claimed, and nothing
+exists that did not exist before it.** No stored document's shape moves in this release, so
+`supervisor migrate` is unchanged and this release adds no migration step: a project takes it by the
+ordinary update and runs nothing extra.
+
+- **Changed: absence of a digest block on a job record is read as owing nothing; this is a limit of
+  the threat model rather than a check.** No code changed for this: a session that deletes its own
+  `record_digests` block before a digest is ever taken deletes the marker with it, and the record
+  reads as one that never owed a block in the first place — refusing that would only catch a careless
+  bypass while making a limit read as closed. What a bypass cannot also forge is a digest already
+  taken: a record the block does name, found missing or changed since dispatch, is still compared and
+  refused on any mismatch whenever it is present.
+
+- **Fixed: the plan checker's refusal scan stopped at its first finding, so a plan with more than one
+  defect was refused with only one of them named.** The checker now names every refusal it can find in
+  a single pass over a plan's operations instead of stopping at the first.
+
+- **Fixed: a plan's prose fields were refused for a shell metacharacter the field never runs as a
+  command.** The shell-metacharacter scan no longer reaches a plan's prose fields; the fields the scan
+  already kept are screened exactly as before, so this refuses less than before without widening what
+  still refuses anywhere else.
+
+- **Fixed: a fenced result block that failed to parse was reported only as a count of zero results
+  found, with nothing saying why.** A fenced block that is found but fails to parse is now reported
+  with the parser's own error message instead of a bare zero count.
+
+- **Changed: a revising verdict from the configured approver left the plan refused with nothing acting
+  on it next.** A revising verdict now dispatches a correction to the role that proposed the plan,
+  the same one-correction turn a checker's own refusal already gets, instead of leaving the plan
+  refused with the subject free to leave that state by itself.
+
+- **Fixed: an approving verdict from the configured approver did not bind to the exact operations the
+  approver was shown.** An approving verdict now binds to the operations and store state the approver
+  reviewed, so an operation changed after that verdict is refused when the plan is later applied.
+
+- **Fixed: the project-information guard's pull-request prefix exception let a prefix followed by
+  digits and a trailing letter pass as safe.** The exception is narrowed to a digit run only, so a
+  prefix followed by digits and one further letter is refused again.
+
+  The previous section's statements that a revising verdict leaves the plan refused with the subject
+  free to leave that state by itself, and that the safe prefix frees whatever follows it rather than a
+  digit run, no longer describe the current behaviour: a revising verdict now dispatches a correction
+  to the role that proposed the plan, and the prefix frees a digit run only.
+
+## 2.13.0 — 2026-12-06
 
 **No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
 is unchanged and this release adds no migration step: a project takes it by the ordinary update and runs
@@ -18,16 +64,22 @@ nothing extra.
   recorded approval at apply time stops and reopens the owner's item instead of applying silently. A capacity
   deferral, a hard time limit, an incomplete handoff and a login reroute each now carry the same approval
   forward to its own successor rather than falling through to an ordinary write attempt on the subject task; a
-  closed job that never recorded a verdict is noticed by the stall sweep rather than read as still open. The
-  owner is told afterward by three records they can read — the plan document, one log event, and a note on the
-  subject task naming the plan, the approving role and what it created — never by an item they must answer.
+  closed job that never recorded a verdict is noticed by the plan sweep, which runs every loop turn, and that
+  sweep opens an owner item for it rather than reading the plan as still open. The owner is told afterward by
+  three records they can read — the plan document, one log event, and a note on the subject task naming the
+  plan, the approving role and what it created — never by an item they must answer. A project whose
+  `config/routing.yaml` already carries a `plan.approver` line has had this route live since this release, the
+  template's own default list included: nothing about that project's own configuration changed for that to be
+  true.
 
-- **Fixed: an owner's BLOCKED against a task with an open job did not durably hold, and a deterministic job's
-  own first failure waited out a long stall grace instead of being routed at once.** Forcing BLOCKED on a task
-  whose job was still running looked like it worked, then silently stopped the moment that job finished and the
-  task kept going; an ordinary, unforced BLOCKED on a running task never held at all. Both forms now hold: the
-  task stays exactly where the owner put it, held, until they release it themselves, whether or not the command
-  carried a force flag. Separately, a deterministic job that fails outright, or one whose failure already
+- **Fixed: a BLOCKED set by any actor but the loop's own automatic writers, against a task with an open job,
+  did not durably hold, and a deterministic job's own first failure waited out a long stall grace instead of
+  being routed at once.** Forcing BLOCKED on a task whose job was still running looked like it worked, then
+  silently stopped the moment that job finished and the task kept going; an ordinary, unforced BLOCKED on a
+  running task never held at all either, whichever actor set it — the command line's own default actor
+  qualifies the same as a named one. Both forms now hold: the task stays exactly where it was put, held, until
+  released by an actor outside the loop's own automatic writers, whether or not the command carried a force
+  flag. Separately, a deterministic job that fails outright, or one whose failure already
   carries a classified outcome, is now retried or diagnosed within the same turn instead of sitting failed for
   up to ten minutes with nothing visibly happening. That same-turn routing made a retry's own failure land
   inside the same wall-clock second as the failure that caused it a common case rather than a rare one, and a
@@ -44,16 +96,20 @@ nothing extra.
 - **Fixed: the commit-permission rule's wildcard deny for this project's own checkout had no path-separator
   boundary, so a repository whose path merely began with this project's own could never receive a commit
   either.** A session dispatched to a task naming an external root among its own declared test roots may now
-  commit there with the plain `git -C <root> commit -F <message file>` form even when that root's own path
-  happens to begin with this project's; a commit aimed at this project's own checkout is still refused, now
-  described as a guard against an accidental commit there rather than a claim that every spelling of that path
-  is caught. No spelling was added to or dropped from the deny list, and no configuration key was added.
+  commit there with any `git -C <root> commit ...` invocation, not only the `-F <message file>` form, even when
+  that root's own path happens to begin with this project's; a commit aimed at this project's own checkout is
+  still refused, now described as a guard against an accidental commit there rather than a claim that every
+  spelling of that path is caught. No spelling was added to or dropped from the deny list by this release;
+  separately, of its two extra spellings, only the `/<drive>/` form needs a drive letter to be generated at
+  all — the lower-cased form is built for every path and is kept only when lower-casing it changes something,
+  so a driveless path carries two fewer deny spellings only when it is already all lower-case, one fewer
+  otherwise, same as before this release. No configuration key was added.
 
 - **Fixed: the project-information guard's required check held an algorithm name, a paper size and a
   pull-request reference by accident, because any two capital letters, a hyphen and digits read as a
   review-finding id.** Three algorithm names and one paper size are now freed by a named literal, and a
-  pull-request reference by a safe prefix with any digits after it; two file names carrying a toolchain tag are
-  freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
+  pull-request reference by a safe prefix that frees whatever follows it, not only digits; two file names
+  carrying a toolchain tag are freed in the file-name rule's own exceptions. No shape rule was dropped, loosened, widened or added, and every
   other member of the same shape family still refuses exactly as before. A split document name, a
   commit-message test's own pointer into this repository's history, and two shorthand comments in the task
   module are each restated as invented, neutral examples that still illustrate the same shape.
@@ -68,14 +124,15 @@ nothing extra.
 
 ## 2.12.1 — 2026-12-03
 
-- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a repository
-  whose path merely began with this project's own -- a release worktree named after the project it releases,
-  sitting beside it -- could never receive a commit either, because a wildcard deny rule matched it and a deny
-  beats the task's own allow.** A session dispatched to a task naming an external root among its own declared
-  test roots may now commit there with any `git -C <root> commit ...` invocation, not only `-F <message file>`,
-  whether or not that root's own path happens to begin with this project's; a commit aimed at this project's own
-  checkout is refused as a guard against an accidental commit there, not a claim that every spelling of that path
-  is caught. No spelling was added or dropped from the deny list, and no configuration key added.
+- **Fixed: a worker could not commit inside a declared release worktree with a plain command, and a disguised
+  spelling of this project's own checkout could still receive one.** A session dispatched to a task naming an
+  external root among its own declared test roots may now commit there with exactly `git -C <root> commit -F
+  <message file>`; a commit aimed at this project's own checkout is refused in each of the spellings the deny
+  rules name -- the exact path, that path with a wildcard suffix, a `-C` path beginning with a dot, both
+  `--git-dir` forms, and a `-c`, `--no-pager` or `--work-tree` spelling and the lower-case drive and
+  `/<drive>/` spellings of the path -- and a spelling no prefix rule can enumerate, such as a relative
+  subdirectory name or a traversal from an allowed root, is not claimed to be refused. No configuration key
+  added.
 
 - **Fixed: a confined write rule named a tool the command-line tool does not honour, a declared test root's own
   interpreter could not be run by its absolute path, and a later review round never got its own instruction.**

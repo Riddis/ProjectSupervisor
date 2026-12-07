@@ -116,6 +116,22 @@ def test_the_correction_sessions_own_brief_carries_only_the_frozen_evidence_the_
     assert continuation is not None
 
 
+def test_the_correction_brief_names_a_findings_code_and_message_with_no_operation_index_field_or_rule(layout):
+    stopped(layout)
+    task = tasks.load(layout, "T")
+    approver_plan = {"reason": "x", "operations": [],
+                     "refusals": [{"code": "RF-16", "message": "no, correct this"}]}
+    text = diagnosis._correction_brief(layout, task, "senior_pm", "verification", "detail", approver_plan)
+    assert "None" not in text and "()" not in text
+    assert "RF-16: no, correct this" in text         # the finding's own code and message, nothing else
+
+    checker_plan = {"reason": "x", "operations": [],
+                    "refusals": [{"code": "RF-13", "op_index": 0, "field": "task",
+                                 "message": "out of scope", "rule": "scope"}]}
+    control = diagnosis._correction_brief(layout, task, "senior_pm", "verification", "detail", checker_plan)
+    assert "RF-13 (operation 0, field task): out of scope [scope]" in control   # unchanged at this head
+
+
 @pytest.mark.usefixtures("fake_claude")
 def test_a_corrected_plan_validates_and_proceeds(layout):
     stopped(layout)
@@ -228,8 +244,8 @@ def test_route_plan_to_owner_is_idempotent_like_plans_own_owner_routes(layout):
 
 def test_cause_vocabulary_is_unchanged():
     """The correction turn reuses `cause: continuation`; no new `cause` value is added anywhere
-    in the tree beyond this release's own `plan_review`, the one its own approval-session dispatch adds. Pinned
-    against every literal `cause=` this release's own source carries."""
+    in the tree beyond `plan_review`, the one the approval-session dispatch adds. Pinned
+    against every literal `cause=` the source carries."""
     import re
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "supervisor"

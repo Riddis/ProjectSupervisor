@@ -75,8 +75,10 @@ def test_plan_approver_documented_with_authority_classes():
     # operation in the closed vocabulary can touch config/routing.yaml at all.
     assert "are refused outright by the validator" in architecture
     assert "none of the six operations can touch `config/routing.yaml` at all" in architecture
-    # class B does not yet have its own review dispatch, so it is routed exactly where the owner class is.
-    assert "that dispatch is not built yet" in architecture
+    # class B has its own review dispatch now; only a class B plan with no available approver falls back to
+    # the owner's own apply_plan choice.
+    assert "Class B is judged by a dedicated review dispatch" in architecture
+    assert "fall back to the owner's own `apply_plan` choice" in architecture
 
 
 def test_resource_claim_write_check_documented_accurately():

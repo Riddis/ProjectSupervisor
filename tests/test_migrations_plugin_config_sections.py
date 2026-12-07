@@ -35,7 +35,7 @@ ROUTING = (
     "text_model:                            # Textgen adapter (T0-13)\n"
     "  base_url: http://127.0.0.1:11434\n"
     "encoder:\n"
-    "  root: D:\\Repos\\encoder        # encoder.exe lives in <root>\\bin\n"
+    "  root: E:\\code\\widget-lib\\encoder        # encoder.exe lives in <root>\\bin\n"
     "qa:                                    # QA v0, engine/qa\n"
     "  min_width: 512\n"
     "# roles below; an older writer wrapped this note and left card empty\n"

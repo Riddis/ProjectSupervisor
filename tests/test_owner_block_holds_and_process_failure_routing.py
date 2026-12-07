@@ -60,8 +60,8 @@ def _unforced_blocked(layout, tid="T", note="stop this, I want to look first"):
 
 
 def test_forced_blocked_against_a_running_job_starts_no_further_attempt(layout):
-    """The probe's own sequence: IN_PROGRESS with a job running, the owner forces BLOCKED, the job then finishes.
-    No further attempt is started - the one ending this fix builds is a durable Hold, so `_ensure_in_progress`
+    """IN_PROGRESS with a job running, the owner forces BLOCKED, the job then finishes. No further attempt is
+    started - the forced BLOCKED carries a durable Hold, so `_ensure_in_progress`
     (which never reverses an owner Hold) leaves the task exactly where the owner put it."""
     _model_task(layout)
     with testing.lane(_RunningJob(good=True)) as fake:
@@ -165,7 +165,7 @@ def test_a_deterministic_jobs_first_failure_is_routed_without_the_stall_grace(la
     (escalation.note_process_outcome); the production loop below calls `sweep_stalled()` with real
     `time.time()` every turn, exactly as it does outside a test - no artificial future offset, ever. The
     ten-minute grace an unclassified silent stall still owes (`test_sweep_waits_for_the_grace_period`, a
-    different test file, unaffected by this fix) is never paid here: the retry lands within a couple of real
+    different test file) is never paid here: the retry lands within a couple of real
     seconds, not after it."""
     from supervisor.escalation import process_outcome_retryable
     from tests.test_no_blind_relaunch import process_task
@@ -185,8 +185,8 @@ def test_a_deterministic_jobs_first_failure_is_routed_without_the_stall_grace(la
 
 
 def test_a_model_jobs_first_failure_is_still_routed_the_same_way(layout):
-    """Control: a model-lane failure's own routing (record_outcome's immediate `record_failure` call, never the
-    stall sweep at all) is untouched by this fix."""
+    """Control: a model-lane failure is routed by `record_outcome`'s immediate `record_failure` call, never
+    through the stall sweep at all."""
     _model_task(layout)
     with testing.lane(_RunningJob(good=False)) as fake:
         sup = Supervisor(layout, sleep_s=0)

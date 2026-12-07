@@ -203,12 +203,17 @@ limits:
   resource_cost_categories: []      # cost categories whose DELIVERY also holds that resource slot, on any lane — e.g. [local]
                                     # when an agent session does the resource's own engineering work (installs, runs, benchmarks it)
 plan:                                # recovery plans: who approves what a plan proposes before any of it runs
-  approver: [chief_architect, senior_pm]   # ordered; names the role open_plan_review/apply_plan_review would
-                                            # resolve to for a plan that creates work on an unmetered lane
-                                            # (class B) once that dispatch exists — it does not yet, so every
-                                            # class B plan reaches the owner's own apply_plan choice regardless of
-                                            # this list; a name here absent from roles: below is still worth
-                                            # fixing before that resolution starts reading it (`supervisor doctor` warns)
+  approver: [chief_architect, senior_pm]   # ordered; names the role open_plan_review/apply_plan_review
+                                            # resolves to for a class B plan. The review dispatch exists: a
+                                            # project carrying this line has the route switched ON by the
+                                            # upgrade that ships it, in place of the owner's own apply_plan
+                                            # choice. Emptying this list switches the route OFF again --
+                                            # approver_role() then finds no name, and the plan reaches the
+                                            # owner with the reason named ("no configured approver available
+                                            # (plan.approver is empty)"), exactly as every other unresolved
+                                            # approver here reaches the owner: named, never silent. A name here
+                                            # absent from roles: below is still worth fixing before that
+                                            # resolution starts reading it (`supervisor doctor` warns)
   # authority: {}                    # per-operation class override (add_dependency/remove_dependency/patch_contract/
                                       # resume/create_task/set_job -> A|B|owner); tightens only, never loosens
 # Two more sections, added when they are needed:

@@ -17,7 +17,7 @@ The **contract** fields (what the setup skill and the Senior PM write; `supervis
 | `owner_role` | the role id (routing entry) that does the work |
 | `depends_on` | task ids that must be COMPLETE first (same or earlier phase) |
 | `actions` | the steps, as the worker should take them |
-| `artifacts` | repo-relative file paths or globs (`*?[`, `**`) the delivery must produce — **the floor**: a worker may add, never omit. Every entry must be able to match a file. `task import` and `task create` **refuse** an entry no file can ever satisfy, because the floor would fail every delivery forever: absolute or escaping paths, directories (`src/` — write `src/**/*.py`) and characters no file name can hold (`<id>`). They **warn** about, but accept, a legal name that reads like prose or a placeholder (`contact sheets`, `S1..S6`, `EXP-1xx`, `round_N`, `{x}`) — `Final Report.md` and `out/xx.json` are real file names; an entry that already matches a file raises no warning |
+| `artifacts` | repo-relative file paths or globs (`*?[`, `**`) the delivery must produce — **the floor**: a worker may add, never omit. Every entry must be able to match a file. `task import` and `task create` **refuse** an entry no file can ever satisfy, because the floor would fail every delivery forever: absolute or escaping paths, directories (`src/` — write `src/**/*.py`) and characters no file name can hold (`<id>`). They **warn** about, but accept, a legal name that reads like prose or a placeholder (`contact sheets`, `K1..K6`, `trial_1xx`, `round_N`, `{x}`) — `Final Report.md` and `out/xx.json` are real file names; an entry that already matches a file raises no warning |
 | `tests` | prose: what must be true (for the worker and reviewers) |
 | `evidence` | `auto` (default) / `commands` / `review` — whether a delivery must report at least one re-run command. `auto` keeps the pre-2.4.0 rule: a command is required exactly when `tests` is non-empty and the job ran on a model lane. `commands` requires one on any lane, even with an empty `tests`. `review` requires none — the named reviewer or the owner judges `tests` by reading the artifacts; a command the worker reports anyway is still re-run and must pass |
 | `checks` | executable: `[{command, timeout_s?, cwd?}]` the supervisor re-runs on every delivery, whatever the worker reports; commands must match `verification.allowed_test_commands`. `cwd` must be the project root or inside `test_roots` |
@@ -176,8 +176,9 @@ the plan and both refusal lists, as one inbox item offering `cancel_task`/`hold`
 reaches the owner here is refused whole either way. Whether a validated plan applies on its own or first needs one
 approval session follows its authority class (`routing.yaml`'s `plan.authority`/`plan.approver`): touching
 routing, authority or an existing task's own lane always reaches the owner, and creating a task is class A
-(applies on the spot) or class B (one approval session — the owner's own `apply_plan` choice today, until a
-`plan_review` dispatch to one other configured role exists) by its own lane's metering. A defer whose plan the
+(applies on the spot) or class B (one approval session against the role `plan.approver` resolves to, which
+approves, revises or raises the plan to the owner by its own verdict — the owner's own `apply_plan` choice only
+when no configured role is available) by its own lane's metering. A defer whose plan the
 supervisor refuses twice, or whose correction could never be dispatched, opens one owner decision item that says
 why instead of parking the task silently: prose in `blocked_on` alone is never acted on. Capacity limits never
 spend an attempt: the job is DEFERRED and continued (max 3 continuations) from its `HANDOFF.md`.
@@ -245,7 +246,7 @@ resolved once, at dispatch, beside the attempt's own baseline manifest; both the
 job judge the delivery, and what its declared commands were permitted to overwrite, from that stored record, never
 from the live `config/routing.yaml` — so a delivery that widens its own allow-list after dispatch is judged by what
 it was promised, not by what the configuration later becomes. A conditions record never written for this attempt —
-dispatched before this release, or unreadable — falls back to the live configuration and says so in the outcome's
+never produced for this job's kind, or unreadable — falls back to the live configuration and says so in the outcome's
 own detail rather than passing silently. One of the three dispatch-time records that WAS written and is later found
 missing or changed before verification reads it refuses the delivery instead, naming which record and what is wrong
 with it; the digest each one gets the moment it is written, carried on the job's own record rather than beside the
