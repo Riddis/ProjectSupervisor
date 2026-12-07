@@ -204,3 +204,33 @@ def test_the_nine_controls_stay_refused(checker):
     for token in NINE_CONTROLS:
         violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
         assert violations, f"{token} should still be refused"
+
+
+# The prefix frees a pull-request reference by its digit run alone, nothing past it: a token that keeps going
+# past the digits with a letter is a different id than the one the prefix exists for, and goes back to being
+# held like any other two-letter-hyphen-digits shape. Built by concatenation, like the samples above, so this
+# file's own source does not carry the now-refused shape.
+_NARROWED_REFUSED = ["PR-35" + "b", "PR-35" + "a"]
+# Neither token carries a digit straight after the hyphen, so the id pattern this check applies never matches
+# either one at all -- outside the shape the prefix narrows, passing for that reason and not because the
+# prefix frees them.
+_OUTSIDE_ID_SHAPE = ["PR-", "PR-x"]
+
+
+def test_the_pr_prefix_takes_digits_only(checker):
+    """Narrowing the prefix to a pure digit run must not move anything on the first list or the nine controls:
+    both stay exactly as `test_the_first_lists_literals_and_pr_prefix_pass_clean` and
+    `test_the_nine_controls_stay_refused` already found them. Only a trailing letter past the digits is newly
+    held; a token with no digit after the hyphen at all was never reached by the prefix either way."""
+    for token in FIRST_LIST_LITERALS + FIRST_LIST_PR_PREFIXED:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations == [], f"{token} should still pass clean, got {violations}"
+    for token in NINE_CONTROLS:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations, f"{token} should still be refused"
+    for token in _NARROWED_REFUSED:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations, f"{token} should be refused now that the prefix admits a digit run only"
+    for token in _OUTSIDE_ID_SHAPE:
+        violations = checker.scan_message("fix: tidy the retry queue", f"see {token} for the detail")
+        assert violations == [], f"{token} should pass clean: the id pattern never matches it at all"

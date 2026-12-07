@@ -140,9 +140,9 @@ def test_unsatisfiable_artifact_entries_are_named(bad):
     assert len(errors) == 1 and repr(bad) in errors[0]
 
 
-@pytest.mark.parametrize("odd", ["out contact sheets", "tasks T10-xx", "experiments/EXP-1xx.yaml",
-                                 "strategies/S1..S6.yaml", "cands/round_N/*", "Final Report.md", "out/xx.json",
-                                 "out/round_N_results.txt", "cfg/{name}.yaml"])
+@pytest.mark.parametrize("odd", ["out contact sheets", "tasks widget-xx", "experiments/trial_1xx.yaml",
+                                 "strategies/K1..K6.yaml", "cands/round_N/*", "Final Report.md", "out/xx.json",
+                                 "out/trial_N_results.txt", "cfg/{name}.yaml"])
 def test_prose_or_placeholder_spellings_are_warnings_not_refusals(odd):
     """1.4.0 refused these outright, but each is also a legal file name (a project may well deliver "Final
     Report.md"): the contract is accepted and the caller warned."""
@@ -152,22 +152,22 @@ def test_prose_or_placeholder_spellings_are_warnings_not_refusals(odd):
 
 def test_an_odd_name_that_exists_on_disk_raises_no_warning(layout):
     (layout.root / "out").mkdir()
-    for name in ("Final Report.md", "out/xx.json", "out/round_N_results.txt"):
+    for name in ("Final Report.md", "out/xx.json", "out/trial_N_results.txt"):
         (layout.root / name).write_text("real", encoding="utf-8")
         assert tasks.artifact_problems([contract(name)], root=layout.root) == ([], [])
 
 
-@pytest.mark.parametrize("good", ["README.md", "experiments/EXP-1[0-9][0-9].yaml", "out/run/contact_sheet*.png",
-                                  "bench/runs/*/summary.json", "strategies/S[1-6].yaml", "workflows/flow_v1.json",
-                                  "state/decisions/D-900-widget.md"])
+@pytest.mark.parametrize("good", ["README.md", "experiments/trial_1[0-9][0-9].yaml", "out/run/contact_sheet*.png",
+                                  "bench/runs/*/summary.json", "strategies/K[1-6].yaml", "workflows/flow_v1.json",
+                                  "state/decisions/widget-notes.md"])
 def test_real_paths_and_globs_pass(good):
     assert tasks.artifact_problems([contract(good)])[0] == []
 
 
 def test_a_path_under_state_outside_decisions_is_refused_even_though_it_looks_like_a_real_path():
     """No file under `state/` outside `state/decisions/` can ever be a deliverable — this used to be
-    accepted as a merely odd-looking but legal artifact entry (`state/tasks/T10-0[2-9].yaml`)."""
-    assert tasks.artifact_problems([contract("state/tasks/T10-0[2-9].yaml")])[0] != []
+    accepted as a merely odd-looking but legal artifact entry (`state/tasks/widget_0[2-9].yaml`)."""
+    assert tasks.artifact_problems([contract("state/tasks/widget_0[2-9].yaml")])[0] != []
 
 
 def test_an_existing_directory_is_refused_when_the_root_is_known(layout):
@@ -182,10 +182,10 @@ def test_import_and_create_accept_an_odd_name_with_a_warning(layout):
     r = tasks.import_seed(layout, layout.state / "tasks_seed.yaml", ["T"], create=False)
     assert r["updated"] == ["T"] and "Final Report.md" in r["warnings"][0]
     assert tasks.load(layout, "T").artifacts == ["Final Report.md"]
-    doc = contract("out/round_N_results.txt").model_dump(mode="json")
+    doc = contract("out/trial_N_results.txt").model_dump(mode="json")
     doc.update(id="NEW2", owned_paths=["."])
     r = tasks.create(layout, doc)
-    assert r["id"] == "NEW2" and "round_N_results.txt" in r["warnings"][0]
+    assert r["id"] == "NEW2" and "trial_N_results.txt" in r["warnings"][0]
 
 
 # ------------------------------------------------------------------ owned_paths containment (beside
@@ -421,7 +421,7 @@ def test_odd_names_verify_against_real_files(layout):
     """The reviewer's case: these names verify fine, so refusing them at create time was the bug."""
     from supervisor import verify
     (layout.root / "out").mkdir()
-    doc = contract("Final Report.md", "out/xx.json", "out/round_N_results.txt").model_dump(mode="json")
+    doc = contract("Final Report.md", "out/xx.json", "out/trial_N_results.txt").model_dump(mode="json")
     doc.update(id="ODD", owned_paths=["."])
     assert tasks.create(layout, doc)["id"] == "ODD"
     task = tasks.load(layout, "ODD")

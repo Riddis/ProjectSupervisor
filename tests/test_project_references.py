@@ -612,12 +612,19 @@ ALLOWED_FINDING_ID_LITERALS = {"HS-256", "RS-256", "ES-256", "A4-10"}
 # its value, so the next pull request is never caught by surprise. A prefix check, not a widened shape -- `PR-`
 # is excluded from `FINDING_ID`'s two-letter family the same way `RF-`/`OT-` already are, just checked here
 # instead of inside the pattern, since it is this project-commissioning repository's own release process that
-# writes "PR-<n>", not a shape every two-letter prefix shares.
+# writes "PR-<n>", not a shape every two-letter prefix shares. A digit run only: the text after the prefix must
+# be nothing but digits, so a sub-point letter past the number (its own, different, still-held id) is not swept
+# in along with it just for starting the same way.
 FINDING_ID_SAFE_PREFIXES = ("PR-",)
 
 
 def _is_allowed_finding_id(token: str) -> bool:
-    return token in ALLOWED_FINDING_ID_LITERALS or token.startswith(FINDING_ID_SAFE_PREFIXES)
+    if token in ALLOWED_FINDING_ID_LITERALS:
+        return True
+    for prefix in FINDING_ID_SAFE_PREFIXES:
+        if token.startswith(prefix) and token[len(prefix):].isdigit():
+            return True
+    return False
 
 
 # `docs/plan/` documents a *new* project creates for itself, or a test's own invented artifact path: the
