@@ -911,7 +911,7 @@ def test_one_pass_names_every_layers_refusal_together(layout):
 
 def test_one_pass_still_passes_a_plan_with_no_defect(layout):
     """The fix must not add a refusal where none belongs: a create_task with clean prose, no inherited field
-    and no reviewer at all still validates clean, same as before this fix."""
+    and no reviewer at all still validates clean, with nothing refused."""
     from tests.conftest import make_task
     make_task(layout, "T1", status="BLOCKED")
     doc = base_plan(ops=[{"op": "create_task", "task": {

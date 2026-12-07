@@ -1,6 +1,6 @@
-"""Regression for a REVISE verdict from the plan's own approver: today it leaves the plan `refused` and the
-subject stopped, with nobody correcting it until the stall grace opens an issue and starts a fresh diagnosis
-whose brief carries neither the refused plan nor why it was refused. The fix reuses the one corrective session
+"""Regression for a REVISE verdict from the plan's own approver: it dispatches a correction to the proposing
+role in the same turn, with no stall grace waited, no issue opened and no owner item; the correction's brief
+carries the refused plan and the approver's own findings, and reuses the one corrective session
 a validator's own refusal already dispatches (`diagnosis._dispatch_correction`), found by the plan's own id
 (the proposing diagnosis job's own attempt id).
 
