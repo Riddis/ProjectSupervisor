@@ -167,6 +167,8 @@ def set_phase(layout: Layout, attempt_id: str, phase: str, *, release_reason: st
                 terminal = False
             if terminal:
                 archive_terminal(layout, task_id)
+                from . import scratch as scratch_mod
+                scratch_mod.clear_task(layout, task_id, why="last job of a finished task closed")
     return out
 
 

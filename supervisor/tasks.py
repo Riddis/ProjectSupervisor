@@ -1234,6 +1234,8 @@ def set_status(layout: Layout, task_id: str, status: TaskStatus | str, actor: st
         if closed:
             log(layout, "jobs_retired", actor, task=task_id, jobs=closed, to=status.value)
         jobs_mod.archive_terminal(layout, task_id)        # After retire, so a just-closed record moves too
+        from . import scratch as scratch_mod
+        scratch_mod.clear_task(layout, task_id, actor=actor, why=f"task moved to {status.value}")
     return t
 
 
@@ -1730,6 +1732,8 @@ def advance(layout: Layout, task_id: str, actor: str = "advance", attempt_id: st
         from . import jobs as jobs_mod
         escalation_mod.recover_issues_for_task(layout, task_id, attempt_id, t.delivery.digest or "")
         jobs_mod.archive_terminal(layout, task_id)        # Out of the loop's own scans from here on
+        from . import scratch as scratch_mod
+        scratch_mod.clear_task(layout, task_id, actor=actor, why="task COMPLETE")
     return t
 
 
