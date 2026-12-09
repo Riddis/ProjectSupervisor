@@ -3,6 +3,23 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.13.2 — 2026-12-09
+
+**Patch: the loop now removes the test-runner scratch attempts leave in their run directories.** No stored
+document changes shape, so a project takes it by the ordinary update and runs nothing extra.
+
+- **Fixed: test-runner scratch accumulated in run directories without limit.** Every agent session runs pytest
+  with `--basetemp` inside its own run directory (the handoff instructions ask for it, against concurrent runs
+  colliding), agents add variants of the name, and the verifier keeps its own basetemp under `runs/pytest_tmp/`
+  whenever a verification fails. Nothing removed any of them, and a framework-style test suite builds thousands of
+  small project trees per run, so a busy project reached millions of files under `runs/` - invisible to every
+  check, since `runs/` is git-ignored and excluded from the manifest scans. The loop now removes an attempt's
+  top-level `pytest*`/`basetemp*` directories and the task's own `verify_<task>_<time>` leftovers when the next
+  delivery attempt of the task is dispatched (so a failed verification's scratch stays as evidence until the
+  retry), when the task reaches COMPLETE or CANCELLED, and once per loop start for tasks that finished before
+  this release. A job still PREPARED/SUBMITTED/RUNNING keeps its own; links are never followed; nothing else in a
+  run directory is touched. Each removal is logged as `scratch_cleared`.
+
 ## 2.13.1 — 2026-12-07
 
 **Patch: fixes to the plan checker, the plan-approval route and the result reader that 2.13.0

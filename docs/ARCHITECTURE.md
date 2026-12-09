@@ -158,3 +158,10 @@ runs/<task>/<attempt>/{prompt.md, stdout.jsonl, stderr.txt, result.json, HANDOFF
 the loop's own records under `state/`, with the projections, by state commits; what `supervisor migrate` rewrites, by
 its own commit. Each names its paths, so nothing else in the working tree (the owner's edits, work not yet accepted)
 is ever swept in.
+
+Test-runner scratch in run directories (`supervisor/scratch.py`): an attempt's top-level `pytest*`/`basetemp*`
+directories (agents run pytest with `--basetemp` inside their own run directory) and the verifier's leftover
+`runs/pytest_tmp/verify_<task>_<time>` are removed when the next delivery attempt of the task is dispatched, when
+the task reaches COMPLETE or CANCELLED, and once per loop start for finished tasks. A job still open keeps its own;
+nothing else in a run directory is touched. Because `runs/` is excluded from every manifest and from git, nothing
+else would ever notice what accumulates there.
