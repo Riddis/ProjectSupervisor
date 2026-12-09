@@ -22,6 +22,7 @@ from . import gate, gates as gates_mod, inbox as inbox_mod, jobs as jobs_mod, le
 from . import render, review as review_mod
 from . import routing_config
 from . import runtime, scheduler, shutdown as shutdown_mod, state_commit as state_commit_mod, tasks as tasks_mod
+from . import scratch as scratch_mod
 from . import verify as verify_mod
 from . import why_not_runnable as why_not_runnable_mod
 from ._vendor.contract import CapacityDeferred, LaneUnavailable, atomic_json, digest as digest_of, manifest, read_json
@@ -427,6 +428,10 @@ class Supervisor:
                                             new_attempt=new_attempt, resource=adapter_name, parent=parent, note=note)
             attempt_id = job_id.id
             job_attempt, job_seq, job_scope = job_id.attempt, job_id.seq, job_id.scope
+            if new_attempt:
+                # The earlier attempts are closed: their test-runner scratch (kept by a failed verification as
+                # evidence) has served until this retry; nothing open is touched (scratch.clear_task).
+                scratch_mod.clear_task(self.layout, task.id, keep={attempt_id}, why="a new delivery attempt started")
             # the STORED contract, re-read after allocate_job's own write — a
             # revision's prompt or a fallback's model override decorates the SAME attempt, never changes what a
             # `task.patch`/`task.set_job` could. `contract_rev` names the generation this job's brief was built
@@ -2402,6 +2407,7 @@ class Supervisor:
                 print(f"supervisor refuses to run: {blocked}", file=sys.stderr)
                 return 1
             runtime.write(self.layout, status="RUNNING", pid=os.getpid(), started=now_iso(), decision=runtime.read(self.layout).get("decision", "RUN"))
+            scratch_mod.sweep_terminal(self.layout)          # finished tasks' leftover test scratch (scratch.py)
             doc = runtime.read(self.layout)
             if reset_decision and doc.get("decision") == "RELOAD":     # a reload the loop never got to finish
                 runtime.set_decision(self.layout, doc.get("after_reload") or "RUN", "loop-start", after_reload=None)
