@@ -3,6 +3,46 @@
 All notable changes to the framework. Versions follow semver: patch = fix, minor = feature or new plugin hook,
 major = a change that needs `supervisor migrate` (and says so under **Migration**).
 
+## 2.14.0 — 2026-12-31
+
+**No state or config shape change.** No stored document's shape moves in this release, so `supervisor migrate`
+is unchanged and this release adds no migration step. A new project gets everything below from `supervisor init`;
+a project set up before this release takes the changed skills with `supervisor skills update` and copies the
+practice files and the card sentences it wants by hand (the last entry says why and how).
+
+- **Added: four practice files beside the role cards, and the cards point at them.** `agents/_practice_tests.md`
+  (what makes a test worth keeping: expected values from an independent source, mocks only at the system's edge,
+  a failing run before the change, what weakening a test owes), `agents/_practice_bugs.md` (one failing command
+  before any theory, then shrink, ranked hypotheses, one variable at a time), `agents/_practice_design.md` (a
+  module's shape, the record a removal needs before the cut, the `shortcut:` comment, an advisory smell list) and
+  `agents/_practice_slicing.md` (cutting a work package into tasks: a slice that can be verified alone, one fresh
+  session each, a wide rename as expand / migrate / contract, what stays an open question). Nothing appends them
+  to a brief: a role reads one only when its card sends it there, so a task that touches no test does not carry
+  the test rules. The suite holds every pointer to a shipped file, and every shipped file to a pointer and a line
+  in `agents/README.md`.
+- **Changed: the template's engineer, code review, senior PM and chief architect cards.** The engineer lists
+  every place a change must reach before writing, starts a bug or a slowdown from one command that fails on the
+  reported symptom (this replaces "Reproduce a bug before fixing it"), keeps error handling and validation on
+  code it moves, and marks a deliberate shortcut with a `shortcut:` comment. The reviewer reads the callers of
+  what changed, gives a defect its concrete case (this input or situation, this wrong result), tries the values
+  either side of each limit, reports behaviour nobody asked for, says what happens if a finding is left, and ends
+  its summary with a `Not checked:` line. The senior PM and the chief architect each gain one sentence pointing
+  at their practice file. Nothing else the cards carried was removed.
+- **Changed: a role card may be 500 words, up from 400.** The four cards above needed the room. The limit is
+  stated in the template's `agents/README.md`, `docs/SETUP_INTERVIEW.md`, and the supervisor-setup and
+  role-change skills, and the suite enforces it for the template's own cards.
+- **Changed: the task-author skill sends its reader to `_practice_slicing.md` before the field list,** and the
+  setup interview keeps the practice files when it removes the cards of roles a project drops.
+- **Fixed: `supervisor/skills_history.json` had not been rewritten since several releases back.** It now holds
+  every version of every template skill the release tags shipped, this release's predecessor included, so
+  `supervisor skills update` counts an untouched older copy as outdated instead of as edited by the project.
+- **For a project set up before this release.** `supervisor skills update` brings the changed task-author and
+  role-change skills. The practice files and the card changes are not copied for you: a project's `agents/`
+  folder is its own from the day it is set up. Copy `_practice_*.md` from the framework's
+  `supervisor/template/agents/` into the project's `agents/` first, then take the card sentences you want; a
+  card that points at a practice file the project does not hold sends a worker to nothing.
+- **Plugin API:** unchanged.
+
 ## 2.13.2 — 2026-12-09
 
 **Patch: the loop now removes the test-runner scratch attempts leave in their run directories.** No stored

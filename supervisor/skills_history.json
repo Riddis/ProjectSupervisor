@@ -2,32 +2,43 @@
   "about": "sha256 of each template skill file as release tags shipped it (line endings ignored); written by tools/skills_history.py",
   "files": {
     "maintenance-window/SKILL.md": [
-      "227cb2ee4d83e3ecc078052fbf85d5b4974d19faa7224c2ba55ff9146389abaa"
+      "227cb2ee4d83e3ecc078052fbf85d5b4974d19faa7224c2ba55ff9146389abaa",
+      "cd722c8da46294c73a02c8728234e9f86c37e01cef727771b5cfa4f18ede0bb3"
     ],
     "project-restore/SKILL.md": [
-      "d36a7f23b0648882f13fb8c3ffefd13e69c90594f2194d37d0080b2adbf61f1d"
+      "d36a7f23b0648882f13fb8c3ffefd13e69c90594f2194d37d0080b2adbf61f1d",
+      "dffb980575762cbde1182d1e30c67f37949e2e902bbde23ade6d4a4b98e21153"
     ],
     "project-upgrade/SKILL.md": [
+      "145c955f39ffd5e52cc6e5c18460e235a820410b78aa8dee33eab3e659ebea35",
       "a961bde394558b604bb0a9b07e3dc3dcee871ae562ca5aa6e3419894d1cf3d92"
     ],
     "rehearsal/SKILL.md": [
       "3b3e90ed5762de56ac49c7f68e4d93d29d793dfc871f3922b2e4d87ce0cc3f84"
     ],
     "role-change/SKILL.md": [
-      "0e5b4947791fa36d29da11c530a428d20eb68679da7573cd290ef63f23857d39"
+      "0e5b4947791fa36d29da11c530a428d20eb68679da7573cd290ef63f23857d39",
+      "797f0cc7c7678e490ae74362d7302d795349b6965c7e56076575cc7b445f6dd8"
     ],
     "runtime-diagnose/SKILL.md": [
-      "14ad1598b50c8c064b32ab7e25882e543177a0a97f5a8c44322ee794f081fa6f"
+      "14ad1598b50c8c064b32ab7e25882e543177a0a97f5a8c44322ee794f081fa6f",
+      "9e8791d13956fdd9bc6fac3c2f87e3eff6e2e6551c1a1c27f98e1e66153481a1"
     ],
     "stuck-task/SKILL.md": [
-      "32c1bea1aaa99d74b1dfc6ca59a21d3dfceb17c4416531b89cba8f8f37797b64"
+      "32c1bea1aaa99d74b1dfc6ca59a21d3dfceb17c4416531b89cba8f8f37797b64",
+      "55c5ae94393793f05dd434cec940dc3791d7e95583a53ea35af029e5cd6c6412",
+      "8ae01f9222fe2f365c697273deac89781336c571a4a6d4dfceefc69e4a65b6ab",
+      "d52f0b261e510f5574736057cfa252d2d3954de60efcb0be5a081f90bd098c3a"
     ],
     "supervisor-setup/SKILL.md": [
+      "15c49f02d382e3a2ed897bb249aff8193c74498f740e0f08252ae969befc67e5",
       "acb07a2823e1854632661f6f38d9b596c5e1b9078d545dc7e18224b0a4f83878",
       "e60ae51c50afda19984c481cc3558cb7325dd0dc123e5d63f23a87a21d55375b"
     ],
     "task-author/SKILL.md": [
-      "a95b4b115bfab52b8fb0d5ae360788e4ab9a3603ed29066dda680fdcc93702b8"
+      "3e1cd9c04cadae9d62c5919373a42f3d1650b90dc10323fa4eb697d543c3a84c",
+      "a95b4b115bfab52b8fb0d5ae360788e4ab9a3603ed29066dda680fdcc93702b8",
+      "fdbb30995616912c3d3faefa6ab5c794c9c86f5c022c7267763362004c31de36"
     ]
   }
 }
