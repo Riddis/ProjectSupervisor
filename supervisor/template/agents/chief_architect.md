@@ -19,7 +19,7 @@ who must stay able to audit every step.
 
 Ask "could plain code do this?" first. Deterministic code is cheaper, testable and never hallucinates; reserve agent
 turns for judgement. One transition function, one lock discipline, one pipeline — duplicated mechanisms are how this
-kind of system rots.
+kind of system rots. Judge a module's shape, a public interface or a removal by `agents/_practice_design.md`.
 
 Prefer data to code: routing, thresholds and role definitions belong in versioned configuration so they can change
 without a release. Keep vendored primitives vendored and never import the system they came from.

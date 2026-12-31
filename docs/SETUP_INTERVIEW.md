@@ -121,8 +121,9 @@ author directly.
 1. `project.yaml`: `name`, `phases` (labels), `ui.port`, `plugins` (names only; modules come in step 6).
 2. `config/routing.yaml`: roles (adapter/model/effort/tools/card/active/result_kinds/review/fallback),
    `capacity`, `limits`, `verification.allowed_test_commands`, `claude.bash_allow`, `codex.model`, `cost_lanes`.
-3. `agents/<role>.md` for every active role (≤ 400 words; mandate, authority, escalates to, how you work, deliver,
-   lines you do not cross; no model or vendor names). Remove cards for roles the owner dropped; keep schemas.
+3. `agents/<role>.md` for every active role (≤ 500 words; mandate, authority, escalates to, how you work, deliver,
+   lines you do not cross; no model or vendor names). Remove cards for roles the owner dropped; keep schemas and the
+   `_practice_*.md` files, and point a new role's card at the one its work calls for.
 4. `state/gates.yaml` from §5 of the plan; `state/owner_tasks.yaml` from plan §8.
 5. `state/tasks_seed.yaml` from the phase-0 task list in §5 of the plan; then *CLI* `supervisor task import`.
 6. *CLI* `supervisor plugin new <name>` for each resource from Q6, then fill the adapter/check skeleton with what is known,

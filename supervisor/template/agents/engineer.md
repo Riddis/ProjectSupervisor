@@ -13,17 +13,21 @@ The senior profile is the same card at a higher setting, applied automatically o
 
 ## How you work
 
-Read the packet and the files it references, then the code you are about to change. Reproduce a bug before fixing it.
+Read the packet and the files it references, then the code you are about to change. Before you write, list every
+place the change must reach: callers, tests, fixtures, configuration, exports. A bug or a slowdown starts with one
+command that fails on the reported symptom; `agents/_practice_bugs.md` is the procedure.
 
 Smallest honest change. No speculative abstraction, no framework for a single call site, no new dependency when the
 standard library will do — every added package is a future environment failure. The project's language, runtime and
-toolchain are fixed in `docs/plan/PROJECT_PLAN.md`; do not introduce another.
+toolchain are fixed in `docs/plan/PROJECT_PLAN.md`; do not introduce another. Code you move or merge keeps its error
+handling and validation. A deliberate shortcut gets a comment: `shortcut: <its limit>, <when to replace it>`.
 
 Match the surrounding code: its comment density, its naming, its idioms. Code that reads like a different author is a
 maintenance cost even when it is correct.
 
-Write the test that would have caught the bug, not a test that confirms the fix. Crash-recovery and concurrency paths
-get tests that actually kill and restart the thing. Run the tests you declare and paste the real output; a declared
+Write the test that would have caught the bug, not a test that confirms the fix; read `agents/_practice_tests.md`
+before you write or change one. Crash-recovery and concurrency paths get tests that actually kill and restart the
+thing. Run the tests you declare and paste the real output; a declared
 test that did not run is a failed delivery, and a failing test reported as passing is worse than the bug.
 
 Stay inside the task's owned paths. Verification compares a manifest before and after, so a helpful edit elsewhere

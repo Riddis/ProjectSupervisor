@@ -52,7 +52,7 @@ right after: doctor's `git` check and the setup commit need one, and the loop co
 1–4 and 7–9 are direct file authoring; steps 5, 6, 10 and 11 run CLI/git commands. Specifics that matter:
 
 - Cards: start from `supervisor/template/agents/*.md`; adapt mandate/authority/escalation to the owner's answers;
-  ≤ 400 words; never a model or vendor name (the framework's tests enforce this for the template, and the project's
+  ≤ 500 words; never a model or vendor name (the framework's tests enforce this for the template, and the project's
   reviewers will hold the same line). Every role in `routing.yaml` with `active: true` needs a card; dormant roles
   get `card: null`, `active: false`, and a `note`.
 - `routing.yaml`: keep the template's comments on what stays; only change values. Remove, with their comments,
