@@ -34,7 +34,7 @@ A **deterministic role** (`adapter: python` or `process`) takes none of the agen
 
 ## 2. The card
 
-- At most 400 words (count them: `wc -w agents/<role>.md`): the mandate, what it delivers, what it must not do, how
+- At most 500 words (count them: `wc -w agents/<role>.md`): the mandate, what it delivers, what it must not do, how
   it ends (the fenced result block its schema asks for).
 - A deterministic role's card is read by people, not by an agent: what its jobs do, what they write, and that each
   ends with `result.json`.

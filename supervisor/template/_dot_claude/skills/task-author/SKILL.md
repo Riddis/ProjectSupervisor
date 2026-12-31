@@ -22,6 +22,12 @@ Find the framework with the project's own environment, from the project folder a
 
 ## 2. The fields that decide whether it can work
 
+Cut the work before you fill the fields. How a work package becomes tasks (a slice that can be verified alone, one
+fresh session each, a wide rename as expand / migrate / contract, a bug task's own check, what stays an open
+question) is `supervisor/template/agents/_practice_slicing.md` under the framework folder found above; a project set
+up from that file's release on also holds it as `agents/_practice_slicing.md`. Read it first: a contract that is
+valid field by field can still describe a task no single session can finish or verify.
+
 - **`artifacts`:** every file the task writes, as repo-relative files or globs (`docs/report.md`,
   `research/*.json`), never a bare folder.
   - Each entry must be able to match a file.

@@ -4,13 +4,17 @@ A role is a card plus a routing entry (`config/routing.yaml`). Nothing else make
 costs nothing.
 
 - `<role>.md` — the role card: mandate, authority, escalation path, how the role works, what it delivers, and the
-  lines it does not cross. Cards are short on purpose (≤ 400 words): the packet builder prepends the card to every
+  lines it does not cross. Cards are short on purpose (≤ 500 words): the packet builder prepends the card to every
   dispatch for that role, so length is paid for on every turn.
 - `schemas/*.json` — the result and document schemas (draft 2020-12). An agent's fenced JSON result is validated
   against the schema named by its `result_kind`.
 - `schemas/samples/` — one valid and one invalid document per schema (see `schemas/samples/README.md`).
 - `_owner_note_protocol.md` — appended to every brief: how a running agent picks up a note the owner drops from the
   Control Center.
+- `_practice_*.md` — working practice a card points at and a role reads only when the work calls for it, kept out
+  of the cards so the cards stay short: `_practice_tests.md` (what makes a test worth keeping), `_practice_bugs.md`
+  (the loop that comes before a theory), `_practice_design.md` (a module's shape, removing code, advisory smells)
+  and `_practice_slicing.md` (cutting a work package into tasks). Nothing appends them to a brief.
 
 ## Cards name no models
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import pytest
 import yaml
@@ -20,7 +21,7 @@ AGENTS = ROOT / "agents"
 SCHEMAS = AGENTS / "schemas"
 SAMPLES = SCHEMAS / "samples"
 SCHEMA_NAMES = ("delivery", "review", "research_report", "assessment")
-CARD_WORD_LIMIT = 400
+CARD_WORD_LIMIT = 500
 
 # Model and vendor names. A card describes judgement; config/routing.yaml decides who serves it.
 FORBIDDEN_IN_CARDS = ("opus", "sonnet", "haiku", "claude", "codex", "chatgpt", "openai", "anthropic",
@@ -116,6 +117,34 @@ def test_card_exists_and_is_short(role):
     assert card.exists(), f"{role}: missing card {card.name}"
     words = len(card.read_text(encoding="utf-8").split())
     assert words <= CARD_WORD_LIMIT, f"{role}: card is {words} words (limit {CARD_WORD_LIMIT})"
+
+
+def _practice_files_named(text: str) -> set:
+    """Every `_practice_<name>.md` a text points at, by the file's own name."""
+    return set(re.findall(r"_practice_[a-z]+\.md", text))
+
+
+def test_every_practice_file_a_card_or_skill_points_at_exists():
+    """A card stays short by pointing at a practice file; a pointer at a file the template does not ship sends a
+    worker to nothing, and no other check would notice."""
+    readers = [AGENTS / roles()[role]["card"] for role in active_carded_roles()]
+    readers += sorted(AGENTS.glob("_practice_*.md"))
+    readers += sorted((ROOT / "_dot_claude" / "skills").glob("*/SKILL.md"))
+    named = {name: path.name for path in readers for name in _practice_files_named(path.read_text(encoding="utf-8"))}
+    assert named, "no card points at a practice file any more: this test checks nothing"
+    missing = sorted(f"{name} (named in {where})" for name, where in named.items() if not (AGENTS / name).exists())
+    assert not missing, f"practice file(s) pointed at but not shipped: {missing}"
+
+
+def test_every_shipped_practice_file_is_pointed_at_by_a_card_and_listed():
+    """The reverse: a practice file no card names is never read, and one the folder's own README does not list
+    is one a project owner cannot find."""
+    cards = "".join((AGENTS / roles()[role]["card"]).read_text(encoding="utf-8") for role in active_carded_roles())
+    readme = (AGENTS / "README.md").read_text(encoding="utf-8")
+    shipped = sorted(path.name for path in AGENTS.glob("_practice_*.md"))
+    assert shipped, "the template ships no practice file: this test checks nothing"
+    assert not [n for n in shipped if n not in cards], "a practice file no role card points at"
+    assert not [n for n in shipped if n not in readme], "a practice file agents/README.md does not list"
 
 
 @pytest.mark.parametrize("role", sorted(active_carded_roles()))

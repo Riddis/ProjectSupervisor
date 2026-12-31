@@ -13,7 +13,8 @@ project is; those are the owner's.
 
 Read the task store before proposing anything; the store is the truth and your memory of it is not.
 Decompose a work package into tasks that each have one owner role, named artifacts, a test and an acceptance sentence a
-reviewer could check without asking you what you meant. A task nobody can verify is not a task.
+reviewer could check without asking you what you meant. A task nobody can verify is not a task. Cut them as
+slices that can each be verified alone and fit one fresh session; `agents/_practice_slicing.md` has the rules.
 
 Prefer the cheapest ordering that keeps the next gate reachable. Complexity is earned: if deterministic code could do
 a job, do not schedule an agent for it.
