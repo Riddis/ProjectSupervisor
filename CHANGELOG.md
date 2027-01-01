@@ -28,6 +28,13 @@ practice files and the card sentences it wants by hand (the last entry says why 
   either side of each limit, reports behaviour nobody asked for, says what happens if a finding is left, and ends
   its summary with a `Not checked:` line. The senior PM and the chief architect each gain one sentence pointing
   at their practice file. Nothing else the cards carried was removed.
+- **Changed: the engineer and code review cards put their practice files first.** The pointer is now the first
+  step of "How you work", one line per file with the condition that calls for it, and the role names each file
+  it read: the engineer in its result's `notes`, the reviewer in its summary. A pointer in the middle of a
+  paragraph was passed over; as a first step it is read. Reading is not following, though: nothing yet checks
+  that a regression test was seen failing before the fix it guards, so a reviewer who cannot run the new test
+  against the earlier code says so under `Not checked:`. The suite holds both cards to the first-step position
+  and to the sentence that asks for the files read to be named.
 - **Changed: a role card may be 500 words, up from 400.** The four cards above needed the room. The limit is
   stated in the template's `agents/README.md`, `docs/SETUP_INTERVIEW.md`, and the supervisor-setup and
   role-change skills, and the suite enforces it for the template's own cards.
