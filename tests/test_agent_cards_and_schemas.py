@@ -147,6 +147,22 @@ def test_every_shipped_practice_file_is_pointed_at_by_a_card_and_listed():
     assert not [n for n in shipped if n not in readme], "a practice file agents/README.md does not list"
 
 
+def test_a_card_that_sends_work_to_a_practice_file_asks_for_the_files_read_to_be_named():
+    """A pointer a worker can skip unnoticed is a pointer nobody can hold it to. A card whose work runs by a
+    practice file (the engineer's and the reviewer's) says, in its own words, that the files read are named in the
+    result, so a delivery or a review shows which practice it was held to."""
+    # the first thing each card says about reading the work itself: its practice files are named before that
+    reads_the_work = {"engineer": "the code you are about to change", "code_review": "Read the delivered files"}
+    for role, marker in reads_the_work.items():
+        text = (AGENTS / roles()[role]["card"]).read_text(encoding="utf-8")
+        assert _practice_files_named(text), f"{role}: the card points at no practice file any more"
+        assert "name each file you read" in text, f"{role}: the card never asks for the practice files read to be named"
+        how = text.split("## How you work", 1)[1]
+        assert marker in how, f"{role}: the card no longer says {marker!r}; name its new first reading step here"
+        first = min(how.index(name) for name in _practice_files_named(text))
+        assert first < how.index(marker), f"{role}: the practice files come after the card's first reading step"
+
+
 @pytest.mark.parametrize("role", sorted(active_carded_roles()))
 def test_card_names_no_model_or_vendor(role):
     """No model names appear in cards."""

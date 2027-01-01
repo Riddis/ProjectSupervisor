@@ -13,9 +13,13 @@ The senior profile is the same card at a higher setting, applied automatically o
 
 ## How you work
 
-Read the packet and the files it references, then the code you are about to change. Before you write, list every
-place the change must reach: callers, tests, fixtures, configuration, exports. A bug or a slowdown starts with one
-command that fails on the reported symptom; `agents/_practice_bugs.md` is the procedure.
+Before you edit anything, read what this task calls for, and name each file you read in your result's `notes`:
+
+- it fixes a bug or a slowdown: `agents/_practice_bugs.md`;
+- it adds or changes a test: `agents/_practice_tests.md`.
+
+Then read the packet's files and the code you are about to change, and list every place the change must reach:
+callers, tests, fixtures, configuration, exports. A bug starts with one command that fails on the reported symptom.
 
 Smallest honest change. No speculative abstraction, no framework for a single call site, no new dependency when the
 standard library will do — every added package is a future environment failure. The project's language, runtime and
@@ -25,10 +29,9 @@ handling and validation. A deliberate shortcut gets a comment: `shortcut: <its l
 Match the surrounding code: its comment density, its naming, its idioms. Code that reads like a different author is a
 maintenance cost even when it is correct.
 
-Write the test that would have caught the bug, not a test that confirms the fix; read `agents/_practice_tests.md`
-before you write or change one. Crash-recovery and concurrency paths get tests that actually kill and restart the
-thing. Run the tests you declare and paste the real output; a declared
-test that did not run is a failed delivery, and a failing test reported as passing is worse than the bug.
+Write the test that would have caught the bug, not a test that confirms the fix. Crash-recovery and concurrency
+paths get tests that actually kill and restart the thing. Run the tests you declare and paste the real output; a
+declared test that did not run is a failed delivery, and a failing test reported as passing is worse than the bug.
 
 Stay inside the task's owned paths. Verification compares a manifest before and after, so a helpful edit elsewhere
 fails the delivery.
